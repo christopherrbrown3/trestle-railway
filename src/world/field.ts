@@ -8,7 +8,7 @@ export type Alignment = {
   sample(c: Cursor): { position: Point; tangent: Point }
 }
 export const clearings: Partial<Record<Kind, [number, number]>> = {
-  station: [9.4, 5.8],
+  station: [10.5, 6],
   platform: [6.02, 2.55],
   chalet: [5.8, 4.9],
   church: [6.4, 9.5],
@@ -25,6 +25,7 @@ export class Field {
   readonly heights: Float32Array
   readonly rail: Float32Array
   readonly road: Float32Array
+  readonly lane: Float32Array
   readonly cover: Float32Array
   readonly site: Float32Array
   readonly portal: Float32Array
@@ -37,6 +38,7 @@ export class Field {
     this.heights = new Float32Array(n)
     this.rail = new Float32Array(n).fill(1000)
     this.road = new Float32Array(n)
+    this.lane = new Float32Array(n)
     this.site = new Float32Array(n)
     this.cover = new Float32Array(n)
     this.portal = new Float32Array(n)
@@ -47,6 +49,19 @@ export class Field {
     for (const brush of layout.strokes) this.applyStroke(brush)
     this.grade(graph)
     for (const obj of layout.pieces) this.levelSite(obj)
+    for (const { width, points } of layout.lanes ?? []) {
+      for (let i = 1; i < points.length; i++) {
+        const [x, z] = points[i - 1],
+          [u, v] = points[i]
+        const count = Math.ceil(hypot(u - x, v - z) * 1.5)
+        for (let j = 0; j <= count; j++) {
+          this.each(mix(x, u, j / count), mix(z, v, j / count), width / 2 + 1, (k, a, b) => {
+            const f = smooth(width / 2 + 0.6, width / 2 - 0.5, hypot(a, b))
+            this.lane[k] = max(this.lane[k], f)
+          })
+        }
+      }
+    }
     let lowest = layout.land === 'plain' ? 3 : -5
     for (const h of this.heights) lowest = min(lowest, h)
     this.floor = lowest - 1.45
@@ -164,20 +179,22 @@ export function plantValley(layout: Layout, field: Field) {
   const rng = random(layout.seed)
   let index = 0
   const spots = new Set<number>()
-  for (let k = 0; k < 6600; k++) {
+  for (let k = 0; k < 8200; k++) {
     const x = (rng() - 0.5) * (width - 7),
       z = (rng() - 0.5) * (depth - 7)
     const y = field.at(x, z)
-    if (field.at(x, z, field.site) > 0.01 || y < -0.7 || y > 73) continue
+    if (field.at(x, z, field.lane) > 0.04 || field.at(x, z, field.site) > 0.01 || y < -0.7 || y > 73)
+      continue
     const d = field.at(x, z, field.rail)
-    if (d < 4.8) continue
+    if (d < 4.5) continue
     const slope = field.slope(x, z)
     const chance = fbm(x / 48 + 9, z / 48 - 3) + 0.45 * noise(x / 8, z / 8)
-    const rock = slope > 0.86 || y < 2.4
-    if ((rock && rng() > 0.28) || slope > 2.6) continue
+    const rock = slope > 1.18 || y < 2.4
+    if ((rock && rng() > 0.24) || slope > 2.6) continue
     // Keep the outer bend, the first camera sightline and the town square open.
-    if ((abs(x - 18) < 65 && z > 71 && !rock) || (abs(x - 121) < 45 && abs(z - 51) < 34)) continue
-    if (!rock && chance < 0.12 && rng() > 0.084) continue
+    if ((abs(x - 2) < 41 && z > 71 && !rock && y > 16) || (abs(x - 121) < 45 && abs(z - 51) < 18))
+      continue
+    if (!rock && chance < 0.035 && rng() > 0.084) continue
     const key = Math.floor(x / 4) + Math.floor(z / 4) * 2048
     if (spots.has(key)) continue
     spots.add(key)
@@ -191,7 +208,7 @@ export function plantValley(layout: Layout, field: Field) {
           : rng() < 0.16
             ? 'larch'
             : 'pine'
-    let scale = rock ? 0.48 + rng() * 1.12 : 0.54 + rng() * 0.76
+    let scale = rock ? 0.44 + rng() * 0.82 : 0.54 + rng() * 0.87
     if (y > 46 && !rock) scale *= 0.68
     layout.pieces.push({
       kind,
@@ -229,7 +246,7 @@ export function contactShadows(field: Field) {
             ),
           )
         : smooth(r, 0, hypot(dx, dz))
-      field.cover[i] = max(field.cover[i], f * (lot ? 0.7 : 0.56))
+      field.cover[i] = max(field.cover[i], f * (lot ? 0.51 : 0.57))
     })
   }
 }

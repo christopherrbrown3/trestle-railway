@@ -29,19 +29,19 @@ function soil(maps: Maps, winter: boolean) {
     })
     program.vertexShader =
       `
-  attribute vec3 ground; varying vec3 localPosition; varying vec3 gradient; varying vec3 mask;
+  attribute float pavement; varying float paved; attribute vec3 ground; varying vec3 localPosition; varying vec3 gradient; varying vec3 mask;
   ` +
       program.vertexShader.replace(
         '#include <begin_vertex>',
         `
     #include <begin_vertex>
-    localPosition=position; gradient=normal; mask=ground;
+    localPosition=position; gradient=normal; mask=ground; paved=pavement;
   `,
       )
     program.fragmentShader =
       `
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask;
-   uniform sampler2D stone, stoneN, sward, mixedSoil, gravel;
+   varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel;
    uniform float winter;
   ` +
       program.fragmentShader
@@ -73,6 +73,8 @@ function soil(maps: Maps, winter: boolean) {
     layer=mix(layer,(grit+scrub*.4)*vec3(1.07,.95,.84),mask.z*.78);
     float frost=max(winter,smoothstep(74.,88.,p.y+scrub.r*10.));
     layer=mix(layer,vec3(.73,.82,.9)*(.8+scrub.g*.36),frost*smoothstep(.32,.88,g.y+tufts.g*.25)*(1.-mask.y*.8));
+    float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.31));
+    layer=mix(layer,(vec3(.195,.167,.14)+grit*.52)*mix(.86,1.1,broad.r),lane*(1.-.9*mask.y));
     diffuseColor.rgb*=layer;
   `,
         )
@@ -151,6 +153,7 @@ export function topography(field: Field, maps: Maps) {
   }
   const mesh = new BufferGeometry()
   mesh.setAttribute('position', new Float32BufferAttribute(points, 3))
+  mesh.setAttribute('pavement', new Float32BufferAttribute(field.lane, 1))
   mesh.setAttribute('ground', new Float32BufferAttribute(masks, 3))
   mesh.setAttribute('color', new Float32BufferAttribute(colors, 3))
   mesh.setIndex(faces)

@@ -23,7 +23,7 @@ const palette = [
     sun: 0xffedd1,
     haze: 0xc7d5d9,
     sunlight: 3.3,
-    fill: 1.45,
+    fill: 1.22,
     ibl: 0.46,
     exposure: 1.02,
   },
@@ -76,6 +76,7 @@ export class Sky {
       uniforms: {
         atlas: { value: maps.alps },
         day: { value: 0 },
+        room: { value: 0 },
         sun: { value: this.direction },
         haze: { value: this.haze.color },
       },
@@ -91,12 +92,13 @@ export class Sky {
     varying vec3 dir;
     uniform sampler2D atlas;
     uniform vec3 sun,haze;
-    uniform float day;
+    uniform float day,room;
     float stars(vec2 uv){return fract(sin(dot(uv,vec2(42.8,87.6)))*756.2);}
     void main(){
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
      uv.x=fract(uv.x-.05);
+     uv.y = max(uv.y,.496-.07*max(0.,-d.y));
      vec3 plate=texture2D(atlas,uv).rgb;
      float dusk=min(day,1.);
      float night=max(day-1.,0.);
@@ -109,7 +111,8 @@ export class Sky {
      c=mix(c,vec3(.006,.014,.052)*(.38+plate.g)+scatter*haze*.86,night);
      vec2 cell=uv*vec2(1600.,800.);
      c+=smoothstep(.997,.999,stars(floor(cell)))*(1.-smoothstep(.07,.5,length(fract(cell)-.5)))*night*smoothstep(.1,.45,d.y);
-     c=mix(c,vec3(.034,.029,.024),smoothstep(.006,.17,-d.y));
+     vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x);
+     c=mix(c,backdrop,smoothstep(.0,.14,-d.y)*room);
      gl_FragColor=vec4(c,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
@@ -130,7 +133,7 @@ export class Sky {
       t = time - k
     const p = (start: number, end: number) => mix(start, end, t)
     this.night = smooth(0.45, 1.76, time)
-    this.direction.set(0.63, p(k === 0 ? 0.84 : 0.32, k === 0 ? 0.32 : 0.93), 0.66).normalize()
+    this.direction.set(0.89, p(k === 0 ? 0.88 : 0.32, k === 0 ? 0.32 : 0.93), 0.41).normalize()
     this.sun.color.setHex(a.sun).lerp(new Color(b.sun), t)
     this.sun.intensity = p(a.sunlight, b.sunlight)
     this.bounce.color.setHex(a.sky).lerp(new Color(b.sky), t)
@@ -166,7 +169,8 @@ export class Sky {
       cam.right = cam.top = span / 2
       cam.updateProjectionMatrix()
     }
-    this.haze.density = mix(0.00248, 0.00038, smooth(90, 365, radius))
+    this.haze.density = mix(0.00203, 0.00038, smooth(90, 365, radius))
+    this.back.material.uniforms.room.value = smooth(135, 240, radius)
   }
   dispose() {
     this.sun.shadow.dispose()

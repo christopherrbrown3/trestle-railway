@@ -169,7 +169,7 @@ export class Film {
         minFilter: LinearFilter,
         magFilter: LinearFilter,
         depthTexture: new DepthTexture(w, h, UnsignedIntType),
-        samples: q === 'studio' ? this.allowedSamples : 0,
+        samples: q !== 'auto' || this.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
       })
       const u = this.material.uniforms
       u.photo.value = this.target.texture
@@ -179,7 +179,11 @@ export class Film {
   }
   /** Rate-limit resolution changes and disregard shader warm-up and background tabs. */
   adapt(dt: number) {
-    if (this.quality !== 'auto' || dt <= 0 || dt > 0.36 || this.settling-- > 0) return
+    if (this.quality !== 'auto' || dt <= 0 || dt > 0.36) return
+    if (this.settling > 0) {
+      this.settling--
+      return
+    }
     this.count++
     this.budget += dt
     if (this.count < 64) return
