@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { elevation, watercourse } from '../src/world/elevation.ts'
+import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
+
+test('Lichtensee is connected with two switches and fully independent working copies', () => {
+  const a = lichtensee(),
+    b = lichtensee()
+  const ids = new Set(a.network.nodes.map((n) => n.id))
+  const count = new Map<string, number>()
+  for (const track of a.network.tracks) {
+    for (const id of [track.a, track.b]) {
+      assert.ok(ids.has(id))
+      count.set(id, (count.get(id) ?? 0) + 1)
+    }
+  }
+  assert.ok([...count.values()].every((n) => n === 2 || n === 3))
+  assert.equal([...count.values()].filter((n) => n === 3).length, 2)
+  assert.equal(a.network.tracks.filter((t) => t.structure === 'bridge').length, 2)
+  assert.equal(a.network.tracks.filter((t) => t.structure === 'tunnel').length, 1)
+  assert.deepEqual(a, b)
+  a.trains[0].speed = 0
+  assert.notEqual(b.trains[0].speed, 0)
+  assert.equal(emptyLayout().network.tracks.length, 0)
+})
+test('river bed and meadow leave clearance above and below the water table', () => {
+  for (let z = -159; z <= 159; z += 2) assert.ok(elevation(watercourse(z).center, z, 'alpine') < 0)
+  for (let x = 88; x <= 156; x++) assert.ok(Math.abs(elevation(x, 62, 'alpine') - 25.5) < 1)
+})
