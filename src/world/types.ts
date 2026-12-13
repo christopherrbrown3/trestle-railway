@@ -51,4 +51,5 @@ export type Layout = {
   trains: Train[]
   pieces: Placement[]
   strokes: Stroke[]
+  lanes?: { width: number; points: [number, number][] }[]
 }
