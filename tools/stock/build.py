@@ -1,0 +1,204 @@
+"""Bake and export the Trestle workshops. Run inside Blender in background mode."""
+import json
+from functools import lru_cache
+from math import cos, pi, sin, sqrt
+from pathlib import Path
+import sys
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+from geometry import FINISH, parts, markers, reset
+
+ARGS = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+OUT = ROOT / "output/stock"
+PUBLIC = ROOT / "public/stock"
+SAMPLES = 40
+RAYS = []
+for i in range(SAMPLES):
+    z = 1-(2*i+1)/SAMPLES
+    r = sqrt(1-z*z)
+    phi = i*pi*(3-sqrt(5))
+    RAYS.append(Vector((r*cos(phi),r*sin(phi),z)))
+
+
+@lru_cache(maxsize=2048)
+def linear(hex_value):
+    rgb = [int(hex_value[i:i+2],16)/255 for i in (0,2,4)]
+    return tuple(v/12.92 if v<0.04045 else ((v+0.055)/1.055)**2.4 for v in rgb)
+
+
+def blender(p):
+    return Vector((p.x,-p.z,p.y))
+
+
+def material(name):
+    base,roughness,metalness,opacity = FINISH[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.use_backface_culling = True
+    m.diffuse_color = (*linear(base),opacity)
+    bsdf = m.node_tree.nodes["Principled BSDF"]
+    for slot,value in (("Base Color",m.diffuse_color),("Roughness",roughness),
+                       ("Metallic",metalness),("Alpha",opacity)):
+        bsdf.inputs[slot].default_value = value
+    if opacity<1:
+        m.surface_render_method = "BLENDED"
+    return m
+
+
+def editable_material(m):
+    # Set up Blender's preview of the same colour product as glTF.
+    tree = m.node_tree
+    base = tree.nodes["Principled BSDF"].inputs["Base Color"]
+    vc = tree.nodes.new("ShaderNodeVertexColor")
+    vc.layer_name = "Finish"
+    vc.location = (-640,300)
+    multiply = tree.nodes.new("ShaderNodeMixRGB")
+    multiply.blend_type = "MULTIPLY"
+    multiply.inputs[0].default_value = 1
+    multiply.inputs[1].default_value = base.default_value
+    multiply.location = (-400,300)
+    tree.links.new(vc.outputs[0],multiply.inputs[2])
+    tree.links.new(multiply.outputs[0],base)
+
+
+def add(name, position, parent=None, data=None):
+    obj = bpy.data.objects.new(name,data)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.parent = parent
+    obj.location = blender(position)
+    if data is None:
+        obj.empty_display_size = 0.12
+    return obj
+
+
+def mesh(name, batch, m):
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([blender(v) for v in batch.vertices], [], batch.faces, shade_flat=False)
+    if data.validate(verbose=True):
+        raise ValueError(f"Invalid topology in {name}")
+    data.set_sharp_from_angle(angle=0.82)
+    data.update()
+    data.materials.append(m)
+    return data
+
+
+def occluders(meshes):
+    points,polys = [],[]
+    for obj,_,finish in meshes:
+        if finish=="Glass":
+            continue
+        matrix = obj.matrix_world
+        offset = len(points)
+        points.extend(matrix @ v.co for v in obj.data.vertices)
+        polys.extend(tuple(offset+i for i in face.vertices) for face in obj.data.polygons)
+    return BVHTree.FromPolygons(points,polys)
+
+
+def occlusion(tree,p,n):
+    # Cosine-weighted occlusion within 48 cm, softened by distance.
+    origin = p+n*0.012
+    hits,total = 0.0,0.0
+    for ray in RAYS:
+        weight = n.dot(ray)
+        if weight<=0.05:
+            continue
+        total += weight
+        distance = tree.ray_cast(origin,ray,0.48)[3]
+        if distance is not None:
+            hits += weight*(1-distance/0.48)
+    return hits/total if total else 0
+
+
+def bake(obj, colors, finish, tree):
+    data = obj.data
+    layer = data.color_attributes.new(name="Finish", type="BYTE_COLOR",domain="POINT")
+    data.color_attributes.active_color = layer
+    matrix = obj.matrix_world
+    shade = tree is not None and finish!="Glass" and not finish.endswith("Lights")
+    for v,color in zip(data.vertices,colors,strict=True):
+        r,g,b = linear(color)
+        if shade:
+            p = matrix @ v.co
+            factor = 1-0.69*occlusion(tree,p,v.normal)
+            # The running gear collects brown dust, and the roof has faint rain streaks.
+            if p.z<1.21:
+                dust = 0.014*(1.21-max(p.z,0))*(0.6+0.4*sin(71*p.x+3*p.z))
+                r,g,b = r+dust,g+dust*0.62,b+dust*0.31
+            if p.z>3.28 and finish=="Alloy":
+                factor *= 0.96 + 0.036*sin(13*p.x+0.36*p.y)
+            r,g,b = r*factor,g*factor,b*factor
+        layer.data[v.index].color = (r,g,b,1)
+
+
+def repeat_bogie(obj,parent=None):
+    copy = obj.copy()
+    copy.name = obj.name.replace("Front","Rear")
+    bpy.context.scene.collection.objects.link(copy)
+    copy.parent = parent
+    if parent is None:
+        copy.location.x *= -1
+    for child in obj.children:
+        repeat_bogie(child,copy)
+
+
+def export(kind):
+    mats = {name:material(name) for name in FINISH}
+    groups,meshes = {},[]
+    for name,part in parts.items():
+        group = groups[name] = add(name,part.pivot,groups.get(part.parent))
+        for finish,batch in part.batches.items():
+            label = f"{name}_{finish}"
+            data = mesh(label,batch,mats[finish])
+            obj = add(label,Vector(),group,data)
+            meshes.append((obj,batch.colors,finish))
+    repeat_bogie(groups["FrontBogie"])
+    for name,p in markers.items():
+        add(name,p,groups["Body"])
+    bpy.context.view_layer.update()
+    tree = None if "--fast" in ARGS else occluders(meshes)
+    for obj,colors,finish in meshes:
+        bake(obj,colors,finish,tree)
+    for group in ("Body","FrontBogie","FrontAxleA","FrontAxleB"):
+        tris = sum(len(obj.data.loop_triangles) for obj in groups[group].children if obj.type=="MESH")
+        print(f"{kind:10} {group:14} {tris:6} triangles")
+    filename = PUBLIC / (kind+".glb")
+    bpy.ops.export_scene.gltf(filepath=str(filename),export_format="GLB",export_yup=True,
+                              export_vertex_color="ACTIVE",export_all_vertex_colors=False,
+                              export_animations=False,export_cameras=False,export_lights=False,
+                              export_extras=False,export_texcoords=False)
+    # glTF's vertex colours multiply the PBR factor. Keep that visible when editing, too.
+    for m in mats.values():
+        editable_material(m)
+    if "--fast" not in ARGS:
+        bpy.ops.wm.save_as_mainfile(filepath=str(OUT/(kind+".blend")))
+    buf = filename.read_bytes()
+    gltf = json.loads(buf[20:20+int.from_bytes(buf[12:16],"little")])
+    for m in gltf["meshes"]:
+        for prim in m["primitives"]:
+            assert "COLOR_0" in prim["attributes"], m["name"]
+    print(f"{filename.name} {len(buf)/1048576:.2f} MiB, {len(gltf['meshes'])} unique meshes")
+
+
+def run():
+    import electric, coach
+    PUBLIC.mkdir(parents=True,exist_ok=True)
+    OUT.mkdir(parents=True,exist_ok=True)
+    models = {"electric":electric.build, "coach":coach.build}
+    selected = set(ARGS) & models.keys()
+    for name,construct in models.items():
+        if selected and name not in selected:
+            continue
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.preferences.filepaths.save_version = 0
+        reset()
+        construct()
+        export(name)
+
+
+if __name__=="__main__":
+    run()
