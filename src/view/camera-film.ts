@@ -1,0 +1,218 @@
+import {
+  ACESFilmicToneMapping,
+  DepthTexture,
+  HalfFloatType,
+  LinearFilter,
+  Mesh,
+  OrthographicCamera,
+  PCFShadowMap,
+  type PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  ShaderMaterial,
+  UnsignedIntType,
+  Vector2,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three'
+import { clamp } from '../world/math.ts'
+
+export const qualityLevels = ['auto', 'economy', 'fine', 'studio'] as const
+export type Quality = (typeof qualityLevels)[number]
+
+/** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
+export class Film {
+  readonly renderer: WebGLRenderer
+  readonly output = new Scene()
+  readonly projection = new OrthographicCamera(-1, 1, 1, -1, 0, 2)
+  private screen = new PlaneGeometry(2, 2)
+  private target?: WebGLRenderTarget
+  private material: ShaderMaterial
+  private hdr: boolean
+  private allowedSamples = 0
+  private scale = 1
+  private budget = 0
+  private count = 0
+  private settling = 28
+  quality: Quality = 'auto'
+  width = 0
+  height = 0
+  calls = 0
+  triangles = 0
+  constructor(canvas: HTMLCanvasElement) {
+    const r = new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    })
+    this.renderer = r
+    r.toneMapping = ACESFilmicToneMapping
+    r.shadowMap.type = PCFShadowMap
+    r.shadowMap.enabled = true
+    r.info.autoReset = false
+    const gl = r.getContext() as WebGL2RenderingContext
+    this.hdr = !!(
+      r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float')
+    )
+    if (this.hdr) {
+      const counts = gl.getInternalformatParameter(
+        gl.RENDERBUFFER,
+        gl.RGBA16F,
+        gl.SAMPLES,
+      ) as Int32Array
+      this.allowedSamples = counts.length ? counts[counts.length - 1] : 0
+    }
+    this.material = new ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        photo: { value: null },
+        depths: { value: null },
+        pixel: { value: new Vector2() },
+        clip: { value: new Vector2() },
+        focus: { value: 40 },
+        blur: { value: 1 },
+        darken: { value: 1 },
+        filmGrain: { value: 1 },
+      },
+      vertexShader: `varying vec2 st;
+      void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }`,
+      fragmentShader: `
+      varying vec2 st;
+      uniform vec2 clip,pixel;
+      uniform sampler2D photo,depths;
+      uniform float focus,blur,darken,filmGrain;
+      float distanceFromEye(vec2 xy){
+        float d=texture2D(depths,xy).r;
+        return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
+      }
+      float hash(vec2 p){return fract(52.982*(fract(dot(p,vec2(.06711056,.00583715)))));}
+      void main(){
+        float z=distanceFromEye(st);
+        float defocus=abs(1.-focus/z);
+        float radius=min(1.,max(0.,defocus-.055)*1.7)*blur;
+        float seed=hash(gl_FragCoord.xy);
+        vec2 rad=vec2(cos(seed*6.28),sin(seed*6.28));
+        mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
+        vec3 base=texture2D(photo,st).rgb;
+        vec3 c=base;
+        float weight=1.;
+        if(radius>.36){
+          for(int i=0;i<16;i++){
+            rad=turn*rad;
+            vec2 xy=st+rad*pixel*radius*sqrt((float(i)+.5)/16.);
+            float zz=distanceFromEye(xy);
+            float w=zz<z*.945 && zz>focus*.90 ? .04:1.;
+            vec3 sampleColor=texture2D(photo,xy).rgb;
+            w*=1.+.25*min(3.,sampleColor.g);
+            c+=sampleColor*w;
+            weight+=w;
+          }
+        }
+        c/=weight;
+        // Paired depth comparisons suppress occlusion on uniformly sloping planes.
+        float shade=0.;
+        if(z<160. && radius<2.){
+          float span=clamp(.29/pixel.y/z,1.5,13.);
+          for(int i=0;i<4;i++){
+            rad=turn*rad;
+            vec2 off=rad*span*pixel*(.42+.17*float(i));
+            float a=z-distanceFromEye(st+off), b=z-distanceFromEye(st-off);
+            float valid=1.-smoothstep(.27,1.55,max(abs(a),abs(b)));
+            shade+=valid*smoothstep(.007,.26,a+b);
+          }
+        }
+        c*=1.-.105*shade*darken;
+        vec2 lens=st-.5;
+        c*=1.035-.49*dot(lens,lens);
+        gl_FragColor=vec4(c,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb=mix(vec3(dot(gl_FragColor.rgb,vec3(.22,.67,.11))),gl_FragColor.rgb,1.07);
+        gl_FragColor.rgb+=(seed-.5)*(.008*filmGrain);
+      }`,
+    })
+    this.output.add(new Mesh(this.screen, this.material))
+  }
+  setQuality(level: Quality) {
+    this.quality = level
+    this.scale = 1
+    this.settling = 28
+    this.resize(true)
+  }
+  resize(force = false) {
+    const { renderer: r, quality: q } = this
+    const canvas = r.domElement
+    const width = canvas.clientWidth || window.innerWidth
+    const height = canvas.clientHeight || window.innerHeight
+    if (!force && width === this.width && height === this.height) return
+    this.width = width
+    this.height = height
+    const maxPixels =
+      q === 'studio' ? 5100000 : q === 'economy' ? 1120000 : q === 'fine' ? 2900000 : 2200000
+    const density =
+      Math.min(
+        window.devicePixelRatio || 1,
+        q === 'studio' ? 2 : q === 'economy' ? 1 : 1.55,
+        Math.sqrt(maxPixels / (width * height)),
+      ) * this.scale
+    r.setPixelRatio(density)
+    r.setSize(width, height, false)
+    this.target?.dispose()
+    this.target = undefined
+    const w = canvas.width,
+      h = canvas.height
+    if (this.hdr && q !== 'economy') {
+      this.target = new WebGLRenderTarget(w, h, {
+        type: HalfFloatType,
+        minFilter: LinearFilter,
+        magFilter: LinearFilter,
+        depthTexture: new DepthTexture(w, h, UnsignedIntType),
+        samples: q === 'studio' ? this.allowedSamples : 0,
+      })
+      const u = this.material.uniforms
+      u.photo.value = this.target.texture
+      u.depths.value = this.target.depthTexture
+      u.pixel.value.set(1 / w, 1 / h)
+    }
+  }
+  /** Rate-limit resolution changes and disregard shader warm-up and background tabs. */
+  adapt(dt: number) {
+    if (this.quality !== 'auto' || dt <= 0 || dt > 0.36 || this.settling-- > 0) return
+    this.count++
+    this.budget += dt
+    if (this.count < 64) return
+    const avg = this.budget / this.count
+    this.count = 0
+    this.budget = 0
+    const next = clamp(this.scale + (avg > 0.036 ? -0.1 : avg < 0.018 ? 0.05 : 0), 0.65, 1)
+    if (next !== this.scale) {
+      this.scale = next
+      this.resize(true)
+      this.settling = 72
+    }
+  }
+  draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
+    const r = this.renderer
+    r.info.reset()
+    r.setRenderTarget(this.target ?? null)
+    r.render(scene, camera)
+    if (this.target) {
+      r.setRenderTarget(null)
+      const u = this.material.uniforms
+      u.focus.value = focus
+      u.blur.value = aperture * clamp(this.target.height / 950, 0.6, 2)
+      u.clip.value.set(camera.near, camera.far)
+      r.render(this.output, this.projection)
+    }
+    this.calls = r.info.render.calls
+    this.triangles = r.info.render.triangles
+  }
+  dispose() {
+    this.target?.dispose()
+    this.material.dispose()
+    this.screen.dispose()
+    this.renderer.dispose()
+  }
+}

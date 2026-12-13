@@ -1,0 +1,235 @@
+import type { Cursor, Point } from '../rail/types.ts'
+import { elevation } from './elevation.ts'
+import { abs, clamp, cos, fbm, hypot, max, min, mix, noise, random, sin, smooth } from './math.ts'
+import type { Kind, Layout, Placement, Stroke } from './types.ts'
+
+export type Alignment = {
+  length(id: string): number
+  sample(c: Cursor): { position: Point; tangent: Point }
+}
+export const clearings: Partial<Record<Kind, [number, number]>> = {
+  station: [9.4, 5.8],
+  platform: [6.02, 2.55],
+  chalet: [5.8, 4.9],
+  church: [6.4, 9.5],
+  inn: [8, 5.6],
+  shed: [4.2, 3.6],
+  van: [2.6, 1.3],
+}
+
+type Apply = (i: number, dx: number, dz: number) => void
+/** A one metre grid shared by the landscape mesh, scenery, camera and construction tools. */
+export class Field {
+  readonly layout: Layout
+  readonly stride: number
+  readonly heights: Float32Array
+  readonly rail: Float32Array
+  readonly road: Float32Array
+  readonly cover: Float32Array
+  readonly site: Float32Array
+  readonly portal: Float32Array
+  readonly floor: number
+  constructor(layout: Layout, graph: Alignment) {
+    this.layout = layout
+    const { width: w, depth: d } = layout
+    this.stride = w + 1
+    const n = (w + 1) * (d + 1)
+    this.heights = new Float32Array(n)
+    this.rail = new Float32Array(n).fill(1000)
+    this.road = new Float32Array(n)
+    this.site = new Float32Array(n)
+    this.cover = new Float32Array(n)
+    this.portal = new Float32Array(n)
+    let i = 0
+    for (let z = -d / 2; z <= d / 2; z++) {
+      for (let x = -w / 2; x <= w / 2; x++) this.heights[i++] = elevation(x, z, layout.land)
+    }
+    for (const brush of layout.strokes) this.applyStroke(brush)
+    this.grade(graph)
+    for (const obj of layout.pieces) this.levelSite(obj)
+    let lowest = layout.land === 'plain' ? 3 : -5
+    for (const h of this.heights) lowest = min(lowest, h)
+    this.floor = lowest - 1.45
+  }
+  at(x: number, z: number, values = this.heights) {
+    const { width, depth } = this.layout
+    const u = clamp(x + width / 2, 0, width - 0.00001),
+      v = clamp(z + depth / 2, 0, depth - 0.00001)
+    const a = Math.floor(u),
+      b = Math.floor(v)
+    const i = b * this.stride + a,
+      j = i + this.stride
+    return mix(mix(values[i], values[i + 1], u - a), mix(values[j], values[j + 1], u - a), v - b)
+  }
+  slope(x: number, z: number) {
+    return hypot(this.at(x + 1, z) - this.at(x - 1, z), this.at(x, z + 1) - this.at(x, z - 1)) * 0.5
+  }
+  each(x: number, z: number, r: number, visit: Apply) {
+    const { width, depth } = this.layout
+    const left = max(0, Math.ceil(x - r + width / 2)),
+      right = min(width, Math.floor(x + r + width / 2))
+    const bottom = min(depth, Math.floor(z + r + depth / 2))
+    for (let v = max(0, Math.ceil(z - r + depth / 2)); v <= bottom; v++) {
+      for (let u = left; u <= right; u++)
+        visit(v * this.stride + u, u - width / 2 - x, v - depth / 2 - z)
+    }
+  }
+  applyStroke(stroke: Stroke) {
+    this.each(stroke.x, stroke.z, stroke.radius, (i, dx, dz) => {
+      const t = smooth(stroke.radius, 0, hypot(dx, dz))
+      this.heights[i] = clamp(
+        mix(this.heights[i], stroke.target ?? this.heights[i] + stroke.delta, t),
+        -12,
+        130,
+      )
+    })
+  }
+  private grade(graph: Alignment) {
+    const n = this.heights.length
+    const rule = new Uint8Array(n),
+      along = new Float32Array(n),
+      trackY = new Float32Array(n)
+    for (const track of this.layout.network.tracks) {
+      const len = graph.length(track.id)
+      const count = Math.ceil(len * 1.6)
+      const mode = track.structure === 'ground' ? 1 : track.structure === 'bridge' ? 2 : 3
+      for (let j = 0; j <= count; j++) {
+        const s = (j * len) / count
+        const { position: p, tangent: t } = graph.sample({ track: track.id, dir: 1, s })
+        this.each(p.x, p.z, 14, (i, dx, dz) => {
+          const d = Math.sqrt(dx * dx + dz * dz)
+          if (d >= this.rail[i]) return
+          this.rail[i] = d
+          trackY[i] = p.y
+          rule[i] = mode
+          const offset = dx * t.x + dz * t.z
+          along[i] = min(s + offset, len - s - offset)
+        })
+      }
+    }
+    const w = this.stride
+    for (let i = 0; i < n; i++) {
+      const d = this.rail[i]
+      if (d >= 14) continue
+      const y = trackY[i] - 0.51
+      const weight = smooth(11, 2.65, d)
+      const height = this.heights[i]
+      const s = along[i]
+      const variation = noise((i % w) * 0.36, Math.floor(i / w) * 0.36) * 1.2
+      if (rule[i] === 3 && s >= 0) {
+        // Leave the hillside over the bore intact. The masonry lining fills the
+        // cutaway triangles at the mouth. Its front face masks the terrain seam.
+        this.portal[i] = s < 2.8 && d < 3.1 ? 1 : 0
+        const minRoof = y + 10 + variation
+        const cap = mix(minRoof, max(minRoof, height), smooth(0, 9, s))
+        this.heights[i] = mix(height, cap, smooth(13, 4.1, d))
+        continue
+      }
+      if (rule[i] === 2) {
+        const shelf = min(height, y - 1.45 - smooth(0, 8, s) * 3)
+        this.heights[i] = mix(height, mix(y, shelf, smooth(0.9, 5.4, s)), weight)
+      } else {
+        // Shoulder width stays constant. Only the cut face receives roughness.
+        this.heights[i] = mix(height, y, weight) + variation * (1 - weight) * weight * 2
+        this.road[i] = smooth(4.1, 1.75, d)
+      }
+    }
+  }
+  private levelSite(piece: Placement) {
+    const size = clearings[piece.kind]
+    if (!size) return
+    const { x, z, yaw, scale } = piece
+    const station = piece.kind === 'platform' || piece.kind === 'station'
+    const y =
+      station && this.layout.land === 'alpine' && abs(z - 58) < 11 && abs(x - 121) < 41
+        ? 25.49
+        : this.at(x, z)
+    const c = cos(yaw),
+      s = sin(yaw)
+    this.each(x, z, hypot(...size) * scale + 6, (i, dx, dz) => {
+      const dist = max(abs(c * dx - s * dz) - size[0] * scale, abs(s * dx + c * dz) - size[1] * scale)
+      this.site[i] = max(this.site[i], smooth(4, 0.3, dist))
+      const amount = smooth(5, 0.4, dist) * smooth(1.7, 2.8, this.rail[i])
+      this.heights[i] = mix(this.heights[i], y, amount)
+    })
+  }
+}
+export function surfaceY(field: Field, piece: Placement) {
+  return field.at(piece.x, piece.z) + piece.lift
+}
+
+/** Make the initial forest ordinary editable pieces. No random generation during load. */
+export function plantValley(layout: Layout, field: Field) {
+  const { width, depth } = layout
+  const rng = random(layout.seed)
+  let index = 0
+  const spots = new Set<number>()
+  for (let k = 0; k < 6600; k++) {
+    const x = (rng() - 0.5) * (width - 7),
+      z = (rng() - 0.5) * (depth - 7)
+    const y = field.at(x, z)
+    if (field.at(x, z, field.site) > 0.01 || y < -0.7 || y > 73) continue
+    const d = field.at(x, z, field.rail)
+    if (d < 4.8) continue
+    const slope = field.slope(x, z)
+    const chance = fbm(x / 48 + 9, z / 48 - 3) + 0.45 * noise(x / 8, z / 8)
+    const rock = slope > 0.86 || y < 2.4
+    if ((rock && rng() > 0.28) || slope > 2.6) continue
+    // Keep the outer bend, the first camera sightline and the town square open.
+    if ((abs(x - 18) < 65 && z > 71 && !rock) || (abs(x - 121) < 45 && abs(z - 51) < 34)) continue
+    if (!rock && chance < 0.12 && rng() > 0.084) continue
+    const key = Math.floor(x / 4) + Math.floor(z / 4) * 2048
+    if (spots.has(key)) continue
+    spots.add(key)
+    const low = y < 7 || d < 6 || rng() < 0.08
+    const kind = rock
+      ? 'boulder'
+      : low
+        ? 'shrub'
+        : y < 33 && noise(x / 20, z / 18) > 0.35
+          ? 'birch'
+          : rng() < 0.16
+            ? 'larch'
+            : 'pine'
+    let scale = rock ? 0.48 + rng() * 1.12 : 0.54 + rng() * 0.76
+    if (y > 46 && !rock) scale *= 0.68
+    layout.pieces.push({
+      kind,
+      id: `wild-${index++}`,
+      x,
+      z,
+      yaw: rng() * Math.PI * 2,
+      scale,
+      lift: 0,
+      seed: Math.floor(rng() * 1e6),
+    })
+  }
+}
+/** Approximate local light occlusion at trunks, foundations, and the pavement. */
+export function contactShadows(field: Field) {
+  field.cover.fill(0)
+  for (const piece of field.layout.pieces) {
+    const lot = clearings[piece.kind]
+    const r =
+      (lot
+        ? max(...lot) + 2
+        : piece.kind === 'pine' || piece.kind === 'larch' || piece.kind === 'birch'
+          ? 4.3
+          : 2.2) * piece.scale
+    const c = cos(piece.yaw),
+      s = sin(piece.yaw)
+    field.each(piece.x, piece.z, r * 1.42, (i, dx, dz) => {
+      const f = lot
+        ? smooth(
+            2,
+            -0.7,
+            max(
+              abs(c * dx - s * dz) - lot[0] * piece.scale,
+              abs(s * dx + c * dz) - lot[1] * piece.scale,
+            ),
+          )
+        : smooth(r, 0, hypot(dx, dz))
+      field.cover[i] = max(field.cover[i], f * (lot ? 0.7 : 0.56))
+    })
+  }
+}
