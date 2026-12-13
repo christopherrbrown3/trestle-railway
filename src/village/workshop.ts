@@ -6,6 +6,7 @@ import {
   Euler,
   Float32BufferAttribute,
   type Group,
+  Int16BufferAttribute,
   LinearFilter,
   Matrix4,
   Mesh,
@@ -17,6 +18,7 @@ import {
   SRGBColorSpace,
   type Texture,
   TextureLoader,
+  Uint16BufferAttribute,
   Vector3,
 } from 'three'
 
@@ -195,8 +197,8 @@ class Batch {
   geometry() {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute(this.vertices, 3))
-    geometry.setAttribute('normal', new Float32BufferAttribute(this.normals, 3))
-    geometry.setAttribute('color', new Float32BufferAttribute(this.colors, 3))
+    geometry.setAttribute('normal', new Int16BufferAttribute(this.normals, 3, true))
+    geometry.setAttribute('color', new Uint16BufferAttribute(this.colors, 3, true))
     geometry.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
     geometry.setIndex(this.indices)
     geometry.computeBoundingSphere()
@@ -291,9 +293,15 @@ export class Workshop {
       const p = points[i] as Point
       const q = this.point.set(...p).applyMatrix4(this.frame)
       batch.vertices.push(q.x, q.y, q.z)
-      batch.normals.push(n.x, n.y, n.z)
+      // Keep metre positions and UVs at full precision. Normalized 16-bit channels
+      // preserve dark linear wood colours and fine specular changes on copper.
+      batch.normals.push(Math.round(n.x * 32767), Math.round(n.y * 32767), Math.round(n.z * 32767))
       const ao = i < 2 ? bottom : top
-      batch.colors.push(paint.r * ao, paint.g * ao, paint.b * ao)
+      batch.colors.push(
+        Math.round(Math.min(1, paint.r * ao) * 65535),
+        Math.round(Math.min(1, paint.g * ao) * 65535),
+        Math.round(Math.min(1, paint.b * ao) * 65535),
+      )
       if (patch?.length === 6) batch.uv.push(patch[i * 2], patch[i * 2 + 1])
       else batch.uv.push(i === 1 || i === 2 ? u1 : u0, i >= 2 ? v1 : v0)
     }
@@ -320,7 +328,22 @@ export class Workshop {
     this.face(f, col, [l, b, z], [r, b, z], [r, t, z], [l, t, z], patch, bottom, top)
   }
 
-  box(f: Finish, col: number, x: number, y: number, z: number, w: number, h: number, depth: number) {
+  // Applied joinery sits flush on another face. Its back and buried ends are never visible.
+  trim(f: Finish, col: number, x: number, y: number, z: number, w: number, h: number, depth: number) {
+    this.box(f, col, x, y, z, w, h, depth, true)
+  }
+
+  box(
+    f: Finish,
+    col: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    depth: number,
+    trim = false,
+  ) {
     const l = x - w / 2,
       r = x + w / 2,
       b = y - h / 2,
@@ -331,11 +354,15 @@ export class Workshop {
     const patch: Patch | undefined =
       f === 'fir' ? [grain, grain, grain + w / 3.8, grain + h / 1.85] : undefined
     this.face(f, col, [l, b, o], [r, b, o], [r, t, o], [l, t, o], patch)
-    this.face(f, col, [r, b, i], [l, b, i], [l, t, i], [r, t, i], patch)
-    this.face(f, col, [r, b, o], [r, b, i], [r, t, i], [r, t, o])
-    this.face(f, col, [l, b, i], [l, b, o], [l, t, o], [l, t, i])
-    this.face(f, col, [l, t, o], [r, t, o], [r, t, i], [l, t, i])
-    this.face(f, col, [l, b, i], [r, b, i], [r, b, o], [l, b, o], undefined, 0.68, 0.68)
+    if (!trim) this.face(f, col, [r, b, i], [l, b, i], [l, t, i], [r, t, i], patch)
+    if (!trim || h > w) {
+      this.face(f, col, [r, b, o], [r, b, i], [r, t, i], [r, t, o])
+      this.face(f, col, [l, b, i], [l, b, o], [l, t, o], [l, t, i])
+    }
+    if (!trim || w >= h) {
+      this.face(f, col, [l, t, o], [r, t, o], [r, t, i], [l, t, i])
+      this.face(f, col, [l, b, i], [r, b, i], [r, b, o], [l, b, o], undefined, 0.68, 0.68)
+    }
   }
 
   beam(f: Finish, col: number, a: Point, b: Point, height: number, depth = height) {

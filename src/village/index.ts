@@ -3,9 +3,23 @@ import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
 import { platform, station } from './station.ts'
+import { van } from './van.ts'
 import { Paints, Workshop } from './workshop.ts'
 
-const models = { church, chalet, inn, shed, station, platform, bench, fence, lamp, luggage, traveler }
+const models = {
+  van,
+  church,
+  chalet,
+  inn,
+  shed,
+  station,
+  platform,
+  bench,
+  fence,
+  lamp,
+  luggage,
+  traveler,
+}
 export type VillageKind = keyof typeof models
 export type VillagePlacement = {
   kind: VillageKind
@@ -18,6 +32,7 @@ export type VillagePlacement = {
 }
 
 export const villageFootprints = {
+  van: { width: 4.4, depth: 1.9, height: 2.1 },
   church: { width: 11, depth: 16, height: 25 },
   chalet: { width: 10, depth: 8, height: 9.3 },
   inn: { width: 14, depth: 10, height: 12.6 },
@@ -39,7 +54,7 @@ export function createVillage(placements: readonly VillagePlacement[]) {
   // Spatial batches keep unseen neighbourhoods cullable while sharing materials across the scene.
   const blocks = new Map<string, VillagePlacement[]>()
   for (const p of placements) {
-    const key = `${Math.round(p.x / 72)},${Math.round(p.z / 72)}`
+    const key = `${Math.round(p.x / 128)},${Math.round(p.z / 128)}`
     let block = blocks.get(key)
     if (!block) {
       block = []

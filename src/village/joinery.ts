@@ -157,12 +157,12 @@ export function windowFrame(
       t = h / 2
     b.panel('matt', 0x4b3c2c, 0, 0, 0.022, w + 0.24, h + 0.23)
     b.glass(0, 0, 0.035, w, h)
-    b.box('fir', frame, 0, 0, 0.066, 0.046, h, 0.055)
-    b.box('fir', frame, 0, h * 0.17, 0.073, w, 0.053, 0.055)
-    if (h > 1.4) b.box('fir', frame, 0, -h * 0.166, 0.07, w, 0.038, 0.045)
+    b.trim('fir', frame, 0, 0, 0.066, 0.046, h, 0.055)
+    b.trim('fir', frame, 0, h * 0.17, 0.073, w, 0.053, 0.055)
+    if (h > 1.4) b.trim('fir', frame, 0, -h * 0.166, 0.07, w, 0.038, 0.045)
     for (const s of sides) {
-      b.box('fir', frame, s * (l + 0.036), 0, 0.074, 0.096, h + 0.144, 0.125)
-      b.box('fir', frame, 0, s * (t + 0.036), 0.074, w + 0.158, 0.083, 0.126)
+      b.trim('fir', frame, s * (l + 0.036), 0, 0.074, 0.096, h + 0.144, 0.125)
+      b.trim('fir', frame, 0, s * (t + 0.036), 0.074, w + 0.158, 0.083, 0.126)
       if (shutter) {
         const a = s * (l * 1.51 + 0.117)
         b.box('fir', shutter, a, 0.01, 0.078, l - 0.043, h + 0.1, 0.07)
@@ -183,8 +183,8 @@ export function windowFrame(
           )
         }
         for (const v of sides) {
-          b.box('metal', iron, a - s * l * 0.235, v * t * 0.77, 0.124, l * 0.57, 0.041, 0.02)
-          b.box('metal', iron, s * (l + 0.095), v * t * 0.77, 0.14, 0.036, 0.134, 0.044)
+          b.panel('metal', iron, a - s * l * 0.235, v * t * 0.77, 0.123, l * 0.57, 0.041)
+          b.trim('metal', iron, s * (l + 0.095), v * t * 0.77, 0.14, 0.036, 0.134, 0.044)
         }
       }
     }

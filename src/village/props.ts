@@ -345,7 +345,7 @@ export function pendant(b: Workshop, x: number, y: number, z: number) {
 }
 
 export function lamp(b: Workshop) {
-  b.spot(0, 0.475, 4.6, 4.6, true)
+  b.spot(0, 0.83, 4.38, 3.16, true)
   b.spot(0, -0.212, 0.87, 0.87)
   b.turn(
     'metal',
