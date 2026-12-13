@@ -124,6 +124,10 @@ export class RailGraph {
     return best
   }
 
+  isJunction(nodeId: string): boolean {
+    return (this.junctions.get(nodeId)?.ports.length ?? 0) >= 3
+  }
+
   branches(nodeId: string): string[] {
     return this.junctions.get(nodeId)?.branches?.map((p) => p.track) ?? []
   }
