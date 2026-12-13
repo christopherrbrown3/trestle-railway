@@ -77,20 +77,20 @@ export function gable(b: Workshop, w: number, y0: number, peak: number, col: num
     0.49,
   )
   if (!wood) return
-  b.box('fir', dark, 0, y0, 0.026, w + 0.23, 0.15, 0.19)
+  b.box('fir', dark, 0, y0 - 0.087, 0.026, w - 0.076, 0.15, 0.19)
   b.box('fir', oak, 0, (y0 + peak) / 2, 0.075, 0.135, peak - y0, 0.16)
   for (const s of sides) {
     b.beam(
       'fir',
       tint(col, 0.79),
       [0, y0, 0.068],
-      [s * w * 0.23, peak - (peak - y0) * 0.47, 0.068],
+      [s * w * 0.23, peak - (peak - y0) * 0.47 - 0.088, 0.068],
       0.155,
       0.14,
     )
     for (let j = 1; j <= 2; j++) {
       const x = w * j * 0.117,
-        h = (peak - y0) * (1 - (2 * x) / w)
+        h = (peak - y0) * (1 - (2 * x) / w) - 0.078
       b.box('fir', tint(col, 0.81), s * x, y0 + h / 2, 0.046, 0.105, h, 0.125)
     }
   }
@@ -362,7 +362,7 @@ export function balcony(b: Workshop, w: number, y: number, d: number, col: numbe
     const x = w * (i / bays - 0.5)
     b.box('fir', col, x, y + 0.5, d, 0.143, 1.12, 0.166)
     b.box('fir', tint(col, 0.75), x, y - 0.15, d * 0.5, 0.146, 0.204, d + 0.24)
-    b.beam('fir', col, [x, y - 0.81, 0.076], [x, y - 0.21, d - 0.16], 0.148)
+    if (Math.abs(x) > 0.72) b.beam('fir', col, [x, y - 0.57, 0.076], [x, y - 0.21, d - 0.16], 0.148)
     if (i < bays && i % 2 === 0 && boxes)
       planter(b, x + w / (2 * bays), rail - 0.13, d + 0.18, w / bays - 0.19)
   }

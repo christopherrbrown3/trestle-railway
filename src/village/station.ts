@@ -31,12 +31,12 @@ const eave = 7.43
 
 export function platform(b: Workshop) {
   b.box('granite', 0xcabbab, 0, -0.18, 0, 12, 0.94, 5)
-  b.box('flags', 0xd7ccba, 0, 0.341, -0.165, 12, 0.114, 4.67)
+  b.box('flags', 0xd7ccba, 0, 0.339, -0.165, 12, 0.114, 4.67)
   for (let i = 0; i < 12; i++) {
     const x = i - 5.5
-    b.box('flags', tint(0xf4ebda, 0.955 + b.random() * 0.045), x, 0.334, 2.333, 0.992, 0.132, 0.334)
-    b.box('matt', tint(0xeaddbc, 0.923 + b.random() * 0.071), x, 0.399, 1.908, 0.998, 0.008, 0.104)
-    b.box('matt', 0x9d9687, x, 0.401, 2.372, 0.989, 0.006, 0.019)
+    b.box('flags', tint(0xf4ebda, 0.955 + b.random() * 0.045), x, 0.33, 2.333, 0.992, 0.132, 0.334)
+    b.box('matt', tint(0xeaddbc, 0.923 + b.random() * 0.071), x, 0.397, 1.908, 0.998, 0.006, 0.104)
+    b.box('matt', 0x9d9687, x, 0.397, 2.372, 0.989, 0.006, 0.019)
   }
 }
 

@@ -1,9 +1,11 @@
 import { Group, type Mesh } from 'three'
+import { church } from './church.ts'
+import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
 import { platform, station } from './station.ts'
 import { Paints, Workshop } from './workshop.ts'
 
-const models = { station, platform, bench, fence, lamp, luggage, traveler }
+const models = { church, chalet, inn, shed, station, platform, bench, fence, lamp, luggage, traveler }
 export type VillageKind = keyof typeof models
 export type VillagePlacement = {
   kind: VillageKind
@@ -16,6 +18,10 @@ export type VillagePlacement = {
 }
 
 export const villageFootprints = {
+  church: { width: 11, depth: 16, height: 25 },
+  chalet: { width: 10, depth: 8, height: 9.3 },
+  inn: { width: 14, depth: 10, height: 12.6 },
+  shed: { width: 7, depth: 5, height: 4.6 },
   station: { width: 20.4, depth: 13.8, height: 11 },
   platform: { width: 12, depth: 5, height: 0.4 },
   bench: { width: 2, depth: 0.7, height: 1 },

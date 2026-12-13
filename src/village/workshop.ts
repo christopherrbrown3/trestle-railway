@@ -217,7 +217,9 @@ export class Workshop {
   private seed = 0
 
   reseed(seed: number) {
-    this.seed = seed >>> 0
+    this.seed = Math.imul(0x9e3779b9, seed) >>> 0
+    this.random()
+    this.random()
   }
 
   random() {

@@ -9,7 +9,7 @@ export function bench(b: Workshop) {
       b.box('metal', iron, x, 0.026, z * 0.247, 0.153, 0.052, 0.124)
     }
     b.box('metal', iron, x, 0.397, 0, 0.078, 0.083, 0.594)
-    b.beam('metal', iron, [x, 0.332, -0.245], [x, 0.96, -0.326], 0.066)
+    b.beam('metal', iron, [x, 0.332, -0.245], [x, 0.96, -0.31], 0.066)
     b.beam('metal', iron, [x, 0.404, 0.204], [x, 0.653, 0.178], 0.04)
     b.box('metal', iron, x, 0.655, -0.038, 0.063, 0.046, 0.503)
   }
