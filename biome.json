@@ -1,0 +1,18 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": {
+    "includes": [
+      "src/**",
+      "test/**",
+      "scripts/**",
+      "e2e/**",
+      "*.ts",
+      "*.json",
+      "!package-lock.json",
+      "!**/*.gen.ts"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 102 },
+  "javascript": { "formatter": { "semicolons": "asNeeded", "quoteStyle": "single" } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}
