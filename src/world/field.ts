@@ -119,9 +119,9 @@ export class Field {
       if (rule[i] === 3 && s >= 0) {
         // Leave the hillside over the bore intact. The masonry lining fills the
         // cutaway triangles at the mouth. Its front face masks the terrain seam.
-        this.portal[i] = s < 2.8 && d < 3.1 ? 1 : 0
-        const minRoof = y + 10 + variation
-        const cap = mix(minRoof, max(minRoof, height), smooth(0, 9, s))
+        this.portal[i] = s < 1.6 && d < 3.1 ? 1 : 0
+        const minRoof = y + 8.31 + variation * 0.25
+        const cap = mix(minRoof, max(minRoof, height), smooth(3, 12, s))
         this.heights[i] = mix(height, cap, smooth(13, 4.1, d))
         continue
       }

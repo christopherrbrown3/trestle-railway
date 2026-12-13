@@ -138,7 +138,10 @@ export function topography(field: Field, maps: Maps) {
           b = a + stride,
           c = b + 1,
           e = a + 1
-        if (!portal[a] && !portal[b] && !portal[c] && !portal[e]) {
+        if (
+          (!portal[a] && !portal[b] && !portal[c] && !portal[e]) ||
+          max(y, heights[b], heights[c], heights[e]) - min(y, heights[b], heights[c], heights[e]) < 5
+        ) {
           if ((i + j) % 2) faces.push(a, b, c, c, e, a)
           else faces.push(a, b, e, e, b, c)
         }
