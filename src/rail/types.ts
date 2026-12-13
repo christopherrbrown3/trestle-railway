@@ -32,6 +32,8 @@ export type Train = {
   color: string
   /** Centre of leading locomotive. */
   cursor: Cursor
+  /** Track IDs outward from the locomotive on each side, nearest first. */
+  route?: { behind: string[]; ahead: string[] }
   /** Signed m/s. */
   speed: number
   /** Controller setting, 0 to 1. */
