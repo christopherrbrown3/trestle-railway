@@ -144,13 +144,6 @@
 #workshop > * {
   pointer-events: auto;
 }
-#workshop[data-dragging="true"] .ed-tray {
-  opacity: 0.35;
-  pointer-events: none;
-}
-#workshop[aria-busy="true"] .ed-tools {
-  cursor: progress;
-}
 .ed-bar {
   display: flex;
   align-items: center;
@@ -430,6 +423,13 @@ button.ed-more {
   display: none;
 }
 
+#workshop[data-dragging="true"] .ed-tray {
+  opacity: 0.35;
+  pointer-events: none;
+}
+#workshop[aria-busy="true"] .ed-tools {
+  cursor: progress;
+}
 @media (max-width: 740px) {
   #workshop {
     gap: 7px;
@@ -483,11 +483,11 @@ button.ed-more {
   .ed-danger {
     margin-left: 0;
   }
-  .ed-tray:not([data-mode="select"]) .ed-hint {
-    display: none;
-  }
   .ed-hint {
     font-size: 12px;
+  }
+  .ed-tray:not([data-mode="select"]) .ed-hint {
+    display: none;
   }
   .ed-presets {
     grid-template-columns: 1fr 1fr;

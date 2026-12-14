@@ -374,12 +374,14 @@ export class Editor {
     } else if (arrows[k]) {
       const [dx, dz] = arrows[k]
       this.keyboard = true
+      // Held keys repeat faster than the scene rebuilds, so drop repeats while an edit is drawn.
+      if (this.selection && (this.session.busy || this.holding)) return true
       if (!this.nudge(dx * nudge, dz * nudge)) this.game.rig.pan(-dx * 60, -dz * 60, innerHeight)
     } else if (['c', ' ', 'b', 'l', 'w'].includes(k) || k === 'arrowup') return true
     else return false
     e.preventDefault()
     if (command && !e.repeat) void this.action(command).catch((err) => this.panels.report(err))
-    else if (command && /rot|up|down/.test(command))
+    else if (command && /rot|up|down/.test(command) && !this.session.busy)
       void this.action(command).catch((err) => this.panels.report(err))
     this.dirty = true
     return true
