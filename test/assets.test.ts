@@ -284,7 +284,7 @@ test('route photographs are real JPEGs inside the cap and the layouts panel show
     )
   }
   assert.match(
-    text('src/ui/workbench.ts'),
+    text('src/ui/collection.ts'),
     /routes\/lichtensee\.jpg/,
     'the layouts panel no longer shows the route photograph',
   )
