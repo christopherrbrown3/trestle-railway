@@ -19,6 +19,8 @@ export class Session {
   private readonly host: Host
   private queue: Promise<unknown> = Promise.resolve()
   private waiting = 0
+  /** Bumped by clear(), when another layout opens. Older queued work is dropped. */
+  private epoch = 0
   /** Called after every change to the layout or to the undo stacks. */
   onChange: () => void = () => {}
   constructor(host: Host, history = new History()) {
@@ -43,7 +45,7 @@ export class Session {
       const before = this.host.layout
       const draft = this.draft()
       const result = change(draft)
-      await this.host.apply(validateLayout(draft))
+      await this.show(validateLayout(draft), before)
       // The previous layout object is no longer live, so it is still the exact prior state.
       this.history.push(before)
       return result
@@ -56,6 +58,7 @@ export class Session {
     return this.step('redo')
   }
   clear() {
+    this.epoch++
     this.history.clear()
     this.onChange()
   }
@@ -65,7 +68,7 @@ export class Session {
       const target = this.history[way](current)
       if (!target) return false
       try {
-        await this.host.apply(target)
+        await this.show(target, current)
       } catch (error) {
         // Restore the stacks so the step can be tried again.
         this.history[way === 'undo' ? 'redo' : 'undo'](target)
@@ -74,9 +77,26 @@ export class Session {
       return true
     })
   }
+  /**
+   * The name belongs to the saved file, not to the edit history: Save and Save
+   * as copy rename the live layout, and undo, redo or an edit drawn meanwhile
+   * must not bring an older name back.
+   */
+  private async show(layout: Layout, live: Layout) {
+    layout.name = live.name
+    await this.host.apply(layout)
+    // A rename while the layout was being drawn landed on the previous object.
+    if (layout.name !== live.name) layout.name = live.name
+  }
   private run<T>(task: () => Promise<T>): Promise<T> {
     this.waiting++
-    const next = this.queue.then(task).finally(() => {
+    const epoch = this.epoch
+    const guarded = () => {
+      if (epoch !== this.epoch)
+        throw new Error('Another layout opened before this edit was drawn, so it was not applied.')
+      return task()
+    }
+    const next = this.queue.then(guarded).finally(() => {
       this.waiting--
       this.onChange()
     })
