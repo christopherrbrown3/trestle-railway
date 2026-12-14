@@ -46,11 +46,11 @@ export const villageFootprints = {
   fence: { width: 4, depth: 0.4, height: 1.2 },
 } as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
 
-export function createVillage(placements: readonly VillagePlacement[]) {
+export function createVillage(placements: readonly VillagePlacement[], winter = false) {
   const root = new Group()
-  root.name = 'Lichtensee'
+  root.name = winter ? 'Wintertal' : 'Lichtensee'
   const paints = new Paints()
-  const b = new Workshop()
+  const b = new Workshop(winter)
   // Spatial batches keep unseen neighbourhoods cullable while sharing materials across the scene.
   const blocks = new Map<string, VillagePlacement[]>()
   for (const p of placements) {
