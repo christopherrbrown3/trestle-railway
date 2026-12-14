@@ -130,7 +130,6 @@ export class Editor {
   onEdit: () => void = () => {}
   private root = el('#workshop')
   private tray: HTMLElement
-  private bar: HTMLElement
   private curve = false
   private structure: Structure = 'ground'
   private level = 0
@@ -172,7 +171,6 @@ export class Editor {
 </div>
 <div class="casing ed-view" role="group" aria-label="View">${control('ed-view-left', 'Turn view left', RotateCcw)}${control('ed-view-tilt', 'Tilt view', Grid3x3)}${control('ed-view-right', 'Turn view right', RotateCw)}</div>`
     this.tray = el('.ed-tray', this.root)
-    this.bar = el('.ed-bar', this.root)
     const canvas = game.film.renderer.domElement
     // Seen before the shared gesture handler so a second finger can cancel a stroke.
     window.addEventListener(
@@ -867,11 +865,13 @@ export class Editor {
         marks.push(...this.highlight(this.hover, 'ghost'))
     }
     if (this.anchor) marks.push({ kind: 'dot', at: this.anchor.point, tone: 'ok', size: 9, shape: 'pulse' })
-    if (this.preview) marks.push(...this.preview.marks)
+    // The preview builders above replace this.preview.
+    const preview = this.preview as Preview | undefined
+    if (preview) marks.push(...preview.marks)
     if (this.keyboard)
       marks.push({ kind: 'dot', at: this.centre() ?? { x: 0, y: 0, z: 0 }, tone: 'ghost', size: 5 })
     this.overlay.marks = marks
-    this.overlay.label = this.preview?.label
+    this.overlay.label = preview?.label
     this.root.dataset.dragging = String(!!press?.moved)
   }
 
