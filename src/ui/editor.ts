@@ -199,6 +199,19 @@ export class Editor {
 </div>
 <div class="casing ed-view" role="group" aria-label="View">${control('ed-view-left', 'Turn view left', RotateCcw)}${control('ed-view-tilt', 'Tilt view', Grid3x3)}${control('ed-view-right', 'Turn view right', RotateCw)}</div>`
     this.tray = el('.ed-tray', this.root)
+    // A mouse wheel scrolls a sideways strip of choices, so the last ones are reachable without a trackpad.
+    this.tray.addEventListener(
+      'wheel',
+      (e) => {
+        const strip = (e.target as Element).closest<HTMLElement>('.ed-shelf, .ed-row')
+        if (!strip || e.deltaX || e.ctrlKey || strip.scrollWidth <= strip.clientWidth + 1) return
+        const was = strip.scrollLeft
+        strip.scrollLeft += e.deltaY
+        // At either end the wheel goes back to scrolling the tray.
+        if (strip.scrollLeft !== was) e.preventDefault()
+      },
+      { passive: false },
+    )
     const canvas = game.film.renderer.domElement
     // Seen before the shared gesture handler so a second finger can cancel a stroke.
     window.addEventListener(
