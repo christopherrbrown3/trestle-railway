@@ -1,3 +1,4 @@
+import { dust } from './snow.ts'
 import { brass, dark, iron, oak, rightAngle, sides, tint, type Workshop } from './workshop.ts'
 
 export function bench(b: Workshop) {
@@ -370,18 +371,24 @@ export function lamp(b: Workshop) {
   b.beam('metal', iron, [0, 3.512, -0.21], [0, 3.512, 0.314], 0.07)
   b.beam('metal', iron, [0, 3.14, -0.21], [0, 3.501, 0.12], 0.044)
   b.post('metal', iron, 0, 3.331, 0.311, 0.222, 0.042)
+  if (b.winter) {
+    dust(b, 0, 3.708, -0.212, 0.164, 0.164, 0.068)
+    dust(b, 0, 3.542, 0.087, 0.078, 0.559, 0.061)
+  }
   pendant(b, 0, 3.256, 0.311)
 }
 
 export function fence(b: Workshop) {
   for (const x of [-1.9, 0, 1.9]) {
     b.box('fir', dark, x, 0.453, 0, 0.134, 1.281, 0.136)
+    if (b.winter) dust(b, x, 1.11, 0, 0.187, 0.181, 0.079)
     b.box('metal', iron, x, 1.092, 0, 0.142, 0.043, 0.146)
   }
   for (const y of [0.365, 0.842]) b.box('fir', oak, 0, y, 0.083, 4, 0.141, 0.064)
   for (let i = 0; i < 16; i++) {
     const x = (i - 7.5) * 0.248,
       h = 1.04 + b.random() * 0.065
+    if (b.winter) dust(b, x, h - 0.002, 0.147, 0.168, 0.085, 0.066)
     b.box(
       'fir',
       tint(0xa4815f, 0.9 + 0.19 * b.random()),

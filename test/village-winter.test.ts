@@ -37,7 +37,26 @@ test('Wintertal reuses the same paint batches and is reproducible for the same s
   const summer = sample()
   const winter = sample(true)
   assert.equal(winter.name, 'Wintertal')
+  assert.notEqual(winter.geometry, summer.geometry)
   assert.deepEqual(summer.finishes, winter.finishes)
   assert.deepEqual(winter, sample(true))
   assert.notEqual(winter.geometry, sample(true, 10).geometry)
+})
+
+test('snow spans the shed ridge and both eaves with an overhanging lip', () => {
+  const v = createVillage([at('shed')], true)
+  const layer = v.root.getObjectByName('village/lime')
+  assert.ok(layer instanceof Mesh)
+  const vertices = layer.geometry.attributes.position
+  const sides = new Set<number>()
+  let ridge = 0
+  for (let i = 0; i < vertices.count; i++) {
+    const y = vertices.getY(i),
+      z = vertices.getZ(i)
+    if (Math.abs(z) < 0.01 && y > 4.55) ridge++
+    if (Math.abs(z) > 2.21 && y > 2.79) sides.add(Math.sign(z))
+  }
+  assert.ok(ridge > 8)
+  assert.equal(sides.size, 2)
+  v.dispose()
 })

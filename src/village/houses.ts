@@ -13,6 +13,7 @@ import {
   windowFrame,
 } from './joinery.ts'
 import { sign } from './prints.ts'
+import { dust } from './snow.ts'
 import { bone, dark, iron, oak, rightAngle, sides, tint, type Workshop } from './workshop.ts'
 
 const palettes = [
@@ -236,6 +237,7 @@ export function shed(b: Workshop) {
   pitchedRoof(b, w, d, eave, peak, 0x766c60, 0.439, dark, false)
   // Cut logs stacked below the side eaves.
   b.at(-w / 2 - 0.311, 0, 0, -rightAngle, () => {
+    if (b.winter) dust(b, 0, 1.032, 0.018, 1.386, 0.418, 0.133)
     b.box('fir', dark, 0, 0.088, 0, 2.308, 0.169, 0.446)
     for (let j = 0; j < 5; j++)
       for (let k = 0; k < 11 - j; k++) {
