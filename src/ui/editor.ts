@@ -827,10 +827,10 @@ export class Editor {
     }
   }
 
-  /** Viaducts and tunnels hold the height of their start; ground track follows the land. */
+  /** Viaducts and tunnels run level from their start; ground track follows the land. */
   private heightFor(a: RailSpot, b: RailSpot): RailSpot {
     if (b.kind !== 'free' || this.structure === 'ground') return b
-    return { ...b, point: { ...b.point, y: round(a.point.y + this.level) } }
+    return { ...b, point: { ...b.point, y: a.point.y } }
   }
 
   private anchorOf(t: Target): Point | undefined {
