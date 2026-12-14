@@ -322,23 +322,44 @@ function water(maps: Maps, winter: boolean) {
       gloss=mix(gloss,texture2D(mirror,st+distortion).rgb,blend);
     }
     float lit=getShadowMask();
-    vec3 daylight=light*mix(vec3(.43,.55,.69),vec3(1.),lit);
-    float foam=smoothstep(-.63,0.,bed+a.x*.38-.12);
-    vec3 stream=mix(vec3(.069,.208,.152),vec3(.013,.078,.068),smoothstep(.05,4.6,-bed+ripple.x*3.));
-    vec3 c=mix(stream*daylight,gloss,.065+.82*fresnel);
-    c=mix(c,vec3(.34,.49,.44)*daylight,foam*pow(b.x,2.));
-    c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,5.5,4.)*light*lit;
+    vec3 c;
     if(ice>.0){
-      vec2 drift=texture2D(normalTex,uv*.023).xy-.5;
-      vec2 wind=texture2D(normalTex,mat2(.009,.013,-.006,.023)*uv+drift*.055).xy;
-      float mottling=smoothstep(.28,.77,wind.r*.88+drift.y*.37+b.x*.12);
-      float frost=smoothstep(-3.8,-.13,bed+drift.x*1.6)*.48+.26*mottling;
-      vec3 deep=mix(vec3(.065,.19,.223),vec3(.44,.64,.70),.25+.54*frost);
-      float fissure=fracture(uv*vec2(.071,.089)+drift*.063+wind*.093);
-      float width=.004+fwidth(fissure);
-      float cut=(1.-smoothstep(.0,width,fissure))*(.004/width)*smoothstep(.21,.56,wind.g);
-      vec3 surface=mix(deep,vec3(.84,.94,.98),clamp(frost*frost+cut*.61+.15*foam,0.,1.));
-      c=mix(c,mix(surface*daylight,gloss,.13+.36*fresnel),.89);
+      // A coarse mip gives the drifts a stable shape at board scale.
+      // Bend streaks of fine powder around them and bank snow in the shallows.
+      vec2 along=mat2(.87,.49,-.49,.87)*uv;
+      vec2 drift=textureLod(normalTex,along*vec2(.0042,.0097),4.3).xy-.5;
+      vec2 wind=texture2D(normalTex,along*vec2(.014,.038)+drift*.142).xy-.5;
+      float shore=smoothstep(-4.4,-.05,bed+drift.x*4.2+wind.y*.64);
+      float trail=drift.x*1.73+drift.y*.26+wind.y*.30+(a.y-.5)*.26;
+      float snow=smoothstep(.014,.445,.133+trail+.42*shore);
+      float fissure=fracture(uv*vec2(.071,.089)+drift*.13+wind*.013);
+      float width=.011+fwidth(fissure);
+      float cut=(1.-smoothstep(.0,width,fissure))*(.011/width)*smoothstep(-.21,.09,wind.x);
+
+      // Ice scatters skylight through its upper layers. The low sun colours
+      // surface snow much more strongly than the exposed blue ice beneath.
+      vec3 sky=vec3(.46,.63,.84)*light;
+      vec3 beam=light*sun.y;
+      #if NUM_HEMI_LIGHTS > 0
+        sky=hemisphereLights[0].skyColor;
+      #endif
+      #if NUM_DIR_LIGHTS > 0
+        beam=directionalLights[0].color*sun.y*RECIPROCAL_PI;
+      #endif
+      beam*=lit;
+      float frost=clamp(.27+drift.y*1.32+shore*.38+cut*.93,0.,1.);
+      vec3 body=mix(vec3(.172,.378,.496),vec3(.53,.726,.824),frost);
+      vec3 blue=body*(sky*vec3(1.,1.056,.987)*(.188+.41*light.r)+beam*.50);
+      vec3 powder=vec3(.76,.84,.91)*(sky*.395+beam*.90)*(.96+.15*wind.x+.24*(b.g-.5));
+      c=mix(blue,powder,snow);
+      c=mix(c,gloss,(.055+.50*fresnel)*(1.-.86*snow));
+    }else{
+      vec3 daylight=light*mix(vec3(.43,.55,.69),vec3(1.),lit);
+      float foam=smoothstep(-.63,0.,bed+a.x*.38-.12);
+      vec3 stream=mix(vec3(.069,.208,.152),vec3(.013,.078,.068),smoothstep(.05,4.6,-bed+ripple.x*3.));
+      c=mix(stream*daylight,gloss,.065+.82*fresnel);
+      c=mix(c,vec3(.34,.49,.44)*daylight,foam*pow(b.x,2.));
+      c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,5.5,4.)*light*lit;
     }
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
