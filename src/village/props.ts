@@ -269,11 +269,11 @@ export function traveler(b: Workshop, porter = false) {
   if (porter) {
     b.panel('metal', brass, 0.079, 1.32, 0.15, 0.072, 0.032)
     b.panel('matt', 0xefdbca, 0, 1.376, 0.129, 0.102, 0.044)
-    b.beam('metal', iron, [-0.298, 1.46, 0.393], [-0.298, 1.132, 0.393], 0.027)
+    b.beam('matt', 0xb7a585, [-0.239, 1.46, 0.405], [-0.239, 1.122, 0.405], 0.029)
     b.at(
-      -0.298,
+      -0.239,
       1.448,
-      0.393,
+      0.405,
       0,
       () => {
         b.post('matt', 0xf2ebdc, 0, 0, 0, 0.025, 0.106, 12)
