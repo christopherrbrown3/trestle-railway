@@ -121,7 +121,8 @@ test('every world object can be placed, turned, resized, lifted, copied and remo
     changePiece(layout, field, piece.id, { yaw: piece.yaw + Math.PI / 4, scale: 1.2, lift: 0.5 })
   }
   assert.equal(layout.pieces.length, objects.length)
-  const fence = layout.pieces.find((p) => p.kind === 'fence')!
+  const fence = layout.pieces.find((p) => p.kind === 'fence')
+  assert.ok(fence)
   const copy = duplicatePiece(layout, field, fence.id)
   assert.ok(Math.hypot(copy.x - fence.x, copy.z - fence.z) > 4.5)
   removePiece(layout, copy.id)
