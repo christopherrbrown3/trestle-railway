@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { LIMITS, PREFIX, Shelf } from '../src/library/index.ts'
+import {
+  boardSummary,
+  copyName,
+  fileName,
+  nameProblem,
+  PREVIEW,
+  Previews,
+  planSvg,
+  when,
+} from '../src/ui/collection-model.ts'
+import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
+import { wintertal } from '../src/world/wintertal.ts'
+
+class MemoryStorage implements Storage {
+  readonly data = new Map<string, string>()
+  quota = Infinity
+  get length() {
+    return this.data.size
+  }
+  key(index: number) {
+    return [...this.data.keys()][index] ?? null
+  }
+  getItem(key: string) {
+    return this.data.get(key) ?? null
+  }
+  setItem(key: string, value: string) {
+    let used = key.length + value.length
+    for (const [k, v] of this.data) if (k !== key) used += k.length + v.length
+    if (used > this.quota) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    this.data.set(key, String(value))
+  }
+  removeItem(key: string) {
+    this.data.delete(key)
+  }
+  clear() {
+    this.data.clear()
+  }
+}
+
+const JPEG = 'data:image/jpeg;base64,/9j/AAAA'
+
+test('names are checked with the library limits', () => {
+  assert.equal(nameProblem('Lichtensee'), undefined)
+  assert.equal(nameProblem('  '), 'Give the layout a name.')
+  assert.match(nameProblem('x'.repeat(LIMITS.name + 1)) ?? '', /120/)
+  assert.match(nameProblem('Line\nbreak') ?? '', /character/)
+})
+
+test('copies get a fresh name', () => {
+  assert.equal(copyName('Valley', []), 'Valley copy')
+  assert.equal(copyName('Valley', ['Valley copy']), 'Valley copy 2')
+  assert.equal(copyName('Valley copy', ['Valley copy', 'Valley copy 2']), 'Valley copy 3')
+  assert.ok(copyName('x'.repeat(200), []).length <= LIMITS.name)
+})
+
+test('file names are safe on every system', () => {
+  assert.equal(fileName('Lichtensee'), 'Lichtensee.json')
+  assert.equal(fileName('A/B: "C"?'), 'A-B- -C-.json')
+  assert.equal(fileName('..hidden'), 'hidden.json')
+  assert.equal(fileName('   '), 'Trestle layout.json')
+  assert.ok(fileName('y'.repeat(300)).length <= 85)
+})
+
+test('dates read naturally', () => {
+  const now = new Date(2026, 11, 14, 15, 0).getTime()
+  assert.equal(when(now - 5_000, now), 'Saved just now')
+  assert.equal(when(now - 60_000, now), 'Saved 1 minute ago')
+  assert.equal(when(now - 25 * 60_000, now), 'Saved 25 minutes ago')
+  assert.match(when(now - 4 * 3_600_000, now, 'en-GB'), /^Saved today, 11:00/)
+  assert.equal(when(new Date(2026, 2, 3).getTime(), now, 'en-GB'), 'Saved 3 Mar')
+  assert.equal(when(new Date(2025, 2, 3).getTime(), now, 'en-GB'), 'Saved 3 Mar 2025')
+  assert.equal(when(0, now), 'Date unknown')
+})
+
+test('the board summary names land, size, track and trains', () => {
+  assert.equal(boardSummary(emptyLayout()), 'Meadow board 320 × 224 m · no track yet')
+  assert.match(boardSummary(wintertal()), /^Winter board 492 × 340 m · \d+ tracks · 2 trains$/)
+})
+
+test('plans draw every track of each built-in world as finite SVG', () => {
+  for (const layout of [lichtensee(), wintertal(), emptyLayout()]) {
+    const svg = planSvg(layout)
+    assert.match(svg, /^<svg class="plan" viewBox="-?[\d.]+ -?[\d.]+ \d+ \d+"/)
+    assert.doesNotMatch(svg, /NaN|undefined|Infinity/)
+    const drawn = (svg.match(/M-?[\d.]+ -?[\d.]+[CL]/g) ?? []).length
+    const tracks = layout.network.tracks.filter((t) => t.structure !== 'bridge').length
+    const bridges = layout.network.tracks.length - tracks
+    // Ground and bridges are drawn as bed and rail, bridges once more for the deck.
+    assert.ok(drawn >= tracks + bridges, `${layout.name} draws ${drawn} for ${tracks}`)
+  }
+})
+
+test('plans sample dense forests to a bounded size', () => {
+  const layout = lichtensee()
+  for (let i = 0; i < 20_000; i++)
+    layout.pieces.push({
+      id: `t${i}`,
+      kind: 'pine',
+      x: (i % 300) - 150,
+      z: 0,
+      yaw: 0,
+      scale: 1,
+      lift: 0,
+      seed: i,
+    })
+  assert.ok(planSvg(layout, 1000).length < 60_000)
+})
+
+test('previews live beside the shelf without disturbing it', () => {
+  const storage = new MemoryStorage()
+  const shelf = new Shelf(storage)
+  const previews = new Previews(storage)
+  const id = shelf.save(emptyLayout('Board'))
+  assert.equal(previews.set(id, JPEG), true)
+  assert.equal(previews.set(id, 'javascript:alert(1)'), false, 'only JPEG data URLs')
+  assert.equal(previews.get(id), JPEG)
+  assert.ok(storage.data.has(PREVIEW + id))
+  assert.ok(!PREVIEW.startsWith(PREFIX), 'shelf never lists previews')
+  assert.deepEqual(
+    shelf.list().map((e) => e.name),
+    ['Board'],
+  )
+  storage.setItem(`${PREVIEW}gone`, JPEG)
+  previews.prune([id])
+  assert.equal(storage.getItem(`${PREVIEW}gone`), null)
+  assert.equal(previews.get(id), JPEG)
+  previews.remove(id)
+  assert.equal(previews.get(id), undefined)
+})
+
+test('a full quota skips the preview but never fails', () => {
+  const storage = new MemoryStorage()
+  const previews = new Previews(storage)
+  storage.setItem(`${PREVIEW}b`, 'data:text/html,<b>')
+  storage.quota = 10
+  assert.equal(previews.set('a', JPEG), false)
+  assert.equal(previews.get('b'), undefined, 'tampered previews are ignored')
+})
