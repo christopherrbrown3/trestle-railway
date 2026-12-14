@@ -36,7 +36,7 @@ The static build is budgeted at 28 MiB in total, 6 MiB per file and 480 KiB of g
 
 `npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium. Run `npm run e2e` locally for Chromium and WebKit.
 
-A new feature needs behaviour tests. A visible change needs a capture inspected in a real browser. Record the browser, version and hardware, and keep automated WebKit and emulation separate from native Safari and physical devices. Native Safari, iPad and iPhone have not been checked yet.
+A new feature needs behaviour tests. A visible change needs a capture inspected in a real browser. Record the browser, version and hardware, and keep automated WebKit and emulation separate from native Safari and physical devices. The [release checks](release-checks.md) distinguish a normal Safari 27 tab on the M2 from WebKit automation and emulated touch layouts.
 
 ## Maintenance
 
@@ -50,7 +50,7 @@ Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `
 - Package with `node scripts/release.mjs` after `npm run verify`. Packages and GitHub releases stay private.
 - Publish the public site only by running **Publish Trestle** by hand with the full SHA of a reviewed `main` commit that passed its checks. Roll back by running it with an earlier SHA. Never add a push or tag trigger, and never publish a branch build, sourcemaps or review files.
 
-Blender runs in isolated background mode with a factory scene. The local Blender MCP listener and the local OpenCode model were unavailable at kickoff and are not required.
+Blender runs in isolated background mode with a factory scene. The editable rolling stock is generated from the Blender programs in `tools/stock`. Neither Blender nor a model service is required to run Trestle.
 
 ## Milestones
 

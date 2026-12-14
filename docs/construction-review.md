@@ -34,12 +34,12 @@ All 32 checks passed in the first run, with no page errors. After the damaged-sa
 
 ## Findings
 
-None of these block anything. The two damaged-save findings were fixed on this branch, and the others are left for their owners.
+The release addresses all four findings. The captures from the first pass record the original symptoms.
 
-- **Tunnel cover.** Where the ground is too low, the cover over a tunnel is a straight, flat-topped ridge with steep shale sides (`tunnel-clean.png`). It covers a small hill that was sculpted for it rather than blending into it, so a tunnel on gentle ground reads as a box. The editor gives no hint that the ground is too low. This is renderer and terrain work (`src/world/field.ts`, `src/view/engineering.ts`).
+- **Tunnel cover before the fix.** Where the ground is too low, the cover over a tunnel is a straight, flat-topped ridge with steep shale sides (`tunnel-clean.png`). It covers a small hill that was sculpted for it rather than blending into it, so a tunnel on gentle ground reads as a box. The editor gives no hint that the ground is too low. The new cover in `54180b7` rounds off the ridge and lets sculpted ground show through. A test checks the roof clearance and response to raised ground.
 - **Fixed: half-written saves looked openable (#8).** Shelf records now store their layout's length. The gallery compares it with the stored length, without parsing, so a save cut short reads "Cannot be opened" and its card is disabled. Older records without a length are parsed once per session and the result is remembered. A save that fails to open, or whose plan preview can't be drawn, is marked the same way at once. Remove stays available, and nothing is deleted automatically.
 - **Fixed: technical damaged-save messages (#8).** Shelf errors are now plain sentences, such as "… is damaged and cannot be opened. Its copy in this browser is incomplete, so it was probably cut short while saving. You can remove it." The parser or validator detail is kept as the error's `cause`. File imports still name the file and the exact problem, because the person chose that file.
-- **Terrain relief.** From the default Build view, an 8 m hill is hard to see on the plain meadow. The Flatten label is the only height readout.
+- **Terrain relief.** An 8 m hill can be hard to see from the default Build view. Previously only Flatten showed the height. All terrain brushes now report the height at the cursor.
 
 ## Limits
 
