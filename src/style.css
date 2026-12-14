@@ -5,9 +5,9 @@
   font-display: swap;
 }
 @font-face {
-  font-family: Fraunces;
-  src: url("@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2");
-  font-weight: 100 900;
+  font-family: Oswald;
+  src: url("@fontsource-variable/oswald/files/oswald-latin-wght-normal.woff2");
+  font-weight: 200 700;
   font-display: swap;
 }
 :root {
@@ -61,8 +61,8 @@ body {
 }
 #loading h1 {
   font:
-    600 clamp(38px, 7vw, 60px) / 1.2 Fraunces,
-    serif;
+    600 clamp(38px, 7vw, 60px) / 1.2 Oswald,
+    sans-serif;
   letter-spacing: -0.025em;
   margin: 6px 0;
 }
@@ -246,10 +246,10 @@ button:where(:not(:disabled):active) {
 }
 .brand strong {
   font:
-    610 24px / 1 Fraunces,
-    Georgia,
-    serif;
-  letter-spacing: -0.045em;
+    600 24px / 1 Oswald,
+    Manrope,
+    sans-serif;
+  letter-spacing: -0.022em;
   margin: 0 1px 2px -2px;
 }
 .brand .rule {
@@ -592,10 +592,10 @@ dialog[open] {
 }
 h2 {
   font:
-    520 27px / 1.2 Fraunces,
-    Georgia,
-    serif;
-  letter-spacing: -0.032em;
+    520 27px / 1.2 Oswald,
+    Manrope,
+    sans-serif;
+  letter-spacing: -0.023em;
   margin: 0;
 }
 #popover h2 {

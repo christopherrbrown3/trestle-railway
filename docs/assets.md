@@ -11,7 +11,7 @@ The version lock is in `package-lock.json`. Third-party license texts are in [no
 | [Three.js](https://github.com/mrdoob/three.js) | 0.187.0 | Rendering and the GLB loader | MIT |
 | [Lucide](https://lucide.dev/) | 1.91.0 | Control icons, inlined into the script bundle | ISC, Feather subset MIT |
 | [Manrope](https://fontsource.org/fonts/manrope) via Fontsource | 5.3.2 | Interface type, Latin variable subset only | SIL OFL 1.1 |
-| [Fraunces](https://fontsource.org/fonts/fraunces) via Fontsource | 5.3.2 | Wordmark and titles, Latin subset only | SIL OFL 1.1 |
+| [Oswald](https://fontsource.org/fonts/oswald) via Fontsource | 5.3.1 | Condensed wordmark and plates, Latin variable subset only | SIL OFL 1.1 |
 | [Vite](https://vite.dev/) | 8.4.2 | The small module preload helper that the build adds to the script bundle | MIT |
 
 The fonts are bundled from the npm packages and served with the build. No font is fetched from a font service.

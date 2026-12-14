@@ -260,7 +260,7 @@ test('ui fonts are local variable WOFF2 files inside the cap', () => {
     )
   }
   assert.match(css, /font-family: Manrope/)
-  assert.match(css, /font-family: Fraunces/)
+  assert.match(css, /font-family: Oswald/)
 })
 
 test('the wordmark is a real local SVG inside the cap', () => {

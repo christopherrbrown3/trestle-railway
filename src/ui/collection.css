@@ -91,9 +91,9 @@
   align-items: center;
   gap: 6px;
   font:
-    560 19px / 1.15 Fraunces,
-    Georgia,
-    serif;
+    560 19px / 1.15 Oswald,
+    Manrope,
+    sans-serif;
   letter-spacing: -0.02em;
   color: var(--paper);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);

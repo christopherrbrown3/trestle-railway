@@ -303,9 +303,9 @@
 }
 .ed-head h3 {
   font:
-    560 19px / 1.2 Fraunces,
-    Georgia,
-    serif;
+    560 19px / 1.2 Oswald,
+    Manrope,
+    sans-serif;
   color: var(--paper);
   letter-spacing: -0.02em;
 }

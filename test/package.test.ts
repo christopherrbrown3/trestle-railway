@@ -268,7 +268,7 @@ test('runtime notices are verbatim copies of the installed licenses', () => {
     ['three.txt', 'three/LICENSE'],
     ['lucide.txt', 'lucide/LICENSE'],
     ['manrope.txt', '@fontsource-variable/manrope/LICENSE'],
-    ['fraunces.txt', '@fontsource-variable/fraunces/LICENSE'],
+    ['oswald.txt', '@fontsource-variable/oswald/LICENSE'],
   ]
   for (const [notice, license] of copies)
     assert.ok(
