@@ -2,7 +2,7 @@
 
 ![Cab and operating desk](gallery/cab-study.jpg)
 
-Playwright WebKit 27.2 on an Apple M2, 1366 × 850, automatic quality. This is a production build with the simulation stopped by the pause control. The locomotive dial holds the simulation speed. Its right and left pressure gauges are decorative.
+Playwright WebKit 27.2 on an Apple M2, 1366 × 850, automatic quality. This is a production build with the simulation stopped by the pause control. The locomotive dial holds the simulation speed. This early capture predates the [working pressure and light indicators](stock.md#working-instrument-panel).
 
 ## Findings and corrections
 
@@ -17,3 +17,7 @@ The 390 × 844 and 1366 × 850 production views in Playwright WebKit reached the
 ## Handoff
 
 Astra coordinated graphics and integration, the original stock and village artists made the two sets of models, and the rail engineer implemented the simulation and both construction geometry and Wintertal. Claude Opus implemented local persistence, reviewed the first ride and owns the editor and collection UI. OpenCode with local Qwen4 is assigned operating and asset tests. The three initial artist and rail worktrees were removed after integration. The [project board](https://github.com/users/christopherrbrown3/projects/4) tracks the remaining work. Next gates are the fully integrated editor, native Safari checks and a private launch package.
+
+## Gallery recipe
+
+Run `node scripts/route-covers.mjs` from the repository with Playwright WebKit installed. This opens each route using its initial train positions, default follow lens and Studio quality. The lighting is 0.15 for Lichtensee and 1.15 for Wintertal. WebKit captures each canvas at double size and downsamples once to JPEG quality 0.88. Compare the results in `output/covers/` to `public/routes/` and copy the reviewed originals to that directory. Browser, GPU and JPEG encoder differences can affect the pixels.
