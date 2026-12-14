@@ -1,3 +1,4 @@
+import { dust } from './snow.ts'
 import { brass, dark, iron, oak, rightAngle, sides, tint, type Workshop } from './workshop.ts'
 
 export function bench(b: Workshop) {
@@ -247,7 +248,26 @@ export function traveler(b: Workshop, porter = false) {
         6,
       )
     }
-    if (hat) {
+    if (b.winter && !porter) {
+      const wool = b.pick([0x983721, 0xc9993a, 0x49726d, 0x7c3241, 0xe6d2ac])
+      b.turn(
+        'matt',
+        wool,
+        0,
+        0,
+        -0.006,
+        [
+          [0.186, 0.124],
+          [0.294, 0.112],
+          [0.337, 0.046],
+          [0.341, 0],
+        ],
+        10,
+        1.054,
+      )
+      b.post('matt', tint(wool, 1.21), 0, 0.184, -0.005, 0.047, 0.134, 10)
+      b.post('matt', 0xf0dcc3, 0, 0.203, -0.005, 0.011, 0.136, 10)
+    } else if (hat) {
       const felt = porter ? 0x252e39 : 0xa5825c
       b.post('matt', felt, 0, 0.211, 0.019, 0.025, porter ? 0.128 : 0.154, 11)
       b.turn(
@@ -370,18 +390,24 @@ export function lamp(b: Workshop) {
   b.beam('metal', iron, [0, 3.512, -0.21], [0, 3.512, 0.314], 0.07)
   b.beam('metal', iron, [0, 3.14, -0.21], [0, 3.501, 0.12], 0.044)
   b.post('metal', iron, 0, 3.331, 0.311, 0.222, 0.042)
+  if (b.winter) {
+    dust(b, 0, 3.708, -0.212, 0.164, 0.164, 0.068)
+    dust(b, 0, 3.542, 0.087, 0.078, 0.559, 0.061)
+  }
   pendant(b, 0, 3.256, 0.311)
 }
 
 export function fence(b: Workshop) {
   for (const x of [-1.9, 0, 1.9]) {
     b.box('fir', dark, x, 0.453, 0, 0.134, 1.281, 0.136)
+    if (b.winter) dust(b, x, 1.11, 0, 0.187, 0.181, 0.079)
     b.box('metal', iron, x, 1.092, 0, 0.142, 0.043, 0.146)
   }
   for (const y of [0.365, 0.842]) b.box('fir', oak, 0, y, 0.083, 4, 0.141, 0.064)
   for (let i = 0; i < 16; i++) {
     const x = (i - 7.5) * 0.248,
       h = 1.04 + b.random() * 0.065
+    if (b.winter) dust(b, x, h - 0.002, 0.147, 0.168, 0.085, 0.066)
     b.box(
       'fir',
       tint(0xa4815f, 0.9 + 0.19 * b.random()),

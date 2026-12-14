@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { Box3, Group, type Material, Mesh, MeshStandardMaterial, type Texture, Vector3 } from 'three'
+import { RailGraph } from '../src/rail/index.ts'
 import {
   createVillage,
   type VillageKind,
   type VillagePlacement,
   villageFootprints,
 } from '../src/village/index.ts'
+import { Field, surfaceY } from '../src/world/field.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { objects } from '../src/world/types.ts'
 
@@ -17,12 +19,12 @@ const meshes = (root: Group) => root.children.filter((child) => child instanceof
 const near = (value: number, expected: number) =>
   assert.ok(Math.abs(value - expected) < 0.0001, `${value} ≈ ${expected}`)
 
-test('the physical models fit their editor envelopes and contain finite indexed geometry', () => {
+function checkEnvelopes(winter: boolean) {
   const normal = new Vector3()
   for (const kind of kinds) {
     assert.ok(objects.includes(kind))
     const { width, depth, height } = villageFootprints[kind]
-    const v = createVillage([{ ...at(kind), seed: 6 }])
+    const v = createVillage([{ ...at(kind), seed: 6 }], winter)
     const box = new Box3()
     for (const mesh of meshes(v.root)) {
       // Soft floor shadows and pools of lamplight do not affect the building pad.
@@ -46,10 +48,20 @@ test('the physical models fit their editor envelopes and contain finite indexed 
     assert.ok(Math.max(-box.min.z, box.max.z) * 2 <= depth + 0.0001, kind)
     v.dispose()
   }
+}
+
+test('the physical models fit their editor envelopes and contain finite indexed geometry', () => {
+  checkEnvelopes(false)
+})
+
+test('Wintertal models use the same editor envelopes and contain finite indexed geometry', () => {
+  checkEnvelopes(true)
 })
 
 test('the station fits the raised deck, with a continuous edge 2.2 m from the platform road', () => {
-  const { pieces, network } = lichtensee()
+  const layout = lichtensee()
+  const { pieces, network } = layout
+  const field = new Field(layout, new RailGraph(network))
   const station = pieces.find((p) => p.kind === 'station')
   const road = network.tracks.find((t) => t.id === 'platform-road')
   const rail = network.nodes.find((n) => n.id === road?.a)
@@ -58,17 +70,19 @@ test('the station fits the raised deck, with a continuous edge 2.2 m from the pl
   assert.ok(deck.length >= 2)
   let end = deck[0].x - 6
   for (const p of deck) {
-    const v = createVillage([{ ...p, kind: 'platform', y: rail.y }])
+    near(surfaceY(field, p), rail.y)
+    const v = createVillage([{ ...p, kind: 'platform', y: surfaceY(field, p) }])
     const box = new Box3().setFromObject(v.root)
     near(box.min.x, end)
-    near(box.max.y, rail.y + station.lift)
+    near(box.max.y, rail.y + 0.4)
+    near(box.max.y, surfaceY(field, station))
     near(box.min.z, station.z + 3.9)
     near(box.max.z, rail.z - 2.2)
     assert.ok(box.min.y < rail.y - 0.51)
     end = box.max.x
     v.dispose()
   }
-  const v = createVillage([{ ...station, kind: 'station', y: rail.y + station.lift }])
+  const v = createVillage([{ ...station, kind: 'station', y: surfaceY(field, station) }])
   assert.ok(new Box3().setFromObject(v.root).min.y < rail.y - 0.51)
   v.dispose()
 })

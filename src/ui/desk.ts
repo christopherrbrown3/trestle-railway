@@ -49,7 +49,7 @@ export function mount() {
     <button class="casing brand" data-action="layouts" title="Layouts" aria-label="Layouts">
      <img alt="" width="34" height="27" src="./trestle.svg"><strong>Trestle</strong><i class="rule"></i><span id="world"></span>${icon(ChevronDown, 16)}
     </button>
-    <div class="casing modes" role="group" aria-label="Mode">
+    <div class="casing modes" hidden role="group" aria-label="Mode">
     ${control('drive', 'Operate', TrainFront, 'Operate')}${control('build', 'Build', TrainTrack, 'Build')}</div>
     <div class="casing utils">
      ${control('time', 'Time of day', Sun)}${control('sound', 'Sound', VolumeX)}${control('hide', 'Hide controls', EyeOff)}<i class="rule"></i>${control('menu', 'Menu', Menu)}
@@ -117,6 +117,7 @@ export class Desk {
     const pause = el('[data-action=pause]')
     pause.innerHTML = icon(game.paused ? Play : Pause, 21)
     pause.title = game.paused ? 'Resume' : 'Pause'
+    el('#desk').classList.toggle('paused', game.paused)
     pause.setAttribute('aria-label', pause.title)
     this.fader.disabled = !train
     for (const btn of document.querySelectorAll<HTMLButtonElement>('#desk button'))

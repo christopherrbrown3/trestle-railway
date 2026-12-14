@@ -12,14 +12,14 @@ import { lichtensee } from '/src/world/lichtensee.ts'
 // A flat fitting board. Use the production layout's seeds and horizontal positions
 // with the field 51 cm below the rail. Terrain, track and train are separate builds.
 const args = new URLSearchParams(location.search)
+const winter = args.has('winter')
 const study = args.get('view') ?? 'proof'
-const platform = new Set(['platform', 'station', 'bench', 'luggage', 'traveler', 'lamp'])
 const pieces = lichtensee()
   .pieces.filter((p) => Object.hasOwn(villageFootprints, p.kind))
   .map((p) => ({
     ...p,
     x: p.x - 120,
-    y: p.lift - (platform.has(p.kind) ? 0 : 0.51),
+    y: p.lift - 0.51,
     z: p.z - 52.9,
   }))
 
@@ -43,9 +43,10 @@ sun.shadow.bias = -0.00012
 sun.shadow.normalBias = 0.018
 scene.add(sky, sun, sun.target)
 const load = new T.TextureLoader()
-const [alps, grass] = await Promise.all(
-  ['alps', 'grass'].map((name) => load.loadAsync('/materials/' + name + '.jpg')),
-)
+const [alps, grass] = await Promise.all([
+  load.loadAsync('/materials/alps.jpg'),
+  load.loadAsync(winter ? '/village/lime.webp' : '/materials/grass.jpg'),
+])
 alps.colorSpace = grass.colorSpace = T.SRGBColorSpace
 alps.mapping = T.EquirectangularReflectionMapping
 scene.environment = alps
@@ -58,7 +59,7 @@ const lawn = new T.Mesh(
   new T.PlaneGeometry(500, 500),
   new T.MeshStandardMaterial({
     map: grass,
-    color: 0xc7c69c,
+    color: winter ? 0xecf5ff : 0xc7c69c,
     roughness: 1,
   }),
 )
@@ -66,19 +67,25 @@ lawn.rotation.x = -Math.PI / 2
 lawn.position.y = -0.51
 lawn.receiveShadow = true
 scene.add(lawn)
-const village = createVillage(pieces)
+const village = createVillage(pieces, winter)
 scene.add(village.root)
 await village.ready
 
 // Eye, target, vertical field of view, night blend, shadow radius.
 const cameras = {
   station: [-17.6, 8.85, 25.6, 0.31, 5.02, 1.58, 28.45, 0, 22],
-  cab: [-18, 2.86, 11.1, -0.05, 3.43, 4, 51, 0, 24],
+  cab: [-18, 2.86, 11.1, -0.05, 3.43, 4, winter ? 58 : 51, 0, 24],
   detail: [8.79, 2.56, 9.98, 4, 2.06, 4.94, 38.6, 0, 14],
   evening: [17.5, 6.4, 23, 0, 4.6, 0, 34, 0.826, 24],
+  frost: [-18.1, 6.71, 24.13, -0.04, 4.59, 2.02, 32, 0.873, 24],
+  spruce: [-11.9, 1.96, 8.42, -6.77, 1.826, 5.284, 37, 0.796, 10],
+  skis: [8.054, 1.93, 8.915, 6.764, 1.709, 4.775, 41, 0.221, 10],
   church: [-48, 8.8, -16, -32, 11.37, -46, 46, 0, 22],
   village: [44, 21, 51, 2, 5, -13, 43, 0, 60],
   chalet: [-26, 4, -8, -18, 3.6, -20, 42, 0, 12],
+  market: [11.76, 1.84, -12.862, 8.734, 1.021, -16.742, 39, 0.591, 9],
+  toboggan: [-1.886, 1.353, -11.726, 1.567, 0.838, -16.672, 33, 0.246, 11],
+  stern: [14.2, 3.882, -0.764, 5, 4.498, -19.86, 41.5, 0.803, 18],
   inn: [21, 7.4, -1, 5, 5.4, -21, 36, 0, 18],
   shed: [-31, 3.5, 6.2, -25, 1.6, 0.12, 36, 0, 12],
   van: [-13.1, 1.54, -2.54, -17, 0.52, -6.93, 32, 0, 7],
@@ -90,7 +97,12 @@ function render(view, left = 0, top = 0, w = innerWidth, h = innerHeight) {
   camera.lookAt(tx, ty, tz)
   scene.environmentIntensity = 0.65 * (1 - 0.86 * night)
   scene.backgroundIntensity = 0.84 * (1 - 0.96 * night)
-  scene.fog = new T.FogExp2(new T.Color(0x96a18d).lerp(new T.Color(0x122128), night), 0.0048)
+  scene.fog = new T.FogExp2(new T.Color(winter ? 0xb9d2ec : 0x96a18d).lerp(new T.Color(0x122128), night), 0.0048)
+  if (winter) {
+    sky.color.setHex(0xc2d9ff)
+    sky.groundColor.setHex(0xadc6dc)
+    sun.color.setHex(night > 0.5 ? 0x86b3ff : 0xffdbad)
+  }
   sky.intensity = 1.23 * (1 - 0.86 * night)
   sun.intensity = 3.49 * (1 - 0.95 * night)
   sun.target.position.set(tx, ty, tz)
@@ -114,8 +126,9 @@ function render(view, left = 0, top = 0, w = innerWidth, h = innerHeight) {
 if (study === 'proof') {
   const top = Math.floor(innerHeight * 0.674)
   const width = Math.floor((innerWidth - 6) / 3)
-  render('station', 0, 0, innerWidth, top)
-  for (const [i, name] of ['church', 'detail', 'evening'].entries())
+  render(winter ? 'frost' : 'station', 0, 0, innerWidth, top)
+  const panels = winter ? ['cab', 'market', 'stern'] : ['church', 'detail', 'evening']
+  for (const [i, name] of panels.entries())
     render(name, i * (width + 3), top + 3, width, innerHeight - top - 3)
 } else render(study)
 document.title = 'Ready · ' + study + ' · ' + pieces.length + ' models'
