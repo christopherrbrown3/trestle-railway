@@ -1,11 +1,12 @@
 """B 214, an eight-bay compartment coach with a glazed vestibule at each end."""
 from geometry import (
-    X,Y,Z,ALLOY,BLACK,CREAM,GOLD,NICKEL,PAINT,RUBBER,SLATE,STEEL,box,disk,frame,
-    glass,marker,panel,part,pipe,place,revolve,rod,shoulders,
+    X,Y,Z,ALLOY,CREAM,GOLD,NICKEL,PAINT,RUBBER,STEEL,box,disk,frame,
+    glass,marker,panel,part,place,revolve,rod,shoulders,
 )
 from chassis import bogie,coupling,steps,underframe
 from lettering import crest,word
 from roof import barrel
+from passengers import populate
 
 SIDE = 1.304
 END = 7.028
@@ -23,7 +24,7 @@ def shell():
     with place((0,0,0),X,-Z,Y):
         box((0,0,1.408),(2*END,2*SIDE,0.635),PAINT,RED,r=0.236,n=3)
         box((0,0,1.776),(2*END,2*SIDE,0.102),CREAM,r=0.236,n=3)
-        box((0,0,1.828),(10.932,2.546,0.018),"564a3c")
+        box((0,0,1.828),(10.932,2.546,0.018),"564a3c",WOOD)
         box((0,0,1.228),(2*END+0.01,2*SIDE+0.01,0.058),CREAM,r=0.239,n=3)
         box((0,0,1.697),(2*END+0.014,2*SIDE+0.014,0.019),GOLD,r=0.239,n=3)
         box((0,0,3.026),(2*END,2*SIDE,0.223),CREAM,r=0.236,n=3)
@@ -44,10 +45,10 @@ def seating(x,i):
         for s in (-1,1):
             z = 0.823*side
             box((x+s*0.543,1.975,z),(0.131,0.49,0.759),"735843",WOOD,r=0.044,n=1)
-            box((x+s*0.466,1.831,z),(0.329,0.194,0.719),"684238")
+            box((x+s*0.466,1.831,z),(0.329,0.194,0.719),"684238",WOOD)
             box((x+s*0.539,2.177,z),(0.146,0.094,0.687),"ceb285",WOOD)
         box((x,1.974,side*1.123),(0.404,0.048,0.386),"c59461",WOOD)
-        box((x,1.887,side*1.184),(0.102,0.166,0.067),"745138")
+        box((x,1.887,side*1.184),(0.102,0.166,0.067),"745138",WOOD)
         if (i*side)%5==2:
             box((x+0.329,2.679,side*1.041),(0.411,0.205,0.328),"8a6744",WOOD,r=0.027,n=1)
             box((x+0.299,2.679,side*1.042),(0.034,0.211,0.336),"463d30")
@@ -86,10 +87,12 @@ def vestibule(label):
     box((5.482,MID,0),(0.068,OPENING,2.417),"88643e",WOOD)
     box((5.426,MID,0),(0.054,OPENING,0.816),"704d34")
     box((5.394,MID,0),(0.038,0.797,0.593),"384543")
+    # Roll the same corner radius through the window belt, sill and cornice.
+    with place((0,0,0),X,-Z,Y):
+        box((END-0.614,0,MID),(1.228,2*SIDE,OPENING),CREAM,r=0.236,n=3)
     for side in (-1,1):
         z = side*(SIDE-0.06)
         box((5.691,MID,z),(0.313,OPENING,0.121),CREAM)
-        box((6.74,MID,z),(0.298,OPENING,0.121),CREAM)
         with place((0,0,0),X*side,Y,Z*side):
             x = side*6.191
             box((x,2.004,SIDE-0.037),(0.919,1.892,0.157),"a9a89b","Alloy")
@@ -104,7 +107,6 @@ def vestibule(label):
             steps(x,SIDE+0.046)
     coupling(END,7.5)
     with place((END,0,0),-Z,Y,X):
-        box((0,MID,-0.123),(2.523,OPENING,0.246),CREAM)
         for x in (-0.978,0.978):
             panel((x,2.349,0.007),(0.359,0.751),"293337",r=0.053)
             frame((x,2.349,0.026),(0.399,0.79),0.044,NICKEL,"Alloy",0.059,n=2)
@@ -130,4 +132,5 @@ def build():
             with place((0,0,0),X*side,Y,Z*side):
                 windows()
                 vestibule("Front" if side>0 else "Rear")
+    populate(PITCH)
     bogie(5,1.746,0.382,True)

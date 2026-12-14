@@ -1,14 +1,13 @@
 """No. 614, the Trestle mountain line's double-cab electric."""
-from math import cos,pi,sin
-from mathutils import Vector
 from geometry import (
-    X,Y,Z,ALLOY,BLACK,CREAM,GLASS,GOLD,NICKEL,PAINT,RUBBER,SLATE,STEEL,
+    X,Y,Z,ALLOY,BLACK,CREAM,GOLD,NICKEL,PAINT,RUBBER,SLATE,STEEL,
     box,disk,frame,glass,loft,marker,panel,part,pipe,place,plate,revolve,rod,
     section,shoulders,surface,
 )
 from chassis import bogie,coupling,steps,underframe
 from lettering import crest,plate_number,word
 from roof import machinery
+from instruments import panel_controls
 
 RED = "Enamel"
 SIDE = 1.326
@@ -179,26 +178,9 @@ def end_face(label):
             # Wipers park along the lower edge, below the driver's central sightline.
             u = x+0.269*i
             rod((u,-0.501,0.011),(u,-0.501,0.089),0.041,SLATE,n=8)
-            rod((u,-0.494,0.068),(x-0.087*i,-0.319,0.071),0.013,STEEL)
-            rod((x+0.224*i,-0.395,0.083),(x-0.377*i,-0.243,0.083),0.015,RUBBER)
-            rod((u+0.04*i,-0.494,0.069),(x-0.055*i,-0.316,0.072),0.009,ALLOY)
-
-
-def gauge(x,y,r,detailed):
-    revolve((x,y,0),[(-0.026,r*1.1),(0.011,r*1.1),(0.018,r)],NICKEL,"Alloy",18)
-    disk((x,y,0.02),r*0.94,BLACK,CAB,18)
-    marks = 31 if detailed else 13
-    for i in range(marks):
-        a = (0.75+1.5*i/(marks-1))*pi
-        length = 0.18 if i%5==0 else 0.092
-        with place((x-r*0.803*sin(a),y+r*0.803*cos(a),0.021),
-                   X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
-            panel((0,0,0),(r*0.041,r*length),CREAM if i<marks-4 else "d95631")
-    plate([(x-r*0.715,y+r*0.384,0.024),(x+0.03*r,y-r*0.076,0.024),
-           (x+0.037*r,y+r*0.043,0.024)],"f4712e")
-    disk((x,y,0.025),r*0.111,NICKEL,"Alloy",8)
-    if detailed:
-        word("614",(x,y-0.423*r,0.024),0.197*r,CREAM)
+            rod((u,-0.494,0.068),(x-0.087*i,-0.363,0.071),0.013,STEEL)
+            rod((x+0.224*i,-0.418,0.083),(x-0.377*i,-0.311,0.083),0.015,RUBBER)
+            rod((u+0.04*i,-0.494,0.069),(x-0.055*i,-0.362,0.072),0.009,ALLOY)
 
 
 def cab(front):
@@ -223,21 +205,8 @@ def cab(front):
     box((5.067,2.173,0.428),(0.522,0.021,1.284),"2d3430")
     # A raked instrument panel with a tachometer and brake gauges.
     with place((5.084,2.283,0.388),Z,Y*0.92+X*0.392,X*(-0.92)+Y*0.392):
-        box((0,0,-0.033),(1.389,0.304,0.064),"353e3a",r=0.041,n=2)
-        gauge(0.059,0,0.117,front)
-        gauge(-0.195,0,0.093,False)
-        gauge(0.313,0,0.087,False)
-        for j in range(3):
-            for i in range(2):
-                x,y = -0.589+j*0.104,0.067-i*0.129
-                disk((x,y,0.006),0.039,BLACK,"Alloy",8)
-                disk((x,y,0.01),0.025,("af341c","d99f32","5c9c77")[j],"CeilingLights",8)
-        for j in range(3):
-            x = 0.471+j*0.079
-            disk((x,0.049,0.007),0.027,NICKEL,"Alloy",8)
-            rod((x,0.049,0.011),(x,0.124,0.049),0.012,BLACK,n=6)
-            panel((x,-0.049,0.009),(0.066,0.024),CREAM)
-    with place((4.907,2.171,-0.179),X,-Z,Y):
+        panel_controls(front)
+    with place((4.907,2.171,-0.326),X,-Z,Y):
         revolve((0,0,0),[(0,0.147),(0.127,0.14),(0.166,0.111)],STEEL,"Alloy",12)
         disk((0,0,0.171),0.104,GOLD,"Alloy",12)
         rod((0,0,0.186),(-0.174,0.139,0.211),0.022,GOLD)

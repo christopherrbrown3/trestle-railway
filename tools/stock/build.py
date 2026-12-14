@@ -5,13 +5,14 @@ from math import cos, pi, sin, sqrt
 from pathlib import Path
 import sys
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 from geometry import FINISH, parts, markers, reset
+from finish import WEATHERED, glaze, patina, unwrap, warm_light, warmth, weather_material
 
 ARGS = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 OUT = ROOT / "output/stock"
@@ -38,7 +39,6 @@ def blender(p):
 def material(name):
     base,roughness,metalness,opacity = FINISH[name]
     m = bpy.data.materials.new(name)
-    m.use_nodes = True
     m.use_backface_culling = True
     m.diffuse_color = (*linear(base),opacity)
     bsdf = m.node_tree.nodes["Principled BSDF"]
@@ -60,7 +60,10 @@ def editable_material(m):
     multiply = tree.nodes.new("ShaderNodeMixRGB")
     multiply.blend_type = "MULTIPLY"
     multiply.inputs[0].default_value = 1
-    multiply.inputs[1].default_value = base.default_value
+    if base.is_linked:
+        tree.links.new(base.links[0].from_socket,multiply.inputs[1])
+    else:
+        multiply.inputs[1].default_value = base.default_value
     multiply.location = (-400,300)
     tree.links.new(vc.outputs[0],multiply.inputs[2])
     tree.links.new(multiply.outputs[0],base)
@@ -90,7 +93,7 @@ def mesh(name, batch, m):
 def occluders(meshes):
     points,polys = [],[]
     for obj,_,finish in meshes:
-        if finish=="Glass":
+        if finish in ("Glass","DialGlass") or obj.name.startswith("Passengers"):
             continue
         matrix = obj.matrix_world
         offset = len(points)
@@ -118,8 +121,13 @@ def bake(obj, colors, finish, tree):
     data = obj.data
     layer = data.color_attributes.new(name="Finish", type="BYTE_COLOR",domain="POINT")
     data.color_attributes.active_color = layer
+    if finish=="Glass":
+        glaze(data,layer)
+        return
+    if finish in WEATHERED:
+        unwrap(data)
     matrix = obj.matrix_world
-    shade = tree is not None and finish!="Glass" and not finish.endswith("Lights")
+    shade = tree is not None and finish not in ("DialGlass","Instruments") and not finish.endswith("Lights")
     for v,color in zip(data.vertices,colors,strict=True):
         r,g,b = linear(color)
         if shade:
@@ -133,6 +141,8 @@ def bake(obj, colors, finish, tree):
                 factor *= 0.96 + 0.036*sin(13*p.x+0.36*p.y)
             r,g,b = r*factor,g*factor,b*factor
         layer.data[v.index].color = (r,g,b,1)
+    if finish=="Interior":
+        warmth(data,layer)
 
 
 def repeat_bogie(obj,parent=None):
@@ -148,9 +158,18 @@ def repeat_bogie(obj,parent=None):
 
 def export(kind):
     mats = {name:material(name) for name in FINISH}
+    image = patina()
+    if kind=="coach":
+        warm_light(mats["Interior"])
+    for name in sorted(WEATHERED):
+        weather_material(mats[name],image)
     groups,meshes = {},[]
     for name,part in parts.items():
         group = groups[name] = add(name,part.pivot,groups.get(part.parent))
+        if part.basis is not None:
+            swap = Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+            group.rotation_mode = "QUATERNION"
+            group.rotation_quaternion = (swap @ part.basis @ swap.transposed()).to_quaternion()
         for finish,batch in part.batches.items():
             label = f"{name}_{finish}"
             data = mesh(label,batch,mats[finish])
@@ -163,14 +182,14 @@ def export(kind):
     tree = None if "--fast" in ARGS else occluders(meshes)
     for obj,colors,finish in meshes:
         bake(obj,colors,finish,tree)
-    for group in ("Body","FrontBogie","FrontAxleA","FrontAxleB"):
+    for group in groups:
         tris = sum(len(obj.data.loop_triangles) for obj in groups[group].children if obj.type=="MESH")
         print(f"{kind:10} {group:14} {tris:6} triangles")
     filename = PUBLIC / (kind+".glb")
     bpy.ops.export_scene.gltf(filepath=str(filename),export_format="GLB",export_yup=True,
                               export_vertex_color="ACTIVE",export_all_vertex_colors=False,
                               export_animations=False,export_cameras=False,export_lights=False,
-                              export_extras=False,export_texcoords=False)
+                              export_extras=False,export_texcoords=True)
     # glTF's vertex colours multiply the PBR factor. Keep that visible when editing, too.
     for m in mats.values():
         editable_material(m)
@@ -178,6 +197,8 @@ def export(kind):
         bpy.ops.wm.save_as_mainfile(filepath=str(OUT/(kind+".blend")))
     buf = filename.read_bytes()
     gltf = json.loads(buf[20:20+int.from_bytes(buf[12:16],"little")])
+    paint = next(m for m in gltf["materials"] if m["name"]=="Enamel")
+    assert "baseColorFactor" in paint["pbrMetallicRoughness"]
     for m in gltf["meshes"]:
         for prim in m["primitives"]:
             assert "COLOR_0" in prim["attributes"], m["name"]
@@ -194,7 +215,6 @@ def run():
         if selected and name not in selected:
             continue
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.context.preferences.filepaths.save_version = 0
         reset()
         construct()
         export(name)

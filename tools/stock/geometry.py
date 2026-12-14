@@ -24,6 +24,8 @@ FINISH = {
     "Alloy": ("ffffff", 0.375, 0.58, 1),
     "Chassis": ("ffffff", 0.48, 0.43, 1),
     "Glass": ("ffffff", 0.145, 0.3, 0.41),
+    "Instruments": ("ffffff", 0.48, 0.04, 1),
+    "DialGlass": ("ffffff", 0.088, 0.61, 0.29),
     "Interior": ("ffffff", 0.61, 0, 1),
     "CeilingLights": ("ffffff", 0.27, 0.15, 1),
     "FrontLights": ("ffffff", 0.22, 0.26, 1),
@@ -47,6 +49,7 @@ class Part:
     def __init__(self, pivot, parent):
         self.pivot = Vector(pivot)
         self.parent = parent
+        self.basis = None
         self.batches = {}
 
 
@@ -68,6 +71,18 @@ def part(name, pivot=ORIGIN, parent=None):
     _part = parts[name] = Part(pivot, parent)
     yield
     _part = previous
+
+
+@contextmanager
+def local_part(name, point, parent):
+    """An articulated pivot whose axes inherit the current drawing plane."""
+    global _frame
+    previous = _frame
+    with part(name,previous @ Vector(point),parent):
+        _part.basis = previous.to_3x3().normalized()
+        _frame = Matrix.Identity(4)
+        yield
+        _frame = previous
 
 
 @contextmanager

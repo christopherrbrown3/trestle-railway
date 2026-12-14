@@ -50,6 +50,11 @@ function disposeSource(root: Group) {
       geometries.add(item.geometry)
     }
   })
+  const maps = new Set([...materials].flatMap((material) => [material.map, material.emissiveMap]))
+  for (const map of maps) {
+    map?.dispose()
+    if (typeof ImageBitmap !== 'undefined' && map?.image instanceof ImageBitmap) map.image.close()
+  }
   for (const material of materials) material.dispose()
   for (const geometry of geometries) geometry.dispose()
 }
@@ -97,15 +102,9 @@ export class VehicleModel {
   private readonly axles: Object3D[]
   private readonly finishes = new Map<string, MeshStandardMaterial>()
   private readonly flares = new Map<string, Sprite[]>()
-  private readonly glow = new SpriteMaterial({
-    map: halo(),
-    color: 0xffc472,
-    transparent: true,
-    opacity: 0.65,
-    blending: AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-  })
+  private readonly needle: Object3D | undefined
+  private readonly passengers: Object3D[]
+  private readonly glow?: SpriteMaterial
   private readonly release: () => void
   private readonly powered: boolean
   private disposed = false
@@ -113,9 +112,21 @@ export class VehicleModel {
   constructor(kind: Vehicle, source: Group, release: () => void = () => {}) {
     this.release = release
     this.powered = kind === 'electric' || kind === 'diesel'
+    if (this.powered)
+      this.glow = new SpriteMaterial({
+        map: halo(),
+        color: 0xffc472,
+        transparent: true,
+        opacity: 0.65,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
     this.root = source.clone()
     this.body = requireNode(this.root, 'Body')
     this.eye = requireNode(this.body, 'Eye')
+    this.needle = this.body.getObjectByName('Speedometer_Instruments')
+    this.passengers = this.body.children.filter((node) => node.name.startsWith('Passengers'))
     this.front = requireNode(this.root, 'FrontBogie')
     this.rear = requireNode(this.root, 'RearBogie')
     this.axles = ['FrontAxleA', 'FrontAxleB', 'RearAxleA', 'RearAxleB'].map((name) =>
@@ -124,15 +135,15 @@ export class VehicleModel {
     this.root.traverse((item) => {
       if (!(item instanceof Mesh)) return
       const finish = item.material.name
-      if (finish === 'Glass') {
+      if (finish === 'Glass' || finish === 'DialGlass') {
         item.material.depthWrite = false
         item.material.envMapIntensity = 1.45
       } else {
         item.castShadow = true
         item.receiveShadow = true
       }
-      if (finish === 'Enamel' || finish === 'Interior' || finish.endsWith('Lights')) {
-        item.material = item.material.clone()
+      if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
+        item.material = this.finishes.get(finish) ?? item.material.clone()
         this.finishes.set(finish, item.material)
       }
     })
@@ -148,6 +159,8 @@ export class VehicleModel {
         this.flares.set(end, lights)
       }
     }
+    this.setSpeed(0)
+    this.setPassengers(0)
     this.setLights(false)
     this.setInterior(0.35)
   }
@@ -161,6 +174,20 @@ export class VehicleModel {
     this.body.position.lerpVectors(this.rear.position, this.front.position, 0.5)
     face(this.body, axis.subVectors(this.front.position, this.rear.position))
     for (const axle of this.axles) axle.rotation.z = -distance / axle.position.y
+  }
+
+  /** A 270-degree, 0–90 km/h dial. Reverse running still shows absolute speed. */
+  setSpeed(speedMps: number) {
+    if (!this.needle) return
+    const fraction = Math.min(1, (Math.abs(speedMps) * 3.6) / 90)
+    this.needle.rotation.z = Math.PI * (0.75 - 1.5 * fraction)
+  }
+
+  /** Select a stable seating arrangement by carriage index. */
+  setPassengers(index: number) {
+    for (const group of this.passengers) {
+      group.visible = group.name === (index % 2 === 0 ? 'PassengersA' : 'PassengersB')
+    }
   }
 
   setColor(color: string) {
@@ -188,10 +215,15 @@ export class VehicleModel {
       bulbs.emissive.setHex(0xffcf84)
       bulbs.emissiveIntensity = 2.5 * amount
     }
+    const instruments = this.finishes.get('Instruments')
+    if (instruments) {
+      instruments.emissive.setHex(0xffd495)
+      instruments.emissiveIntensity = 0.14 + 0.29 * amount
+    }
     const interior = this.finishes.get('Interior')
     if (interior) {
-      interior.emissive.setHex(0xffae5c)
-      interior.emissiveIntensity = 0.36 * amount
+      interior.emissive.setHex(0xffbd76)
+      interior.emissiveIntensity = 1.85 * amount
     }
   }
 
@@ -199,8 +231,8 @@ export class VehicleModel {
     if (this.disposed) return
     this.disposed = true
     this.root.removeFromParent()
-    this.glow.map?.dispose()
-    this.glow.dispose()
+    this.glow?.map?.dispose()
+    this.glow?.dispose()
     for (const material of this.finishes.values()) material.dispose()
     this.release()
   }
