@@ -55,3 +55,33 @@ for (const make of [lichtensee, wintertal]) {
     assert.ok(covered > 35 && returned)
   })
 }
+
+test('rotating the screen refits the whole board and respects a manual close framing', () => {
+  const layout = lichtensee()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  for (const build of [true, false]) {
+    const lens = new Cameras()
+    lens.camera.aspect = 1.65
+    if (build) lens.build(field)
+    else lens.set('overview', field, true)
+    lens.update(1, field, graph)
+    const wide = lens.range
+    lens.camera.aspect = 390 / 844
+    lens.update(1, field, graph)
+    assert.ok(lens.range > wide)
+    for (const x of [-layout.width / 2, layout.width / 2]) {
+      for (const z of [-layout.depth / 2, layout.depth / 2]) {
+        const point = v(x, field.at(x, z), z).project(lens.camera)
+        assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, JSON.stringify(point))
+      }
+    }
+    lens.camera.aspect = 1.65
+    lens.update(1, field, graph)
+    assert.equal(lens.range, wide)
+    lens.zoom(0.42)
+    lens.camera.aspect = 390 / 844
+    lens.update(1, field, graph)
+    assert.equal(lens.range, wide * 0.42)
+  }
+})

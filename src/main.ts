@@ -36,6 +36,8 @@ async function start() {
   const game = new Railway(film, maps)
   game.onError = fail
   game.time = 0.15
+  // Browser tests run on software WebGL, so their build draws economy frames from the first load.
+  if (import.meta.env.MODE === 'e2e') game.setQuality('economy')
   status.textContent = 'Preparing Lichtensee…'
   progress.value = 0.78
   await new Promise(requestAnimationFrame)

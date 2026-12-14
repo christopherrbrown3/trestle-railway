@@ -14,7 +14,7 @@ export const viewNames = {
   overview: 'Overview',
   macro: 'Close-up',
 }
-export type Target = { train: Train; pose: VehiclePose; eye: Vector3 }
+export type Target = { train: Train; pose: VehiclePose; eye: Vector3; tail?: VehiclePose }
 type Trackside = { position: Vector3; last: number; passed: boolean }
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
@@ -50,6 +50,7 @@ export class Cameras {
   private lastTarget = v()
   private distanceToTrain = 50
   private lookAhead = 0
+  private fit?: { aspect: number; build: boolean }
   view: View = 'follow'
   focus = 45
   aperture = 5.4
@@ -69,7 +70,15 @@ export class Cameras {
     const vertical = this.camera.aspect < 0.87
     const span = vertical ? depth : width,
       along = vertical ? width : depth
-    return max((span / max(0.32, this.camera.aspect)) * 1.4, along * 1.56)
+    return max((span / max(0.26, this.camera.aspect)) * (vertical ? 1.47 : 1.4), along * 1.56)
+  }
+  private fitBoard(field: Field, build: boolean) {
+    const { aspect } = this.camera
+    this.fit = { aspect, build }
+    this.bearing = aspect < 0.87 ? PI * 0.5 : build ? 0 : 0.058
+    this.elevation = build ? 1.46 : 1.02
+    this.distance = this.frame(field) * (build ? 0.98 : 1)
+    this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
   }
   reset(field: Field, hasTrain: boolean) {
     this.initialized = false
@@ -87,11 +96,9 @@ export class Cameras {
     this.focusOverride = 0
     this.slope = 0
     this.lookAhead = 0
+    this.fit = undefined
     if (next === 'overview') {
-      this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0.058
-      this.elevation = 1.02
-      this.distance = this.frame(field)
-      this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
+      this.fitBoard(field, false)
     } else if (next === 'macro') {
       this.bearing = 0.52
       this.elevation = 0.22
@@ -110,15 +117,15 @@ export class Cameras {
   }
   build(field: Field) {
     this.set('overview', field)
-    this.elevation = 1.46
-    this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0
-    this.distance = this.frame(field) * 0.98
+    this.fitBoard(field, true)
   }
   center(point: Vector3, range?: number) {
+    this.fit = undefined
     this.focusAt.copy(point)
     if (range) this.distance = range
   }
   turn(dx: number, dy: number) {
+    this.fit = undefined
     if (this.view === 'cab') {
       this.head = clamp(this.head - dx * 0.0032, -1.46, 1.46)
       this.pitch = clamp(this.pitch + dy * 0.0032, -0.73, 0.39)
@@ -132,6 +139,7 @@ export class Cameras {
   }
   pan(dx: number, dy: number, screenHeight: number) {
     if (!this.free) return
+    this.fit = undefined
     const ratio = (2 * this.distance * Math.tan((this.fov * PI) / 360)) / max(1, screenHeight)
     const c = cos(this.bearing),
       s = sin(this.bearing)
@@ -139,6 +147,7 @@ export class Cameras {
     this.focusAt.z -= (c * dy - s * dx) * ratio
   }
   zoom(factor: number) {
+    this.fit = undefined
     if (this.view === 'cab') {
       this.cabFov = clamp(this.cabFov * factor, 38, 83)
       return
@@ -183,12 +192,14 @@ export class Cameras {
   }
   update(dt: number, field: Field, graph: RailGraph, target?: Target) {
     const { camera, view } = this
+    // Reframe an untouched table when the screen turns. Preserve an intentional
+    // close framing if its owner has already panned, zoomed or rotated it.
+    if (this.fit && this.fit.aspect !== camera.aspect) this.fitBoard(field, this.fit.build)
     const portrait = smooth(1.2, 0.43, camera.aspect)
     const now = target ? asV(target.pose.position).addScaledVector(Y, 1.85) : this.focusAt
     this.lastTarget.copy(now)
     let near = 0.24
     let focalPlane = 0
-    if (this.sight?.field !== field) this.sight = new Sight(field)
     const under =
       target &&
       view === 'follow' &&
@@ -240,6 +251,7 @@ export class Cameras {
         .addScaledVector(dir, offset.x)
         .addScaledVector(Y, offset.y)
         .addScaledVector(side, offset.z)
+      if (this.sight?.field !== field) this.sight = new Sight(field)
       this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
       this.fov = 34 + portrait * 10
       this.distanceToTrain = this.wanted.distanceTo(now)
