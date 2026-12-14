@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test'
 
+// Software graphics can need minutes of wall clock; keep the budget scoped to this file.
+test.setTimeout(180_000)
+test.use({ viewport: { width: 960, height: 680 } })
+
 test('the operating desk runs the railway through accessible controls', async ({ page }) => {
   const errors: string[] = []
   const fetched: string[] = []
@@ -12,7 +16,7 @@ test('the operating desk runs the railway through accessible controls', async ({
   await page.goto('/')
   const origin = new URL(page.url()).origin
   const canvas = page.getByLabel('Model railway')
-  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30_000 })
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 90_000 })
   await expect(page.locator('#loading')).toBeHidden()
 
   // Pause halts the running train and the desk offers Resume in its place.
@@ -88,11 +92,13 @@ test('the operating desk runs the railway through accessible controls', async ({
   await page.locator('#popover [data-action="view-0"]').click()
   await expect(camera).toContainText('Follow')
 
-  // Hiding the desk; a tap on the scene brings it back.
+  // Hiding the desk; a tap on the scene brings it back. The wrapper has no box of its
+  // own (its children are fixed), so watch a real control inside it instead.
+  const brand = page.getByRole('button', { name: 'Layouts', exact: true })
   await page.getByRole('button', { name: 'Hide controls', exact: true }).click()
-  await expect(page.locator('#instruments')).toBeHidden()
+  await expect(brand).toBeHidden()
   await canvas.click()
-  await expect(page.locator('#instruments')).toBeVisible()
+  await expect(brand).toBeVisible()
 
   // Every request stayed on the local preview and the train really pulled its models.
   const stray = fetched.filter(
