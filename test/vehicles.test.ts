@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGE, STOCK } from '../src/rail/types.ts'
 import { VehicleModel } from '../src/stock/index.ts'
 
-const kinds = ['electric', 'coach'] as const
+const kinds = ['electric', 'coach', 'diesel'] as const
 type Kind = (typeof kinds)[number]
 
 // Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
@@ -29,6 +29,7 @@ async function readModel(kind: Kind) {
 const sources: Record<Kind, Group> = {
   electric: await readModel('electric'),
   coach: await readModel('coach'),
+  diesel: await readModel('diesel'),
 }
 
 function node(root: Object3D, name: string) {
@@ -92,7 +93,7 @@ for (const kind of kinds) {
       model.root.traverseVisible((item) => {
         if (item instanceof Mesh) triangles += item.geometry.index.count / 3
       })
-      assert.ok(triangles < (kind === 'electric' ? 45000 : 20000))
+      assert.ok(triangles < (kind === 'electric' || kind === 'diesel' ? 45000 : 20000))
     }
     model.dispose()
   })
@@ -122,35 +123,40 @@ for (const kind of kinds) {
   })
 }
 
-test('speedometer, headlamps and paint are isolated per locomotive instance', () => {
-  const first = new VehicleModel('electric', sources.electric)
-  const second = new VehicleModel('electric', sources.electric)
-  const needle = node(first.body, 'Speedometer_Instruments')
-  const zero = needle.rotation.z
-  first.setSpeed(-12.5)
-  near(needle.rotation.z, 0)
-  near(node(second.body, 'Speedometer_Instruments').rotation.z, zero)
-  first.setSpeed(100)
-  near(needle.rotation.z, -zero)
-  const front = mesh(first.body, 'Body_FrontLights').material
-  const rear = mesh(first.body, 'Body_RearLights').material
-  first.setLights(true)
-  assert.ok(front.emissiveIntensity > 0 && rear.emissiveIntensity === 0)
-  first.setLights(true, -1)
-  assert.ok(front.emissiveIntensity === 0 && rear.emissiveIntensity > 0)
-  first.setLights(false)
-  assert.equal(rear.emissiveIntensity, 0)
-  const paint = mesh(first.body, 'Body_Enamel')
-  const original = mesh(second.body, 'Body_Enamel')
-  assert.equal(paint.geometry, original.geometry)
-  first.setColor('#123456')
-  assert.equal(paint.material.color.getHex(), 0x123456)
-  assert.equal(original.material.color.getHex(), 0xb72724)
-  assert.equal(first.eye.parent, first.body)
-  assert.ok(first.eye.position.x > 4 && first.eye.position.y > 2.5)
-  first.dispose()
-  second.dispose()
-})
+for (const [kind, color, eye] of [
+  ['electric', 0xb72724, new Vector3(4.287, 2.726, 0.48)],
+  ['diesel', 0x19466a, new Vector3(1.66, 2.972, 0.48)],
+] as const) {
+  test(`${kind} speedometer, headlamps and paint are isolated per locomotive instance`, () => {
+    const first = new VehicleModel(kind, sources[kind])
+    const second = new VehicleModel(kind, sources[kind])
+    const needle = node(first.body, 'Speedometer_Instruments')
+    const zero = needle.rotation.z
+    first.setSpeed(-12.5)
+    near(needle.rotation.z, 0)
+    near(node(second.body, 'Speedometer_Instruments').rotation.z, zero)
+    first.setSpeed(100)
+    near(needle.rotation.z, -zero)
+    const front = mesh(first.body, 'Body_FrontLights').material
+    const rear = mesh(first.body, 'Body_RearLights').material
+    first.setLights(true)
+    assert.ok(front.emissiveIntensity > 0 && rear.emissiveIntensity === 0)
+    first.setLights(true, -1)
+    assert.ok(front.emissiveIntensity === 0 && rear.emissiveIntensity > 0)
+    first.setLights(false)
+    assert.equal(rear.emissiveIntensity, 0)
+    const paint = mesh(first.body, 'Body_Enamel')
+    const original = mesh(second.body, 'Body_Enamel')
+    assert.equal(paint.geometry, original.geometry)
+    first.setColor('#123456')
+    assert.equal(paint.material.color.getHex(), 0x123456)
+    assert.equal(original.material.color.getHex(), color)
+    assert.equal(first.eye.parent, first.body)
+    near(first.eye.position.distanceTo(eye), 0)
+    first.dispose()
+    second.dispose()
+  })
+}
 
 test('coach lighting and seating vary independently, and release is idempotent', () => {
   let releases = 0

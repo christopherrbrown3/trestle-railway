@@ -36,8 +36,10 @@ def blender(p):
     return Vector((p.x,-p.z,p.y))
 
 
-def material(name):
+def material(name,paint):
     base,roughness,metalness,opacity = FINISH[name]
+    if name=="Enamel":
+        base = paint
     m = bpy.data.materials.new(name)
     m.use_backface_culling = True
     m.diffuse_color = (*linear(base),opacity)
@@ -157,7 +159,8 @@ def repeat_bogie(obj,parent=None):
 
 
 def export(kind):
-    mats = {name:material(name) for name in FINISH}
+    paint = {"diesel":"19466a"}.get(kind,"b72724")
+    mats = {name:material(name,paint) for name in FINISH}
     image = patina()
     if kind=="coach":
         warm_light(mats["Interior"])
@@ -206,10 +209,10 @@ def export(kind):
 
 
 def run():
-    import electric, coach
+    import electric, coach, diesel
     PUBLIC.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
-    models = {"electric":electric.build, "coach":coach.build}
+    models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build}
     selected = set(ARGS) & models.keys()
     for name,construct in models.items():
         if selected and name not in selected:
