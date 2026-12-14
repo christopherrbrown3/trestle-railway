@@ -1,25 +1,59 @@
-# Workshop decisions and handoff
+# Architecture and handoff
 
-## Runtime
+Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 2 and plain DOM controls into `dist/`. All rendering, simulation, audio, editing and storage run in the browser. The production build makes no network requests. [Package](package.md) ships `dist/` with a loopback launcher.
 
-Use Vite, strict TypeScript, Three.js and DOM controls. A static build keeps all rendering, data, audio and editing local. [WebKit ships WebGPU](https://webkit.org/blog/17333/) on recent systems. [Three.js WebGLRenderer](https://threejs.org/docs/pages/WebGLRenderer) has a mature WebGL 2 material, postprocessing and shader pipeline that also runs on older devices. Choose that path for a single tested renderer. Revisit [WebGPURenderer](https://threejs.org/manual/pages/webgpurenderer) after measuring the benefit against mobile and shader compatibility. Test both Playwright WebKit and native Safari.
+## Code map
+
+| Path | Owns |
+| --- | --- |
+| `src/main.ts` | Startup, loading sheet and fatal errors |
+| `src/world/` | Board data, terrain fields and the Lichtensee and Wintertal presets |
+| `src/rail/` | Track graph, routes, switches and train dynamics, independent of WebGL |
+| `src/build/` | Track construction geometry for curves, junctions and crossings |
+| `src/editor/` | Build tools for picking, scenery, terrain, trains, starters and the undo session |
+| `src/library/` | Layout validation, the bounded history and the browser shelf |
+| `src/view/` | Renderer, cameras, landscape, track, forest, sky and weather |
+| `src/village/`, `src/stock/` | Procedural buildings and the runtime adapter for the Blender stock |
+| `src/ui/` | Controller, workbench, editor, gallery and dialogs |
+| `public/` | Optimized textures, models, route covers and license notices |
+| `tools/` | Blender and asset generators |
+| `scripts/` | Asset budgets, the release packager and the launcher |
+
+Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md) and [assets](assets.md).
 
 ## Shared contract
 
-Use original fictional locomotives on metre gauge at a conceptual 1∶87 table scale. The runtime works in prototype metres with +Y up, +X toward the locomotive nose, +Z toward its right. Track coordinates are at the top of the rail. Stock origins are on track level midway between bogies. Keep standard clear space of 2.2 m each side and 5.6 m above. Pantograph contact wire at 5 m. Keep dimensions in `src/rail/types.ts`.
+Trestle uses original fictional locomotives on metre gauge at a conceptual 1∶87 table scale. The runtime works in prototype metres with +Y up, +X toward the locomotive nose and +Z toward its right. Track coordinates are at the top of the rail. Stock origins are on track level midway between the bogies. Keep 2.2 m of clear space each side and 5.6 m above. The contact wire is at 5 m. Dimensions live in `src/rail/types.ts`.
 
-Both existing and built layouts use plain data. Nodes connect cubic and straight tracks. An intersection of curves at grade only connects if represented by a junction. Train state is a signed speed and oriented arc length. Evaluate wheelsets and vehicles along their path. Keep deterministic graph, simulation and editor operations independent from WebGL. Separate transient GPU state, controls and audio from the serializable world. Repeated objects should share materials and draw calls. Budget the static build at 28 MiB total, 6 MiB per file, 480 KiB gzip of JavaScript.
+Built-in and saved layouts are plain data with one schema. Nodes join straight and cubic tracks. Curves that cross at grade only connect through a junction or a diamond. A train is a signed speed and an oriented arc length, and every vehicle is evaluated along its path. Keep the graph, simulation and editor operations deterministic and free of WebGL. Keep GPU state, controls and audio out of the saved world. Repeated objects share materials and draw calls.
+
+`src/library/layout.ts` validates every layout that is imported or reopened and sets the limits for nodes, tracks, trains, vehicles, scenery and terrain work. The shelf keeps layouts in `localStorage`, which belongs to the exact origin. That is why the launcher always uses `127.0.0.1:4272`. A failed write keeps the previous copy.
+
+The static build is budgeted at 28 MiB in total, 6 MiB per file and 480 KiB of gzipped JavaScript. `npm run build` enforces this.
+
+## Testing
+
+`npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium. Run `npm run e2e` locally for Chromium and WebKit.
+
+A new feature needs behaviour tests. A visible change needs a capture inspected in a real browser. Record the browser, version and hardware, and keep automated WebKit and emulation separate from native Safari and physical devices. Native Safari, iPad and iPhone have not been checked yet.
+
+## Maintenance
+
+Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `gh run list --limit 5`. Confirm that `git remote get-url origin` names the private `christopherrbrown3/trestle-railway` before you push. The original public starter must never receive these changes.
+
+- Work in a separate worktree per task and keep scratch files under the ignored `output/`.
+- Merge `main` into a branch to update it. Do not rebase shared branches or force push.
+- Open a pull request that links its issue and records the head, checks, evidence and open risks. Auto-merge waits for review and green checks.
+- Keep this guide and [the user guide](guide.md) in step with the interface. Describe only what the current build does.
+- Record every downloaded asset with author, link, license and changes in [assets](assets.md). Never ship reference photos.
+- Package with `node scripts/release.mjs` after `npm run verify`. Releases stay private.
+
+Blender runs in isolated background mode with a factory scene. The local Blender MCP listener and the local OpenCode model were unavailable at kickoff and are not required.
 
 ## Milestones
 
-- **First crossing** · #1 through #5. Graphics checks, rail graph, detailed Blender electric and coach, sculpted gorge and arches, a complete ride. Review captures before expanding.
-- **The workshop** · #6 through #9. Reversible construction, local persistence, working village, contrasting second line, consists, audio, atmosphere.
-- **Private release** · #10 and #11. Independent tests, visual critique, stabilization, release artifacts and cleanup. Keep unresolved device evidence explicit.
+The [private project](https://github.com/users/christopherrbrown3/projects/4) tracks the work.
 
-The [project](https://github.com/users/christopherrbrown3/projects/4) lists active work. Start a handoff with `git fetch origin`, `git worktree list`, `orca worktree list --repo "path:$PWD"` in the primary checkout, `gh pr list` and `gh run list --limit 5`. Check the SHA on each result. The Git remote for this checkout is **christopherrbrown3/trestle-railway**. The original public starter has only its README and must never receive these changes. Use explicit private repository URLs if an external UI remembers the old name.
-
-## Production roles
-
-The producer owns integration, the renderer, landscape, cameras and interface. The rail specialist owns graph traversal and dynamics. The rolling stock artist owns Blender train assets and their runtime adapter. Scenery and construction specialists join for the next stage. Independent reviewers test actual builds. Record the head, checks, owner and remaining risks in each PR.
-
-The local Blender MCP listener was unavailable and its add-on reported a protocol mismatch. Use the installed Blender in isolated background mode with a factory scene. The configured local OpenCode model was unreachable at kickoff. No account or global settings need changing.
+- **First crossing** · #1 to #5. Graphics, rail graph, the electric and coach, the gorge and arches, a complete ride.
+- **The workshop** · #6 to #9. Construction, local saving, the village, Wintertal, consists, audio and atmosphere.
+- **Private release** · #10 and #11. Independent tests, visual critique, stabilization, packaging and cleanup.
