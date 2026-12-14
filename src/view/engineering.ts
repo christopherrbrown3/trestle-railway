@@ -192,7 +192,7 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
     const mid = sample(s)
     const a = sample(max(0, s - pier)),
       b = sample(min(length, s + pier))
-    const base = min(field.at(mid.origin.x, mid.origin.z) - 4, cy - 1.6) - mid.origin.y
+    const base = min(field.at(mid.origin.x, mid.origin.z) - mid.origin.y - 4, cy - 1.6)
     const foot = min(-1, base)
     const fade = clamp((cy - foot) / 32, 0.04, 0.22)
     const width = half + fade * 3.3
@@ -396,7 +396,16 @@ function portal(kit: Works, t: Frame) {
     )
   }
   ashlar.face(face(-5.8, top), face(5.8, top), face(5.8, top, 5.4), face(-5.8, top, 5.4), 0, 2, 0, 2)
-  coping.put(at(t, 0, top, -0.48), 1.8, 0.38, 12.08, 0xb8ad9a, t.rotation)
+  // Individual capstones and receding masonry at the shoulders leave the
+  // crown readable when the camera crests the hill on an outward trip.
+  for (let i = -7; i <= 7; i++) {
+    const col = new Color(0x928675).multiplyScalar(0.8 + rng() * 0.36)
+    coping.put(at(t, i * 0.8, top + 0.06, -0.68), 1.14, 0.33 + rng() * 0.046, 0.776, col, t.rotation)
+    if (Math.abs(i) > 5) {
+      coping.put(at(t, i * 0.8, top + 0.4, -0.68), 1.16, 0.39, 0.775, col, t.rotation)
+      coping.put(at(t, i * 0.8, top + 0.63, -0.68), 1.31, 0.1, 0.812, 0x968976, t.rotation)
+    }
+  }
   coping.put(at(t, 0, top - 0.48, -0.67), 0.53, 0.24, 11.72, 0x746755, t.rotation)
   coping.put(at(t, 0, 7.46, -0.77), 0.22, 0.68, 1.88, 0x675e51, t.rotation)
 }

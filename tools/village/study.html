@@ -14,13 +14,12 @@ import { lichtensee } from '/src/world/lichtensee.ts'
 const args = new URLSearchParams(location.search)
 const winter = args.has('winter')
 const study = args.get('view') ?? 'proof'
-const platform = new Set(['platform', 'station', 'bench', 'luggage', 'traveler', 'lamp'])
 const pieces = lichtensee()
   .pieces.filter((p) => Object.hasOwn(villageFootprints, p.kind))
   .map((p) => ({
     ...p,
     x: p.x - 120,
-    y: p.lift - (platform.has(p.kind) ? 0 : 0.51),
+    y: p.lift - 0.51,
     z: p.z - 52.9,
   }))
 
