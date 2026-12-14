@@ -17,10 +17,13 @@ export class Sight {
       const base = field.at(x, z) + lift
       if (kind === 'pine' || kind === 'larch' || kind === 'birch') {
         const broad = kind === 'birch'
-        const height = (0.8 + random(p.seed)() * 0.44) * scale * 10.7
-        const radius = scale * (broad ? 4.6 : 3.2)
+        const rng = random(p.seed)
+        const height = (0.8 + rng() * 0.44) * scale * 10.85
+        const radius = (0.77 + rng() * 0.51) * scale * (broad ? 4.6 : 3.2)
         field.each(x, z, radius + 1, (i, dx, dz) => {
-          const k = hypot(dx, dz) / radius
+          // Expand each crown by one sample so that interpolating the
+          // metre grid between cells cannot cut the tip off a narrow fir.
+          const k = max(0, hypot(dx, dz) - 1) / radius
           if (k > 1.18) return
           const factor = broad ? 1 - 0.29 * k * k : 1 - 0.59 * k
           this.tops[i] = max(this.tops[i], base + factor * height)
@@ -58,7 +61,7 @@ export class Sight {
         this.field.at(u + r * dz, v - r * dx, this.tops),
         this.field.at(u - r * dz, v + r * dx, this.tops),
       )
-      const top = height - y + 0.68
+      const top = height - y + 1.25
       if (top > 0)
         required = max(required, min(Math.atan2(top, d), Math.acos(clamp((d - 1.45) / length))))
     }
