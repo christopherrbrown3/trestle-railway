@@ -3,6 +3,7 @@ import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
 import { asV, v, Y } from './parts.ts'
+import { Sight } from './sight.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -42,6 +43,8 @@ export class Cameras {
   private from = v()
   private fromAim = v()
   private fromFov = 34
+  private sight?: Sight
+  inCab = false
   private slope = 0
   private priorTangent = v(1)
   private lastTarget = v()
@@ -62,7 +65,11 @@ export class Cameras {
     return this.view === 'overview' || this.view === 'macro'
   }
   private frame(field: Field) {
-    return max(field.layout.width / max(0.32, this.camera.aspect), field.layout.depth) * 1.49
+    const { width, depth } = field.layout
+    const vertical = this.camera.aspect < 0.87
+    const span = vertical ? depth : width,
+      along = vertical ? width : depth
+    return max((span / max(0.32, this.camera.aspect)) * 1.4, along * 1.56)
   }
   reset(field: Field, hasTrain: boolean) {
     this.initialized = false
@@ -81,7 +88,7 @@ export class Cameras {
     this.slope = 0
     this.lookAhead = 0
     if (next === 'overview') {
-      this.bearing = 0.085
+      this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0.058
       this.elevation = 1.02
       this.distance = this.frame(field)
       this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
@@ -104,8 +111,8 @@ export class Cameras {
   build(field: Field) {
     this.set('overview', field)
     this.elevation = 1.46
-    this.bearing = 0
-    this.distance = this.frame(field) * 0.93
+    this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0
+    this.distance = this.frame(field) * 0.98
   }
   center(point: Vector3, range?: number) {
     this.focusAt.copy(point)
@@ -174,21 +181,6 @@ export class Cameras {
     this.aim.copy(engine)
     this.fov = clamp(24 + 310 / (8 + r) + this.lookAhead, 18, 79)
   }
-  /** Lift the lens before a bank comes between the viewer and the engine. */
-  private liftOverBanks(field: Field, goal: Vector3, anchor: Vector3, dt: number) {
-    let extra = 0
-    for (let j = 2; j <= 14; j++) {
-      const t = j / 14
-      const x = mix(anchor.x, goal.x, t),
-        z = mix(anchor.z, goal.z, t)
-      if (abs(x) > field.layout.width * 0.5 || abs(z) > field.layout.depth * 0.5) continue
-      const top = field.at(x, z) + 0.94
-      extra = max(extra, (top - mix(anchor.y, goal.y, t)) / t)
-    }
-    extra = clamp(extra, 0, 68)
-    this.slope = mix(this.slope, extra, smoothStep(extra > this.slope ? 12 : 2.65, dt))
-    goal.y += this.slope
-  }
   update(dt: number, field: Field, graph: RailGraph, target?: Target) {
     const { camera, view } = this
     const portrait = smooth(1.2, 0.43, camera.aspect)
@@ -196,13 +188,32 @@ export class Cameras {
     this.lastTarget.copy(now)
     let near = 0.24
     let focalPlane = 0
-    if (target && view === 'cab') {
-      const axis = asV(target.pose.tangent).normalize().applyAxisAngle(Y, this.head)
+    if (this.sight?.field !== field) this.sight = new Sight(field)
+    const under =
+      target &&
+      view === 'follow' &&
+      [-5, 0, 7].some((d) => {
+        const cur = graph.offset(target.train.cursor, d)
+        return graph.span(cur.track).track.structure === 'tunnel'
+      })
+    const cab = !!target && (view === 'cab' || !!under)
+    if (cab !== this.inCab) {
+      this.transition = 0
+      this.slope = 0
+    }
+    this.inCab = cab
+    if (target && cab) {
+      const axis = asV(target.pose.tangent)
+        .normalize()
+        .applyAxisAngle(Y, under ? 0 : this.head)
       const side = axis.clone().cross(Y).normalize()
-      axis.applyAxisAngle(side, this.pitch)
+      axis.applyAxisAngle(
+        side,
+        (under ? -0.105 : this.pitch) - (target.pose.vehicle === 'diesel' ? 0.045 : 0),
+      )
       this.wanted.copy(target.eye)
       this.aim.copy(this.wanted).addScaledVector(axis, 25)
-      this.fov = this.cabFov
+      this.fov = (under ? 61 : this.cabFov) + portrait * 26
       near = 0.042
     } else if (target && view === 'trackside') {
       this.lineside(target, graph, field, now)
@@ -217,13 +228,19 @@ export class Cameras {
         .copy(now)
         .addScaledVector(dir, -center)
         .addScaledVector(Y, -this.distance * 0.038)
-      const offset = look(this.bearing + 0.25 * portrait, this.elevation, this.distance)
+      // Sweep to the valley side of the alpine circuit before the mountain wall.
+      const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
+      const offset = look(
+        this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
+        this.elevation,
+        this.distance,
+      )
       this.wanted
         .copy(this.aim)
         .addScaledVector(dir, offset.x)
         .addScaledVector(Y, offset.y)
         .addScaledVector(side, offset.z)
-      this.liftOverBanks(field, this.wanted, now, dt)
+      this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
       this.fov = 34 + portrait * 10
       this.distanceToTrain = this.wanted.distanceTo(now)
       focalPlane = this.distanceToTrain
@@ -265,14 +282,13 @@ export class Cameras {
     camera.updateMatrixWorld()
     this.focus =
       this.focusOverride || (this.transition === 0 && focalPlane > 0 ? focalPlane : this.radius)
-    this.blur =
-      view === 'cab'
-        ? 0
-        : view === 'overview'
-          ? min(0.8, this.aperture)
-          : view === 'macro'
-            ? this.aperture * 1.35
-            : this.aperture
+    this.blur = cab
+      ? 0
+      : view === 'overview'
+        ? min(0.8, this.aperture)
+        : view === 'macro'
+          ? this.aperture * 1.35
+          : this.aperture
     this.initialized = true
   }
 }

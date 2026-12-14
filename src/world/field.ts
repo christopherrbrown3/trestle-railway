@@ -210,6 +210,8 @@ export function plantValley(layout: Layout, field: Field) {
             : 'pine'
     let scale = rock ? 0.44 + rng() * 0.82 : 0.54 + rng() * 0.87
     if (y > 46 && !rock) scale *= 0.68
+    // Smaller, regularly cut back timber marks the boundary of the right of way.
+    if (!rock && !low) scale *= 0.42 + 0.58 * smooth(5, 17, d)
     layout.pieces.push({
       kind,
       id: `wild-${index++}`,

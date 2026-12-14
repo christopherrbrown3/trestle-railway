@@ -105,6 +105,7 @@ class Table {
           kind: p.kind as VillageKind,
           y: surfaceY(this.field, p),
         })),
+      layout.land === 'winter',
     )
     this.root.add(this.village.root)
   }
@@ -355,7 +356,7 @@ export class Railway {
           distance,
           pan: clamp(offset.normalize().dot(right), -1, 1),
           braking: train.brake,
-          inside: this.view === 'cab',
+          inside: this.rig.inCab,
           night: this.sky.night,
           underCover: under,
           diesel: train.vehicles[0] === 'diesel',
