@@ -33,6 +33,7 @@ import type { Maps } from './materials.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
+import { Weather } from './weather.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
@@ -78,12 +79,15 @@ class Table {
   readonly layout: Layout
   readonly root = new Group()
   readonly surface: Mesh
+  readonly weather: Weather
   readonly fleet: Rolling[] = []
   readonly village: ReturnType<typeof createVillage>
   readonly signals: RouteLight[]
   readonly water: ReturnType<typeof topography>['waterMat']
   constructor(layout: Layout, maps: Maps) {
     this.layout = layout
+    this.weather = new Weather(layout.land === 'winter')
+    this.root.add(this.weather.root)
     this.graph = new RailGraph(layout.network)
     stepTrains(this.graph, layout.trains, 0)
     this.field = new Field(layout, this.graph)
@@ -148,6 +152,8 @@ class Table {
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
       }
+      if (train.vehicles[0] === 'diesel')
+        this.weather.engine(cars[0].body, dt, train.speed, train.throttle)
       if (train.id === id)
         subject = { train, pose: stock.poses[0], eye: cars[0].eye.getWorldPosition(v()) }
     }
@@ -167,6 +173,7 @@ class Table {
   }
   dispose() {
     this.village.dispose()
+    this.weather.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
     this.water.dispose()
@@ -190,6 +197,7 @@ export class Railway {
   private frameId = 0
   private hour = 0
   private duringFrame = false
+  snowfall = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   time = 0
   active = ''
   paused = false
@@ -377,6 +385,16 @@ export class Railway {
         paused: true,
       })
     }
+    const coverage =
+      this.rig.inCab && target
+        ? smooth(2, 6, this.field.at(target.eye.x, target.eye.z) - target.eye.y)
+        : 0
+    this.table.weather.frame(
+      this.seconds,
+      this.sky.night,
+      this.film.renderer.domElement.height,
+      this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
+    )
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
