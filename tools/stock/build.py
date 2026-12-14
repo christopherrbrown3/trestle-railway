@@ -11,6 +11,7 @@ from mathutils.bvhtree import BVHTree
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import timber
 from geometry import FINISH, parts, markers, reset
 from finish import WEATHERED, glaze, patina, unwrap, warm_light, warmth, weather_material
 
@@ -36,8 +37,10 @@ def blender(p):
     return Vector((p.x,-p.z,p.y))
 
 
-def material(name):
-    base,roughness,metalness,opacity = FINISH[name]
+def material(name,paint):
+    base,roughness,metalness,opacity = FINISH[name] if name in FINISH else timber.SURFACES[name]
+    if name=="Enamel":
+        base = paint
     m = bpy.data.materials.new(name)
     m.use_backface_culling = True
     m.diffuse_color = (*linear(base),opacity)
@@ -126,6 +129,8 @@ def bake(obj, colors, finish, tree):
         return
     if finish in WEATHERED:
         unwrap(data)
+    elif finish in timber.SURFACES:
+        timber.unwrap(data,finish)
     matrix = obj.matrix_world
     shade = tree is not None and finish not in ("DialGlass","Instruments") and not finish.endswith("Lights")
     for v,color in zip(data.vertices,colors,strict=True):
@@ -157,12 +162,17 @@ def repeat_bogie(obj,parent=None):
 
 
 def export(kind):
-    mats = {name:material(name) for name in FINISH}
+    paint = {"diesel":"19466a", "boxcar":"534338", "flatbed":"455746"}.get(kind,"b72724")
+    mats = {name:material(name,paint) for name in FINISH}
     image = patina()
     if kind=="coach":
         warm_light(mats["Interior"])
     for name in sorted(WEATHERED):
         weather_material(mats[name],image)
+    finishes = {name for part in parts.values() for name in part.batches}
+    for name in sorted(timber.SURFACES.keys() & finishes):
+        mats[name] = material(name,paint)
+        weather_material(mats[name],timber.texture(name))
     groups,meshes = {},[]
     for name,part in parts.items():
         group = groups[name] = add(name,part.pivot,groups.get(part.parent))
@@ -206,10 +216,11 @@ def export(kind):
 
 
 def run():
-    import electric, coach
+    import electric, coach, diesel, boxcar, flatbed
     PUBLIC.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
-    models = {"electric":electric.build, "coach":coach.build}
+    models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build,
+              "boxcar":boxcar.build, "flatbed":flatbed.build}
     selected = set(ARGS) & models.keys()
     for name,construct in models.items():
         if selected and name not in selected:
