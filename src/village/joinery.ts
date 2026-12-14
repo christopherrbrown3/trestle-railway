@@ -1,3 +1,4 @@
+import { dust, snow, snowSlope } from './snow.ts'
 import {
   bone,
   brass,
@@ -100,6 +101,44 @@ export function planter(b: Workshop, x: number, y: number, z: number, w: number)
   b.box('fir', 0x865337, x, y, z, w, 0.176, 0.25)
   b.box('fir', 0xae744b, x, y + 0.073, z, w + 0.057, 0.064, 0.291)
   for (const s of sides) b.box('metal', iron, x + s * w * 0.34, y - 0.036, z, 0.05, 0.22, 0.27)
+  if (b.winter) {
+    // Pine cuttings standing in for summer geraniums.
+    const n = Math.ceil(w / 0.28)
+    for (let j = 0; j < n; j++) {
+      const u = x + w * ((j + 0.5) / n - 0.5)
+      const v = y + 0.151 + 0.046 * b.random()
+      b.turn(
+        'matt',
+        b.pick([0x254637, 0x345745, 0x203f35]),
+        u,
+        v,
+        z + 0.035,
+        [
+          [-0.125, 0],
+          [-0.017, 0.205],
+          [0.068, 0],
+        ],
+        5,
+        0.68,
+      )
+      if (j % 3 !== 1) dust(b, u, v + 0.038, z + 0.03, 0.306, 0.192, 0.05)
+      if (j % 2 === 0)
+        b.turn(
+          'matt',
+          0xac3736,
+          u + 0.057,
+          v,
+          z + 0.166,
+          [
+            [-0.044, 0],
+            [0, 0.044],
+            [0.044, 0],
+          ],
+          4,
+        )
+    }
+    return
+  }
   const petals = b.pick([0xb92f33, 0xd94f47, 0xeab8a9, 0xc04c60])
   const n = Math.ceil(w / 0.19)
   for (let j = 0; j < n; j++) {
@@ -151,6 +190,7 @@ export function windowFrame(
   shutter?: number,
   flowers = false,
   frame = bone,
+  sheltered = false,
 ) {
   b.at(x, y, 0, 0, () => {
     const l = w / 2,
@@ -190,6 +230,7 @@ export function windowFrame(
     }
     b.box('fir', tint(frame, 0.87), 0, t + 0.104, 0.095, w + 0.306, 0.084, 0.19)
     b.box('matt', tint(frame, 0.78), 0, -t - 0.103, 0.128, w + 0.32, 0.102, 0.3)
+    if (b.winter && !flowers && !sheltered) dust(b, 0, -t - 0.055, 0.192, w + 0.24, 0.201, 0.076)
     if (flowers) planter(b, 0, -t - 0.004, 0.315, w + 0.12)
   })
 }
@@ -296,6 +337,7 @@ export function pitchedRoof(
       )
     })
     b.at(0, 0, 0, s === 1 ? 0 : halfTurn, () => {
+      if (b.winter) snowSlope(b, width + 0.164, run, peak, slope)
       const z = run + 0.067
       b.at(
         -width / 2,
@@ -331,6 +373,7 @@ export function pitchedRoof(
 
 export function chimney(b: Workshop, x: number, z: number, peak: number, col = cream) {
   b.box('lime', col, x, peak - 0.51, z, 0.683, 2.35, 0.63)
+  if (b.winter) dust(b, x, peak + 0.836, z, 0.947, 0.91, 0.109)
   b.box('granite', 0xb1a292, x, peak + 0.535, z, 0.738, 0.412, 0.719)
   b.box('matt', 0x776d63, x, peak + 0.78, z, 0.858, 0.115, 0.839)
   for (const s of sides)
@@ -357,6 +400,7 @@ export function balcony(b: Workshop, w: number, y: number, d: number, col: numbe
   b.box('fir', col, 0, y, d / 2, w, 0.164, d)
   b.box('fir', tint(col, 1.12), 0, rail, d, w + 0.092, 0.095, 0.138)
   b.box('fir', tint(col, 0.84), 0, y + 0.19, d, w, 0.084, 0.115)
+  if (b.winter) b.box('lime', snow, 0, rail + 0.076, d, w + 0.136, 0.064, 0.162)
   const bays = Math.ceil(w / 1.75)
   for (let i = 0; i <= bays; i++) {
     const x = w * (i / bays - 0.5)

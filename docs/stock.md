@@ -4,6 +4,12 @@
 
 Trestle Bergbahn No. 614 is a double-cab electric with a raised front collector and a stowed rear collector. B 214 is an eight-bay second-class coach. Each coach shows one of two groups of five seated figures. The geometry, lettering, crest, instrument artwork, figures, patina and light maps are original private project assets. The models embed every map they use. The review sheet also shows the project's [CC0 landscape materials](materials.md).
 
+## Wintertal freight
+
+![No. 241, G 412 and R 126 on the Lichtensee viaduct with cab, wagon, coupling and log details](../tools/stock/freight-review.jpg)
+
+No. 241 has a raised driver's cab, a short nose, twin roof fans and three lamps at each end. G 412 carries a closed sliding door on rollers over larch boards. R 126 carries fourteen spruce trunks on four bolsters, with chocks, stakes and four straps. All three models, their markings and the seeded [wood textures](../tools/stock/timber.py) are original private project assets. No third-party vehicle files, logos, fonts or texture downloads are required.
+
 ## Rebuild
 
 Use Blender 5.2.1 LTS with its built-in Python, NumPy and glTF exporter. Run from the repository root in an isolated process.
@@ -14,7 +20,7 @@ Use Blender 5.2.1 LTS with its built-in Python, NumPy and glTF exporter. Run fro
 node --test test/vehicles.test.ts
 ```
 
-The generator writes editable scenes to ignored `output/stock/` and browser models to `public/stock/`. Append `-- electric` or `-- coach` to build one. An optional `--fast` argument skips the occlusion bake and editable scene save for local previews. Run the full build again before committing. Two full builds on the same M2 Mac produced identical GLBs. An exporter change may affect the bytes.
+The generator writes editable scenes to ignored `output/stock/` and browser models to `public/stock/`. Append a vehicle name after `--` to build one, or use `-- diesel boxcar flatbed` to rebuild the freight set. An optional `--fast` argument skips the occlusion bake and editable scene save for local previews. Run the full build again before committing. Two full builds of the passenger set on the same M2 Mac produced identical GLBs. An exporter change may affect the bytes.
 
 The sources in [tools/stock](../tools/stock/) use the [shared scale](architecture.md). Author in prototype metres with +X forward, +Y up and +Z right. The exporter converts to Blender axes and back at the glTF boundary. Keep vehicle lengths and pivot separation in sync with [STOCK](../src/rail/types.ts). The shoe reaches the nominal 5 m contact wire.
 
@@ -22,12 +28,15 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | --- | ---: | ---: | ---: | ---: |
 | electric.glb | 12 m | 6.6 m | 1.97 MiB | 37,308 |
 | coach.glb | 15 m | 10 m | 1.36 MiB | 19,893 or 19,953 |
+| diesel.glb | 10 m | 5.4 m | 1.44 MiB | 28,198 |
+| boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
+| flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
 ## Operating a vehicle
 
-[loadVehicle](../src/stock/index.ts) loads `electric` or `coach` from the local Vite base. Call it once per car. It coalesces concurrent downloads. Add each model's `root` to the scene at identity, then drive the model with [rail poses](rail.md).
+[loadVehicle](../src/stock/index.ts) loads `electric`, `coach`, `diesel`, `boxcar` or `flatbed` from the local Vite base. Call it once per car. It coalesces concurrent downloads. Add each model's `root` to the scene at identity, then drive the model with [rail poses](rail.md).
 
 ```ts
 const poses = trainPoses(graph, train)
@@ -41,13 +50,16 @@ models.forEach((model, index) => {
 ```
 
 - Accumulate signed travel in metres. Both pivot tangents point toward the nose even while reversing. The body follows the chord and each bogie follows its own tangent. Axle height supplies the rolling radius.
-- Call `setColor(train.color)` on a livery change and `setPassengers(index)` when forming the consist. The default enamel is `#b72724`. A custom colour leaves the trim and lettering intact.
-- The locomotive shows three warm lamps at the selected end. The last coach's rear markers use the tail flag. Lamp halos and cabin light are visual effects. Any projected beam belongs to the scene renderer.
-- Use `model.eye.getWorldPosition(target)` after posing. The driver's eye is at local (4.287, 2.726, 0.48). The capture looks toward local (8.787, 2.03, 0.31) with a 60° vertical field of view. The speedometer reads absolute speed up to 90 km/h. Pressure gauges and odometer markings are decorative.
+- Call `setColor(train.color)` on a livery change and `setPassengers(index)` when forming the consist. Default enamel is `#b72724` for the passenger set and `#19466a` on the diesel. On the wagons, repainting changes the plaques and flatbed stakes while preserving wood and lettering.
+- The locomotive shows three warm lamps at the selected end. The last coach or wagon's rear markers use the tail flag. Lamp halos and cabin light are visual effects. Any projected beam belongs to the scene renderer.
+- Use `model.eye.getWorldPosition(target)` after posing. No. 614 uses a local eye at (4.287, 2.726, 0.48). The capture looks toward local (8.787, 2.03, 0.31) with a 60° vertical field of view. The speedometer reads absolute speed up to 90 km/h. Pressure gauges and odometer markings are decorative.
+- For No. 241 the corresponding local eye and target are (1.66, 2.972, 0.48) and (6.16, 2.276, 0.31). The exhaust outlet is at (−0.406, 3.62, 0). Wipers and fans are fixed, as are the wagon door and cargo.
 - Call `model.dispose()` when removing a car. It detaches the root and frees the shared geometry and textures once the last instance is gone.
 
 ## Review conditions
 
 The sheet combines 1440 × 900 headless Chrome 158 captures on an Apple M2 MacBook Air, with the project's WebGL 2 Studio renderer. A local harness loaded the Lichtensee graph, forest, terrain, viaduct, catenary and actual stock. The locomotive starts at 60 m on the viaduct. The main view looks from body coordinates (18.44, 6.767, 13.088) toward (−1.634, 2.235, 0) with a 25° vertical field of view. The sky settings are 0.19 and 1.45. The harness omits the app controls and village. A separate 1366 × 850 Playwright WebKit capture checked the same crossing. Native Safari and physical mobile devices remain untested here.
+
+The freight sheet uses the same Chrome, hardware and Studio scene with the contact wire disabled. The 1104 × 690 exterior views and 1440 × 900 cab view show the three freight assets on Lichtensee. The main shot looks from (14.95, 5.68, 11.063) toward (−0.722, 2.154, 0) at 25°. The total new GLB payload is 4,094,736 bytes. This harness does not cover Wintertal layout integration.
 
 The stock tests parse the shipped GLBs in Node, replacing only PNG decoding. Browser inspection covers decoded textures and reflections. The pantographs, wipers and figures are fixed. Couplers use the rail engine's nominal spacing without moving drawgear.

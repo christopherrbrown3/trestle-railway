@@ -399,15 +399,159 @@ try {
     }
     rect(448, 1312, 1088, 224, blue)
     label(992, 1418, 126, 'Lichtensee', white, 750, 964)
-    const art = c.getImageData(0, 0, 1536, 1536)
-    for (let i = 0; i < art.data.length; i += 4) {
-      const x = (i / 4) % 1536,
-        y = floor(i / (1536 * 4))
-      const f = 3 * (hash(x, y) - 0.5) + 7 * grain(x / 1536, y / 1536, 20)
-      for (let j = 0; j < 3; j++) art.data[i + j] += f
+    function printSheet(name) {
+      const art = c.getImageData(0, 0, 1536, 1536)
+      for (let i = 0; i < art.data.length; i += 4) {
+        const x = (i / 4) % 1536,
+          y = floor(i / (1536 * 4))
+        const f = 3 * (hash(x, y) - 0.5) + 7 * grain(x / 1536, y / 1536, 20)
+        for (let j = 0; j < 3; j++) art.data[i + j] += f
+      }
+      c.putImageData(art, 0, 0)
+      files[name] = canvas.toDataURL('image/webp', 0.9)
     }
-    c.putImageData(art, 0, 0)
-    files.prints = canvas.toDataURL('image/webp', 0.9)
+    const original = c.getImageData(0, 0, 1536, 1536)
+    printSheet('prints')
+    c.putImageData(original, 0, 0)
+    // Winter enamel and an original night-service lithograph share the summer UVs.
+    const pine = '#103f45'
+    const star = (x, y, r) => {
+      c.save()
+      c.translate(x, y)
+      for (let i = 0; i < 6; i++) {
+        rect(-r * 0.046, -r, r * 0.092, r, gold)
+        for (const side of [-1, 1]) {
+          c.save()
+          c.translate(0, -r * 0.51)
+          c.rotate(side * 0.78)
+          rect(-r * 0.038, -r * 0.365, r * 0.076, r * 0.4, gold)
+          c.restore()
+        }
+        c.rotate(tau / 6)
+      }
+      c.restore()
+    }
+    rect(0, 0, 1536, 300, pine)
+    frame(21, 21, 1494, 258, gold, 6)
+    label(768, 143, 216, 'Wintertal', white, 730, 1160)
+    for (const x of [162, 1374]) star(x, 150, 69)
+    for (const x of [48, 1488]) for (const y of [48, 252]) disk(x, y, 6, '#b8a783')
+    rect(0, 300, 1536, 244, '#6b2b30')
+    frame(14, 314, 1508, 216, gold, 4)
+    label(768, 416, 149, 'GASTHOF   STERN', gold, 680, 1408)
+    c.save()
+    c.translate(512, 544)
+    rect(0, 0, 384, 544, white)
+    rect(16, 16, 352, 436, '#1a3249')
+    for (let i = 0; i < 51; i++)
+      disk(24 + hash(i, 2) * 336, 23 + hash(i, 1) * 196, 1 + hash(i, 9), gold)
+    disk(279, 106, 57, '#ffbe72')
+    poly(
+      [
+        [16, 205],
+        [62, 172],
+        [94, 185],
+        [192, 65],
+        [268, 156],
+        [303, 138],
+        [368, 243],
+        [368, 344],
+        [16, 344],
+      ],
+      '#94bcce',
+    )
+    poly(
+      [
+        [16, 231],
+        [192, 65],
+        [159, 137],
+        [198, 116],
+        [89, 250],
+        [16, 304],
+      ],
+      white,
+    )
+    poly(
+      [
+        [192, 65],
+        [268, 156],
+        [224, 145],
+        [252, 218],
+        [186, 169],
+        [206, 169],
+      ],
+      '#427593',
+    )
+    poly(
+      [
+        [16, 195],
+        [227, 292],
+        [368, 205],
+        [368, 452],
+        [16, 452],
+      ],
+      '#38627c',
+    )
+    poly(
+      [
+        [16, 276],
+        [116, 291],
+        [368, 430],
+        [368, 452],
+        [16, 452],
+      ],
+      '#ebf0ea',
+    )
+    poly(
+      [
+        [16, 446],
+        [303, 273],
+        [368, 257],
+        [368, 452],
+        [16, 452],
+      ],
+      '#acd4db',
+    )
+    for (const [x, y, h] of [
+      [119, 306, 54],
+      [73, 316, 172],
+      [322, 450, 246],
+      [244, 452, 99],
+    ]) {
+      poly(
+        [
+          [x - h * 0.18, y],
+          [x, y - h],
+          [x + h * 0.18, y],
+        ],
+        pine,
+      )
+    }
+    // Windows and pitched roofs along the far bank.
+    for (const [x, y] of [
+      [161, 303],
+      [199, 290],
+      [246, 270],
+    ]) {
+      rect(x - 16, y - 19, 32, 23, '#243646')
+      poly(
+        [
+          [x - 22, y - 15],
+          [x, y - 32],
+          [x + 22, y - 15],
+        ],
+        white,
+      )
+      for (const dx of [-9, 4]) rect(x + dx, y - 10, 5, 9, gold)
+    }
+    label(192, 486, 51, 'WINTERTAL', pine, 800, 334)
+    label(192, 522, 14, 'S C H W E I Z    ·    S U I S S E     ·    S V I Z Z E R A', pine, 650, 340)
+    c.restore()
+    rect(448, 1312, 1088, 224, '#70282b')
+    frame(466, 1330, 1052, 188, gold, 5)
+    label(992, 1419, 124, 'MARRONI', white, 730, 760)
+    for (const x of [578, 1406]) star(x, 1424, 46)
+    printSheet('winter-prints')
     // Mountain reflections over interior curtains. A separate emissive map lights only selected rooms.
     canvas.width = 1024
     canvas.height = 512

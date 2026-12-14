@@ -35,7 +35,10 @@ export function sign(
   const [, , sw, sh] = prints[id]
   const h = (w * sh) / sw
   b.box('metal', frame, x, y, z + 0.028, w + 0.048, h + 0.048, 0.056)
-  b.panel('prints', 0xffffff, x, y, z + 0.062, w, h, patch(id))
+  const uv = patch(id)
+  // Crop the next line of lettering from the platform number in close winter views.
+  if (b.winter && id === 'one') uv[1] += 26 / 1536
+  b.panel('prints', 0xffffff, x, y, z + 0.062, w, h, uv)
 }
 
 export function clock(b: Workshop, x: number, y: number, z: number, r: number, tower = false) {

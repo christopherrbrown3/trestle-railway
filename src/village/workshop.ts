@@ -99,12 +99,13 @@ export class Paints {
     map.name = `village/${name}`
     if (!relief) map.colorSpace = SRGBColorSpace
     map.anisotropy = 4
-    if (!['rooms', 'prints', 'glass'].includes(name)) map.wrapS = map.wrapT = RepeatWrapping
+    if (!['rooms', 'prints', 'winter-prints', 'glass'].includes(name))
+      map.wrapS = map.wrapT = RepeatWrapping
     this.textures.push(map)
     return map
   }
 
-  material(key: Finish) {
+  material(key: Finish, winter: boolean) {
     const existing = this.materials.get(key)
     if (existing) return existing
     if (key === 'shadow' || key === 'glow') {
@@ -133,7 +134,7 @@ export class Paints {
         m.metalness = 0.47
         break
       case 'bulb':
-        m.emissive.setHex(0xffb060)
+        m.emissive.setHex(winter ? 0xff8534 : 0xffb060)
         m.emissiveIntensity = 0.14
         break
       case 'matt':
@@ -147,7 +148,7 @@ export class Paints {
         m.roughness = 0.23
         break
       default:
-        m.map = this.texture(key)
+        m.map = this.texture(winter && key === 'prints' ? 'winter-prints' : key)
         if (key === 'prints') {
           m.emissiveMap = m.map
           m.emissive.setHex(0xffedcf)
@@ -217,6 +218,11 @@ export class Workshop {
   private normal = new Vector3()
   private edge = new Vector3()
   private seed = 0
+  readonly winter: boolean
+
+  constructor(winter: boolean) {
+    this.winter = winter
+  }
 
   reseed(seed: number) {
     this.seed = Math.imul(0x9e3779b9, seed) >>> 0
@@ -445,7 +451,7 @@ export class Workshop {
 
   flush(group: Group, paints: Paints) {
     for (const [key, bin] of this.bins) {
-      const mesh = new Mesh(bin.geometry(), paints.material(key))
+      const mesh = new Mesh(bin.geometry(), paints.material(key, this.winter))
       mesh.name = mesh.material.name
       const decal = key === 'shadow' || key === 'glow'
       if (decal) mesh.renderOrder = key === 'shadow' ? 2 : 3
