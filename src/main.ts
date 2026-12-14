@@ -36,8 +36,8 @@ async function start() {
   const game = new Railway(film, maps)
   game.onError = fail
   game.time = 0.15
-  // Browser tests run on software WebGL, so their build draws economy frames from the first load.
-  if (import.meta.env.MODE === 'e2e') game.setQuality('economy')
+  // Only the browser-test build (vite --mode e2e) reaches this; production compiles it out.
+  if (import.meta.env.MODE === 'e2e') testBuild(film, game)
   status.textContent = 'Preparing Lichtensee…'
   progress.value = 0.78
   await new Promise(requestAnimationFrame)
@@ -53,5 +53,40 @@ async function start() {
       if (sheet.classList.contains('complete')) sheet.hidden = true
     }, 480)
   })
+}
+/**
+ * Browser tests run on software WebGL, so their build draws economy frames from the first
+ * load. A software renderer takes most of a second to draw each picture, so there the next
+ * picture waits until a fence shows the last one finished, plus a short rest, while
+ * animation, simulation, input and Playwright's own frame checks keep running every frame.
+ * Each submitted picture is counted on the canvas so tests can wait for real drawing.
+ */
+function testBuild(film: Film, game: Railway) {
+  game.setQuality('economy')
+  const gl = film.renderer.getContext() as WebGL2RenderingContext
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '')
+  const software = /swiftshader|llvmpipe|software/i.test(name)
+  const rest = 250
+  const draw = film.draw.bind(film)
+  let drawn = 0
+  let fence: WebGLSync | null = null
+  let finished = Number.NEGATIVE_INFINITY
+  film.draw = (...args) => {
+    if (software) {
+      if (fence) {
+        const state = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0)
+        if (state === gl.TIMEOUT_EXPIRED) return
+        gl.deleteSync(fence)
+        fence = null
+        finished = performance.now()
+      }
+      if (performance.now() - finished < rest) return
+    }
+    draw(...args)
+    if (software) fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    canvas.dataset.drawn = String(++drawn)
+  }
+  canvas.dataset.software = String(software)
 }
 start().catch(fail)
