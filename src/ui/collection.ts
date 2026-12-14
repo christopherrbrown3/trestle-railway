@@ -101,7 +101,15 @@ export class Collection {
       void Promise.resolve(view.choose('submit', view.root)).catch((err) => this.fail(err))
     })
     dialog.addEventListener('keydown', (e) => this.keys(e))
+    dialog.addEventListener('input', (e) => {
+      const view = this.live()
+      const error = dialog.querySelector<HTMLElement>('.error')
+      if (view && error && e.target instanceof Node && view.root.contains(e.target))
+        error.hidden = true
+    })
+    // A close event is dispatched later, so ignore one that arrives after another dialog opened.
     dialog.addEventListener('close', () => {
+      if (dialog.open) return
       this.view = undefined
       this.release()
     })

@@ -197,7 +197,10 @@ export function configureTrain(
       done(value)
       panels.close()
     }
-    const closed = () => done(undefined)
+    // A close event is dispatched later; one left over from an earlier dialog must not cancel this one.
+    const closed = () => {
+      if (!dialog.open || !form.isConnected) done(undefined)
+    }
     form.addEventListener('submit', submit)
     dialog.addEventListener('click', click)
     dialog.addEventListener('keydown', keys)
