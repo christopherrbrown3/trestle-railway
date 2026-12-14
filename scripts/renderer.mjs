@@ -5,6 +5,10 @@ export async function withRenderer(engine, viewport, probe) {
   if (!['webkit', 'chrome'].includes(engine)) throw Error('Choose webkit or chrome')
   const vite = await createServer({
     server: { host: '127.0.0.1', port: 0, hmr: false },
+    // Probe pages import native ES modules after navigation. A late optimiser
+    // reload would invalidate the isolated page halfway through a capture.
+    cacheDir: 'output/renderer-cache',
+    optimizeDeps: { noDiscovery: true, include: [] },
     logLevel: 'error',
   })
   let browser

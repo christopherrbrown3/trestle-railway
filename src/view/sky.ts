@@ -97,8 +97,10 @@ export class Sky {
     void main(){
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
-     uv.x=fract(uv.x-.05);
-     uv.y = max(uv.y,.496-.07*max(0.,-d.y));
+     // Frame the mountain belt as a curved photographic backscene. Keep the
+     // photographer's field and path below the visible part of the cyclorama.
+     uv.x=fract(uv.x+.18);
+     uv.y = d.y > 0. ? .555+(uv.y-.5)*.89 : .555+.032*tanh(d.y*4.);
      vec3 plate=texture2D(atlas,uv).rgb;
      float dusk=min(day,1.);
      float night=max(day-1.,0.);
@@ -106,7 +108,7 @@ export class Sky {
      float halo=max(0.,dot(d,sun));
      float scatter=pow(1.-max(0.,d.y),4.);
      vec3 tint=mix(vec3(1.18,1.12,1.03),vec3(1.08,.65,.65),sunset);
-     vec3 c=mix(plate*tint,haze*1.2,.49*scatter);
+     vec3 c=mix(plate*tint,haze*.91,.36*scatter);
      c+=pow(halo,22.)*mix(vec3(.27,.23,.13),vec3(1.2,.53,.18),sunset);
      c=mix(c,vec3(.006,.014,.052)*(.38+plate.g)+scatter*haze*.86,night);
      vec2 cell=uv*vec2(1600.,800.);

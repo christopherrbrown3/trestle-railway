@@ -195,10 +195,12 @@ class Table {
       lamp.emissive.setHex(color)
     }
     this.village.setNight(sky.night)
-    const { uniforms } = this.earth.waterMat
-    uniforms.seconds.value = clock
-    uniforms.sun.value.copy(sky.direction)
-    uniforms.light.value.copy(sky.waterLight)
+    if (this.earth.waterMat) {
+      const { uniforms } = this.earth.waterMat
+      uniforms.seconds.value = clock
+      uniforms.sun.value.copy(sky.direction)
+      uniforms.light.value.copy(sky.waterLight)
+    }
     return subject
   }
   dispose() {
@@ -206,7 +208,6 @@ class Table {
     this.weather.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
-    if (this.earth.group.parent === this.root) this.earth.waterMat.dispose()
   }
 }
 
@@ -443,6 +444,11 @@ export class Railway {
       this.film.renderer.domElement.height,
       this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
     )
+    const lake = this.table.earth.waterMat
+    if (lake) {
+      const quality = this.building ? 'economy' : this.film.quality
+      lake.uniforms.resolution.value = quality === 'studio' ? 896 : quality === 'fine' ? 512 : 0
+    }
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {

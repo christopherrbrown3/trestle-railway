@@ -121,7 +121,7 @@ A layout can run up to 64 trains. Trains can only be assembled and edited in Bui
 
 Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Once a layout is saved you can also **Save as copy**.
 
-Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm.
+Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm. If the browser runs out of space, Trestle clears the cover photographs and tries the save once more. Your layouts stay in place. If the save still fails, export a copy before closing the tab.
 
 If you try to open another layout or start a blank board with unsaved changes, Trestle asks whether to save first, discard the changes or keep editing. The browser also warns before you close the tab.
 
@@ -140,7 +140,7 @@ If you try to open another layout or start a blank board with unsaved changes, T
 | Fine | Full lens effects at up to 2.9 megapixels |
 | Studio | Sharper shadows at up to 5.1 megapixels, best for photographs |
 
-The same panel adjusts depth of field and moves the light anywhere between day and night. The sun button at the top gives quick daylight, golden hour and night.
+Fine and Studio can show the train and the valley reflected in the lake while you drive. Auto, Economy and the Build view use simpler reflections to keep movement smooth. The same panel adjusts depth of field and moves the light anywhere between day and night. The sun button at the top gives quick daylight, golden hour and night.
 
 ## Gestures
 

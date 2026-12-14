@@ -27,3 +27,14 @@ test('river bed and meadow leave clearance above and below the water table', () 
   for (let z = -159; z <= 159; z += 2) assert.ok(elevation(watercourse(z).center, z, 'alpine') < 0)
   for (let x = 88; x <= 156; x++) assert.ok(Math.abs(elevation(x, 62, 'alpine') - 25.5) < 1)
 })
+
+test('the upstream bend hides the back edge behind a ridge without damming the river', () => {
+  const inlet = watercourse(-119).center
+  assert.ok(inlet - watercourse(-155).center > 18)
+  assert.ok(elevation(inlet, -151, 'alpine') > 15)
+  for (let z = -159; z < -117; z++) {
+    const mid = watercourse(z).center
+    for (let x = -3; x <= 3; x++) assert.ok(elevation(mid + x, z, 'alpine') < 0)
+    assert.ok(Math.abs(mid - watercourse(z + 1).center) < 1.5)
+  }
+})

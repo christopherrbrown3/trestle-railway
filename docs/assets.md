@@ -41,6 +41,8 @@ These are review evidence. They stay out of `public/` and remain private.
 | `docs/gallery/crossing-study.jpg` 1130 × 706 | Playwright WebKit render on an Apple M2 from the staging harness | [First crossing](first-crossing.md) |
 | `docs/gallery/cab-study.jpg` 1366 × 850 | Playwright WebKit 27.2 render of a production build on an Apple M2 | [Ride review](running-review.md) |
 | `docs/gallery/winter.jpg` 1366 × 850 | Playwright WebKit render of the development build on an Apple M2 | [Wintertal](wintertal.md) |
+| `docs/gallery/water.jpg` 1120 × 700 | Chrome 158 lake comparison on an Apple M2 in Studio | [Light on the water](water.md) |
+| `Trestle.mp4` 1920 × 1080, private release only | Chrome 158 game renders and the in-game sound synthesizer, encoded with FFmpeg | [Showcase](showcase.md) |
 | `docs/gallery/cab-night.jpg` 1366 × 850 | Playwright WebKit 27.2 render of the development build on an Apple M2, showing the working cab instruments at night | [Stock](stock.md#working-instrument-panel) |
 | `tools/stock/review.jpg`, `tools/stock/freight-review.jpg` | Headless Chrome 158 review sheets of the stock on an Apple M2 | [Stock](stock.md) |
 | `tools/village/proof.jpg`, `tools/village/winter-proof.jpg` | WebKit proofs of the village kit | [Village](village.md) |

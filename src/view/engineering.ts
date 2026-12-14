@@ -1,9 +1,9 @@
-import { Color, Group, Vector2 } from 'three'
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Vector2 } from 'three'
 import type { Track } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
-import { clamp, cos, max, min, PI, random, sin, smooth } from '../world/math.ts'
+import { clamp, cos, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
 import type { Maps } from './materials.ts'
-import { at, Batch, type Frame, frame, material, Surface } from './parts.ts'
+import { addMesh, at, Batch, type Frame, frame, material, Surface } from './parts.ts'
 
 export function roadbed(graph: Alignment, track: Track) {
   const length = graph.length(track.id)
@@ -15,6 +15,7 @@ export function roadbed(graph: Alignment, track: Track) {
 }
 type Guide = ReturnType<typeof roadbed>
 class Works {
+  readonly bank = new Backfill()
   readonly ashlar = new Surface()
   readonly interior = new Surface()
   readonly trim = new Surface()
@@ -22,8 +23,9 @@ class Works {
   readonly iron = new Batch()
   readonly lamps = new Batch()
   readonly rng = random(700)
-  mount(maps: Maps) {
+  mount(maps: Maps, winter: boolean) {
     const root = new Group()
+    this.bank.mount(root, maps, winter)
     const stone = {
       map: maps.masonry,
       normalMap: maps['masonry-n'],
@@ -85,9 +87,9 @@ export function structures(field: Field, graph: Alignment, maps: Maps) {
   const kit = new Works()
   for (const track of field.layout.network.tracks) {
     if (track.structure === 'bridge') viaduct(kit, roadbed(graph, track), field)
-    if (track.structure === 'tunnel') bore(kit, roadbed(graph, track))
+    if (track.structure === 'tunnel') bore(kit, roadbed(graph, track), field)
   }
-  return kit.mount(maps)
+  return kit.mount(maps, field.layout.land === 'winter')
 }
 
 function viaduct(kit: Works, guide: Guide, field: Field) {
@@ -262,7 +264,7 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
   }
 }
 
-function bore(kit: Works, guide: Guide) {
+function bore(kit: Works, guide: Guide, field: Field) {
   const { sample, length } = guide
   const n = Math.ceil(length / 2)
   const r = 2.91,
@@ -311,15 +313,64 @@ function bore(kit: Works, guide: Guide) {
       if (i % 6 === 0) kit.lamps.put(at(a, sign * 2.79, 3.35), 0.48, 0.1, 0.12, 0xffffff, a.rotation)
     }
   }
-  portal(kit, sample(0))
-  portal(kit, sample(length, -1))
+  portal(kit, sample(0), field)
+  portal(kit, sample(length, -1), field)
 }
-function portal(kit: Works, t: Frame) {
+function portal(kit: Works, t: Frame, field: Field) {
   const { ashlar, trim, coping, rng } = kit
   const top = 8.5,
     h = 3.16,
     r = 2.83
   const face = (x: number, y: number, z = -0.72) => at(t, x, y, z)
+  // The cut terrain drops grid cells beside the opening. Carry the floor
+  // under that seam so there is no gap between the ballast and the jambs.
+  kit.interior.face(
+    face(-r, -0.52, 0),
+    face(r, -0.52, 0),
+    face(r, -0.6, -1.8),
+    face(-r, -0.6, -1.8),
+    0,
+    1,
+    0,
+    0.4,
+    0x53493c,
+  )
+  // Dress the jambs and parapet in the same stone as the voussoirs. Each
+  // block takes its own patch of the rock texture, with a small mortar gap.
+  function stone(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    depth: number,
+    shade: number,
+  ) {
+    const left = x - width / 2,
+      right = x + width / 2,
+      low = y - height / 2,
+      high = y + height / 2
+    const front = z - depth / 2,
+      back = z + depth / 2
+    const a = face(left, low, front),
+      b = face(right, low, front),
+      c = face(right, high, front),
+      d = face(left, high, front)
+    const e = face(left, low, back),
+      f = face(right, low, back),
+      g = face(right, high, back),
+      h = face(left, high, back)
+    const u = x * 0.23 - y * 0.14,
+      w = u + width * 0.18,
+      v = y * 0.16 + x * 0.06
+    const tint = new Color(0xfff1dc).multiplyScalar(shade)
+    trim.face(a, b, c, d, u, w, v, v + height * 0.18, tint)
+    trim.face(b, f, g, c, w, w + depth * 0.18, v, v + height * 0.18, tint)
+    trim.face(e, a, d, h, u - depth * 0.18, u, v, v + height * 0.18, tint)
+    trim.face(d, c, g, h, u, w, v + height * 0.18, v + (height + depth) * 0.18, tint)
+    trim.face(e, f, b, a, u, w, v - depth * 0.18, v, tint)
+    trim.face(f, e, h, g, w, u, v, v + height * 0.18, tint)
+  }
   for (const k of [-1, 1]) {
     const x = r * k,
       w = k * 5.8
@@ -336,15 +387,8 @@ function portal(kit: Works, t: Frame) {
     )
     ashlar.face(face(x, -1), face(x, h), face(x, h, 1.6), face(x, -1, 1.6), 0, 1, 0, 1, 0x776e5f)
     for (let j = -2; j < 6; j++)
-      coping.put(
-        at(t, k * (r + 0.34), j * 0.53 + 0.23, -0.74),
-        0.56,
-        0.51,
-        0.76,
-        new Color(0xb5afa0).multiplyScalar(0.82 + rng() * 0.25),
-        t.rotation,
-      )
-    coping.put(at(t, k * (r + 0.36), h, -0.81), 0.72, 0.18, 0.93, 0x958b7b, t.rotation)
+      stone(k * (r + 0.34), j * 0.53 + 0.23, -0.74, 0.76, 0.51, 0.56, 1.55 + rng() * 0.48)
+    stone(k * (r + 0.36), h, -0.81, 0.93, 0.18, 0.72, 2)
   }
   const point = (theta: number, rad: number, z: number) =>
     face(-cos(theta) * rad, h + sin(theta) * rad, z)
@@ -395,17 +439,111 @@ function portal(kit: Works, t: Frame) {
       0x988777,
     )
   }
-  ashlar.face(face(-5.8, top), face(5.8, top), face(5.8, top, 5.4), face(-5.8, top, 5.4), 0, 2, 0, 2)
+  kit.bank.fill(t, field, top)
   // Individual capstones and receding masonry at the shoulders leave the
   // crown readable when the camera crests the hill on an outward trip.
   for (let i = -7; i <= 7; i++) {
-    const col = new Color(0x928675).multiplyScalar(0.8 + rng() * 0.36)
-    coping.put(at(t, i * 0.8, top + 0.06, -0.68), 1.14, 0.33 + rng() * 0.046, 0.776, col, t.rotation)
+    const shade = 1.38 + rng() * 0.55
+    const height = 0.33 + rng() * 0.046
+    stone(i * 0.8, top + 0.06, -0.68, 0.776, height, 1.14, shade)
+    if (field.layout.land === 'winter') {
+      const crest = Math.abs(i) > 5 ? 0.68 : 0.06 + height / 2
+      const depth = 0.095 + 0.065 * noise(i * 0.53, t.origin.z)
+      coping.put(
+        at(t, i * 0.8, top + crest + depth / 2 - 0.01, -0.64),
+        1.15,
+        depth,
+        0.796,
+        0xdbe6ed,
+        t.rotation,
+      )
+    }
     if (Math.abs(i) > 5) {
-      coping.put(at(t, i * 0.8, top + 0.4, -0.68), 1.16, 0.39, 0.775, col, t.rotation)
-      coping.put(at(t, i * 0.8, top + 0.63, -0.68), 1.31, 0.1, 0.812, 0x968976, t.rotation)
+      stone(i * 0.8, top + 0.4, -0.68, 0.775, 0.39, 1.16, shade)
+      stone(i * 0.8, top + 0.63, -0.68, 0.798, 0.1, 1.31, 1.98)
     }
   }
-  coping.put(at(t, 0, top - 0.48, -0.67), 0.53, 0.24, 11.72, 0x746755, t.rotation)
-  coping.put(at(t, 0, 7.46, -0.77), 0.22, 0.68, 1.88, 0x675e51, t.rotation)
+  stone(0, top - 0.48, -0.67, 11.72, 0.24, 0.53, 1.26)
+  stone(0, 7.46, -0.77, 1.88, 0.68, 0.22, 1.14)
+}
+
+/** One continuous, smooth-shaded apron per mouth, batched across all bores.
+ * The wing walls set the edge profile. The back sinks into the actual hillside. */
+class Backfill {
+  private positions: number[] = []
+  private uv: number[] = []
+  private indices: number[] = []
+  fill(t: Frame, field: Field, top: number) {
+    const steps = 30,
+      rows = 15
+    for (let j = 0; j <= rows; j++) {
+      const z = -0.4 + j * 0.52
+      const shoulder = clamp((z + 0.72) / 4.72)
+      for (let i = 0; i <= steps; i++) {
+        const q = (i - steps / 2) / (steps / 2 - 2)
+        const x =
+          clamp(q, -1, 1) * (5.8 + 1.7 * shoulder) +
+          (q - clamp(q, -1, 1)) * (0.12 + 6.8 * smooth(0, 3, z))
+        const inner = smooth(1, 0.68, Math.abs(q))
+        const p = at(t, x, top, z)
+        const drift = noise(p.x * 0.47, p.z * 0.47)
+        const chips = noise(p.x * 1.31, p.z * 1.31)
+        // A pair of broken shale beds under turf. Seat the shoulders in the
+        // masonry until they disappear into the cut, even on a sloping bore.
+        const bed = z + drift * 0.72 + x * 0.087
+        const shelves = 0.49 * smooth(1.3, 1.85, bed) + 0.53 * smooth(3, 3.52, bed)
+        const ripple = smooth(-0.4, 1, z) * (drift * 0.72 + chips * 0.23 + shelves)
+        const crown = 0.45 * (z + 0.4) + ripple
+        const rise = mix(shoulder * 2.5 + 0.16 * smooth(0, 1.5, z), crown, inner)
+        const ground = clamp(field.at(p.x, p.z) - p.y - 0.55, -1.1, rise + 2)
+        const feather = max(
+          smooth(4 + inner * (-1 + 0.8 * drift), 7, z),
+          smooth(1, 1.15, Math.abs(q)),
+        )
+        p.addScaledVector(t.up, mix(rise, ground, feather))
+        const k = this.positions.length / 3
+        this.positions.push(p.x, p.y, p.z)
+        this.uv.push(p.x * 0.16, p.z * 0.16)
+        if (i && j) {
+          const a = k - steps - 2
+          this.indices.push(a, a + 1, k, a, k, k - 1)
+        }
+      }
+    }
+  }
+  mount(root: Group, maps: Maps, winter: boolean) {
+    if (!this.indices.length) return
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
+    geometry.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
+    geometry.setIndex(this.indices)
+    geometry.computeVertexNormals()
+    const bank = material({
+      side: DoubleSide,
+      roughness: 0.98,
+      map: maps.rock,
+      normalMap: maps['rock-n'],
+      normalScale: new Vector2(0.58, 0.58),
+    })
+    bank.onBeforeCompile = (s) => {
+      s.uniforms.grass = { value: maps.grass }
+      s.uniforms.winter = { value: winter ? 1 : 0 }
+      s.vertexShader =
+        'varying float slope;\n' +
+        s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nslope=normal.y;')
+      s.fragmentShader =
+        'varying float slope; uniform sampler2D grass; uniform float winter;\n' +
+        s.fragmentShader.replace(
+          '#include <map_fragment>',
+          `
+        vec3 shale=texture2D(map,vMapUv).rgb*vec3(1.08,1.08,1.10);
+        vec3 turf=texture2D(grass,vMapUv*1.35).rgb;
+        vec3 cover=mix(turf*vec3(.77,.80,.59),vec3(.70,.79,.87)*(.8+turf.g*.36),winter);
+        float exposed=slope+(.27*shale.g+.29*turf.g-.12);
+        diffuseColor.rgb*=mix(shale,cover,smoothstep(.72-.32*winter,.96-.08*winter,exposed));
+      `,
+        )
+    }
+    addMesh(root, geometry, bank)
+  }
 }
