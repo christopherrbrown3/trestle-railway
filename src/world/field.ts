@@ -148,7 +148,13 @@ export class Field {
         this.road[i] = smooth(4.1, 1.75, d)
       }
     }
-    for (const obj of this.layout.pieces) this.levelSite(obj, trackY, rule)
+    // Keep adjacent building cuts from sinking the ends of a continuous deck.
+    for (const obj of this.layout.pieces) {
+      if (obj.kind !== 'platform' && obj.kind !== 'station') this.levelSite(obj, trackY, rule)
+    }
+    for (const obj of this.layout.pieces) {
+      if (obj.kind === 'platform' || obj.kind === 'station') this.levelSite(obj, trackY, rule)
+    }
   }
   private levelSite(piece: Placement, trackY: Float32Array, rule: Uint8Array) {
     const size = clearings[piece.kind]
