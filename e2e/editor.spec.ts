@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, frames, test } from './editor-fixture.ts'
+import { expect, frames, test } from './fixture.ts'
 
 type Counts = { tracks: number; pieces: number; trains: number; strokes: number; switches: number }
 

@@ -1,10 +1,9 @@
-import { expect, test } from '@playwright/test'
+import { expect, frames, test } from './fixture.ts'
 
 // Software graphics can need minutes of wall clock; keep the budget scoped to this file.
 test.setTimeout(180_000)
-test.use({ viewport: { width: 960, height: 680 } })
 
-test('the operating desk runs the railway through accessible controls', async ({ page }) => {
+test('the operating desk runs the railway through accessible controls', async ({ page, probe }) => {
   const errors: string[] = []
   const fetched: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -13,7 +12,7 @@ test('the operating desk runs the railway through accessible controls', async ({
   })
   page.on('request', (request) => fetched.push(request.url()))
 
-  await page.goto('/')
+  await page.goto(probe)
   const origin = new URL(page.url()).origin
   const canvas = page.getByLabel('Model railway')
   await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 90_000 })
@@ -21,12 +20,20 @@ test('the operating desk runs the railway through accessible controls', async ({
 
   // Pause halts the running train and the desk offers Resume in its place.
   const pause = page.getByRole('button', { name: 'Pause', exact: true })
+  const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
+  const before = await where()
+  await expect.poll(where).not.toBe(before)
   await pause.click()
   await expect(page.locator('#desk')).toHaveClass(/paused/)
   await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+  // The scene keeps drawing while the train stands still.
+  const held = await where()
+  await frames(page, 3)
+  expect(await where()).toBe(held)
   await page.getByRole('button', { name: 'Resume', exact: true }).click()
   await expect(page.locator('#desk')).not.toHaveClass(/paused/)
   await expect(pause).toBeVisible()
+  await expect.poll(where).not.toBe(held)
 
   // The throttle fader answers the keyboard like any native slider.
   const throttle = page.getByRole('slider', { name: /throttle/i })

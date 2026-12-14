@@ -1,9 +1,9 @@
 import { defineConfig } from '@playwright/test'
-import type { Probe } from './e2e/editor-fixture.ts'
+import type { Probe } from './e2e/fixture.ts'
 
 /** The production build, for smoke tests. */
 const site = 'http://127.0.0.1:4273'
-/** The browser-test build (vite --mode e2e), which exposes the railway to the editor tests. */
+/** The browser-test build (vite --mode e2e), which exposes the railway and paces software drawing. */
 const probe = 'http://127.0.0.1:4274'
 const out = 'output/e2e-build'
 
