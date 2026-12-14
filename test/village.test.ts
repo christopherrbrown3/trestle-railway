@@ -17,12 +17,12 @@ const meshes = (root: Group) => root.children.filter((child) => child instanceof
 const near = (value: number, expected: number) =>
   assert.ok(Math.abs(value - expected) < 0.0001, `${value} ≈ ${expected}`)
 
-test('the physical models fit their editor envelopes and contain finite indexed geometry', () => {
+function checkEnvelopes(winter: boolean) {
   const normal = new Vector3()
   for (const kind of kinds) {
     assert.ok(objects.includes(kind))
     const { width, depth, height } = villageFootprints[kind]
-    const v = createVillage([{ ...at(kind), seed: 6 }])
+    const v = createVillage([{ ...at(kind), seed: 6 }], winter)
     const box = new Box3()
     for (const mesh of meshes(v.root)) {
       // Soft floor shadows and pools of lamplight do not affect the building pad.
@@ -46,6 +46,14 @@ test('the physical models fit their editor envelopes and contain finite indexed 
     assert.ok(Math.max(-box.min.z, box.max.z) * 2 <= depth + 0.0001, kind)
     v.dispose()
   }
+}
+
+test('the physical models fit their editor envelopes and contain finite indexed geometry', () => {
+  checkEnvelopes(false)
+})
+
+test('Wintertal models use the same editor envelopes and contain finite indexed geometry', () => {
+  checkEnvelopes(true)
 })
 
 test('the station fits the raised deck, with a continuous edge 2.2 m from the platform road', () => {

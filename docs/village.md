@@ -1,4 +1,4 @@
-# Lichtensee village
+# Lichtensee and Wintertal villages
 
 The [scenery kit](../src/village/index.ts) builds static Three.js models in prototype metres. The editor stores plain placements. Resolve ground elevation and any lift before passing the final world coordinates to the kit. Local Y is up, the main doorway faces +Z and yaw is in radians about +Y. The postal van faces +X. The centre of the building walls sets the horizontal origin.
 
@@ -38,7 +38,7 @@ The kit combines geometry by finish in 128 m cells. All cells share materials. T
 
 ## Sources and private inspection
 
-Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned Manrope variable font under its [SIL OFL licence](../public/notices/manrope.txt). Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes eleven local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
+Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned Manrope variable font under its [SIL OFL licence](../public/notices/manrope.txt). Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twelve local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
 
 The [private WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
 
@@ -49,3 +49,11 @@ npm run dev -- --port 4283 --strictPort
 ```
 
 Open `http://127.0.0.1:4283/output/village/study.html` at 1161 × 789 CSS pixels for the composite. Capture at JPEG quality 64. For individual views append `?view=cab`, `station`, `detail`, `evening`, `village`, `church`, `chalet`, `inn`, `shed` or `van` as the view value. The cab study places the lens 2.86 m above rail level on the platform road. These are stationary lighting and scale studies. A moving cab run, terrain joins and physical Safari and touch-device testing remain integration checks.
+
+## Wintertal evening
+
+Pass `createVillage(placements, true)` to build Wintertal. Omitting the flag or passing `false` preserves the summer models. Placement kinds, footprints, origins, lifts and clearance stay the same. Both seasons select eleven local maps. Wintertal substitutes `winter-prints.webp` for the summer lettering and shares the same finishes, light controls and disposal path. Use the existing `setNight(blend)` to bring up the warm holiday lamps.
+
+The winter geometry follows the pitched roofs and dormers, with curled edges, thawed gaps over the tiles and groups of icicles under the gutter. The inn has a small roast chestnut stall to the right of the door as seen from the street. The station has a potted fir at the left end of the platform canopy and skis beside the luggage cart. The platform itself stays clear. All are static miniatures authored in this repository.
+
+[The Wintertal proof](../tools/village/winter-proof.jpg) shows the evening station, day cab approach, market and inn on the same flat test board. Use the instructions above with `?winter=1` at 1161 × 789 CSS pixels and JPEG quality 74. Append `&view=frost`, `&view=market`, `&view=stern`, `&view=spruce`, `&view=skis`, `&view=toboggan` or a summer view name for individual studies. The 40-piece fitting board uses 208,565 triangles, 47 batches before culling and 15.22 MiB of geometry buffers with the winter flag. The finished route has its own geography and lighting.
