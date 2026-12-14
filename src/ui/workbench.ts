@@ -125,6 +125,8 @@ export class Workbench {
  <p>The driver’s cab keeps the track in focus. Economy mode skips lens effects.</p>
  <div class="split"><h3>Light</h3><output id="hour-label" for="hour"></output></div><input id="hour" aria-label="Light, day to night" type="range" min="0" max="2" step=".01" value="${game.time}">
  <footer><button type="button" class="primary" data-action="close">Done</button></footer>`,
+      false,
+      true,
     )
     const blur = el<HTMLInputElement>('#blur')
     const onchange = () => {

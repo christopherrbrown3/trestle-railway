@@ -135,13 +135,18 @@ export class Panels {
     this.pop.style.maxHeight = `${popoverHeight(up, r, edges, innerHeight)}px`
     if (trigger.matches(':focus-visible')) this.pop.querySelector('button')?.focus()
   }
-  open(title: string, body: string, wide = false) {
+  /**
+   * A live dialog adjusts the picture itself, so it sits at the side (or low on a phone)
+   * without dimming or blurring the scene. It stays modal for focus and Escape.
+   */
+  open(title: string, body: string, wide = false, live = false) {
     this.dismiss()
     this.notify.hidden = true
     if (!this.dialog.open && document.activeElement instanceof HTMLElement)
       this.previous = document.activeElement
-    // Toggle only the width. The dialog keeps its spruce casing.
+    // Toggle only the width and placement. The dialog keeps its spruce casing.
     this.dialog.classList.toggle('wide', wide)
+    this.dialog.classList.toggle('live', live)
     this.dialog.innerHTML = `<div class="split cap"><h2 id="dialog-title">${safe(title)}</h2>${control('close', 'Close', X)}</div>${body}<p class="error" role="alert" hidden></p>`
     this.dialog.showModal()
     this.dialog.scrollTop = 0
