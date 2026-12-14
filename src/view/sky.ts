@@ -114,7 +114,10 @@ export class Sky {
      vec2 cell=uv*vec2(1600.,800.);
      c+=smoothstep(.997,.999,stars(floor(cell)))*(1.-smoothstep(.07,.5,length(fract(cell)-.5)))*night*smoothstep(.1,.45,d.y);
      vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x);
-     c=mix(c,backdrop,smoothstep(.0,.14,-d.y)*room);
+     // At close zoom a downward ray can still miss the board. End the
+     // photographic belt below the horizon before it stretches into streaks.
+     float table=max(smoothstep(.0,.14,-d.y)*room,smoothstep(.035,.165,-d.y));
+     c=mix(c,backdrop,table);
      gl_FragColor=vec4(c,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>

@@ -14,9 +14,9 @@ I inspected a second series of 26 positions on Lichtensee in Chrome and 35 posit
 
 The 390 × 844 and 1366 × 850 production views in Playwright WebKit reached the first drawn frame in 1.16 and 1.19 seconds respectively over loopback in this run. Neither is a cold-network guarantee or evidence of a physical iPhone. The two gallery covers under `public/routes/` are local WebGL captures of Trestle, downsampled for the chooser. [Landscape sources](materials.md), [stock](stock.md) and [architecture](village.md) include the provenance.
 
-## Handoff
+## Handoff at the first review
 
-Astra coordinated graphics and integration, the original stock and village artists made the two sets of models, and the rail engineer implemented the simulation and both construction geometry and Wintertal. Claude Opus implemented local persistence, reviewed the first ride and owns the editor and collection UI. OpenCode with local Qwen4 is assigned operating and asset tests. The three initial artist and rail worktrees were removed after integration. The [project board](https://github.com/users/christopherrbrown3/projects/4) tracks the remaining work. Next gates are the fully integrated editor, native Safari checks and a private launch package.
+Astra coordinated graphics and integration, the original stock and village artists made the two sets of models, and the rail engineer implemented the simulation and both construction geometry and Wintertal. Claude Opus implemented local persistence, reviewed the first ride and owns the editor and collection UI. OpenCode with local Qwen4 is assigned operating and asset tests. The three initial artist and rail worktrees were removed after integration. The [project board](https://github.com/users/christopherrbrown3/projects/4) tracks the remaining work. See [release checks](release-checks.md) for later editor, native Safari and package testing.
 
 ## Gallery recipe
 

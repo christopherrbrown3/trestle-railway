@@ -39,6 +39,7 @@ These are review evidence. They stay out of `public/` and remain private.
 
 | File | What it is | Record |
 | --- | --- | --- |
+| `docs/gallery/drive.jpg`, `docs/gallery/driver.jpg`, `docs/gallery/workbench.jpg` 1366 × 850 | Playwright WebKit 27.2 captures of the production release candidate on an Apple M2, encoded as JPEG | [Release checks](release-checks.md) |
 | `docs/gallery/crossing-study.jpg` 1130 × 706 | Playwright WebKit render on an Apple M2 from the staging harness | [First crossing](first-crossing.md) |
 | `docs/gallery/cab-study.jpg` 1366 × 850 | Playwright WebKit 27.2 render of a production build on an Apple M2 | [Ride review](running-review.md) |
 | `docs/gallery/winter.jpg` 1366 × 850 | Playwright WebKit render of the development build on an Apple M2 | [Wintertal](wintertal.md) |

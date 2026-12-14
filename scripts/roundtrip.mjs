@@ -240,17 +240,39 @@ try {
   await page.waitForTimeout(1500)
   await shot('wintertal-build')
   await page.locator('[data-action=ed-tool-scenery]').click()
-  // The mouse wheel reaches the end of the scenery shelf.
-  const shelfBox = await page.locator('.ed-shelf').first().boundingBox()
+  // At full width every model fits. Exercise wheel scrolling on a narrower desktop.
+  const tray = page.locator('.ed-shelf').first()
+  const fits = await tray.evaluate((e) => {
+    const bounds = e.getBoundingClientRect()
+    const models = [...e.querySelectorAll('[data-action^="ed-kind-"]')]
+    return (
+      models.length > 0 &&
+      models.every((m) => {
+        const box = m.getBoundingClientRect()
+        return box.width > 0 && box.left >= bounds.left && box.right <= bounds.right
+      })
+    )
+  })
+  ok(fits, 'C: every model fits on the full-width scenery shelf')
+  const desktop = page.viewportSize()
+  await page.setViewportSize({ width: 920, height: desktop.height })
+  await page.waitForFunction(() => {
+    const shelf = document.querySelector('.ed-shelf')
+    return shelf && shelf.scrollWidth > shelf.clientWidth
+  })
+  const shelfBox = await tray.boundingBox()
   await page.mouse.move(shelfBox.x + shelfBox.width / 2, shelfBox.y + shelfBox.height / 2)
-  await page.mouse.wheel(0, 600)
-  await page.waitForTimeout(300)
-  const scrolled = await page
-    .locator('.ed-shelf')
-    .first()
-    .evaluate((e) => e.scrollLeft)
+  await page.mouse.wheel(0, 1200)
+  await page.waitForFunction(() => {
+    const shelf = document.querySelector('.ed-shelf')
+    return (
+      shelf && shelf.scrollLeft > 0 && shelf.scrollLeft + shelf.clientWidth >= shelf.scrollWidth - 1
+    )
+  })
+  const scrolled = await tray.evaluate((e) => e.scrollLeft)
   ok(scrolled > 0, `C: a mouse wheel scrolls the scenery shelf sideways (${scrolled}px)`)
   await shot('wintertal-shelf-scrolled')
+  await page.setViewportSize(desktop)
   let placed = 0
   for (const kind of ['larch', 'lamp']) {
     await page.locator(`[data-action=ed-kind-${kind}]`).click()

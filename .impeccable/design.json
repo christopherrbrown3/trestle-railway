@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-14T17:38:20.477Z",
+  "generatedAt": "2026-12-14T22:39:06.861Z",
   "title": "Design System: Trestle",
   "extensions": {
     "colorMeta": {
@@ -75,7 +75,7 @@
       "engaged": {
         "role": "neutral",
         "displayName": "Engaged Spruce",
-        "purpose": "A held switch such as the reverser direction. A literal in style.css and editor.css.",
+        "purpose": "A held switch such as the reverser direction or a builder segment. A literal in style.css and editor.css.",
         "canonical": "#486055",
         "oklch": "oklch(46.6% 0.034 165.2)",
         "tonalRamp": [
@@ -228,7 +228,7 @@
       "vermilion": {
         "role": "secondary",
         "displayName": "Vermilion",
-        "purpose": "Throttle, red line and refused moves. Declared as --vermilion, matched by --bad on the plan.",
+        "purpose": "Refused moves on the plan and the declared token. Declared as --vermilion and matched by --bad. Never a fill.",
         "canonical": "#ff734f",
         "oklch": "oklch(71.8% 0.179 35.5)",
         "tonalRamp": [
@@ -240,6 +240,23 @@
           "oklch(71% 0.123 35.5)",
           "oklch(83% 0.086 35.5)",
           "oklch(95% 0.04 35.5)"
+        ]
+      },
+      "grip": {
+        "role": "secondary",
+        "displayName": "Grip Vermilion",
+        "purpose": "The single throttle handle, a flat fill with one soft shadow. A literal --grip on #power.",
+        "canonical": "#ee5631",
+        "oklch": "oklch(65.2% 0.194 34.8)",
+        "tonalRamp": [
+          "oklch(15% 0.079 34.8)",
+          "oklch(26% 0.115 34.8)",
+          "oklch(37% 0.139 34.8)",
+          "oklch(48% 0.15 34.8)",
+          "oklch(60% 0.144 34.8)",
+          "oklch(71% 0.123 34.8)",
+          "oklch(83% 0.086 34.8)",
+          "oklch(95% 0.04 34.8)"
         ]
       },
       "signal": {
@@ -331,11 +348,11 @@
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "The loading sheet title only."
+        "purpose": "The loading sheet title only, in Oswald."
       },
       "wordmark": {
         "displayName": "Wordmark",
-        "purpose": "Trestle in the layout casing."
+        "purpose": "Trestle in the layout casing, Oswald 600 like a number plate."
       },
       "headline": {
         "displayName": "Headline",
@@ -370,7 +387,7 @@
       {
         "name": "casing",
         "value": "0 1px 2px rgba(0,0,0,0.26), 0 7px 18px rgba(10,15,11,0.24), inset 0 1px rgba(253,255,238,0.115), inset 0 -1px rgba(1,4,3,0.32)",
-        "purpose": "Every floating casing, with backdrop-filter blur(17px) and a 176deg top light gradient."
+        "purpose": "Every floating casing, with a 176deg top light gradient and no backdrop blur."
       },
       {
         "name": "desk",
@@ -391,6 +408,16 @@
         "name": "dialog",
         "value": "0 12px 35px #0b0d0a4f, inset 0 1px #fffae416",
         "purpose": "Dialogs, popovers and the notice."
+      },
+      {
+        "name": "grip-lift",
+        "value": "0 2px 6px rgba(3, 11, 8, 0.5)",
+        "purpose": "The one soft shadow under the throttle grip."
+      },
+      {
+        "name": "dialog-veil",
+        "value": "background #06140fa3, backdrop-filter blur(6px)",
+        "purpose": "Behind ordinary dialogs only. The live picture panel has none."
       }
     ],
     "motion": [
@@ -443,6 +470,10 @@
         "value": "610px"
       },
       {
+        "name": "builder-phone",
+        "value": "480px"
+      },
+      {
         "name": "small-phone",
         "value": "395px"
       },
@@ -457,6 +488,10 @@
       {
         "name": "touch",
         "value": "pointer coarse"
+      },
+      {
+        "name": "touch-phone",
+        "value": "pointer coarse, 360px to 610px"
       }
     ]
   },
@@ -467,7 +502,7 @@
       "refersTo": "casing",
       "description": "The floating spruce moulding that holds every group of controls.",
       "html": "<div class=\"ds-casing\"><span class=\"ds-wordmark\">Trestle</span><i class=\"ds-rule\"></i><span>Lichtensee</span></div>",
-      "css": ".ds-casing { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 15px; border: 1px solid var(--rim, rgba(252,246,220,0.33)); border-radius: 14px; background: var(--case, rgba(16,33,30,0.93)) linear-gradient(176deg, rgba(241,247,219,0.047), transparent 50%, rgba(3,8,6,0.105)); color: var(--paper, #f8f5e9); font: 600 14px/1.4 Manrope, system-ui, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,0.26), 0 7px 18px rgba(10,15,11,0.24), inset 0 1px rgba(253,255,238,0.115), inset 0 -1px rgba(1,4,3,0.32); backdrop-filter: blur(17px); } .ds-wordmark { font: 610 24px/1 Fraunces, Georgia, serif; letter-spacing: -0.045em; } .ds-rule { width: 1px; height: 23px; background: var(--edge, rgba(221,229,209,0.22)); margin: 0 7px; }"
+      "css": ".ds-casing { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 15px; border: 1px solid var(--rim, rgba(252,246,220,0.33)); border-radius: 14px; background: var(--case, rgba(16,33,30,0.93)) linear-gradient(176deg, rgba(241,247,219,0.047), transparent 50%, rgba(3,8,6,0.105)); color: var(--paper, #f8f5e9); font: 600 14px/1.4 Manrope, system-ui, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,0.26), 0 7px 18px rgba(10,15,11,0.24), inset 0 1px rgba(253,255,238,0.115), inset 0 -1px rgba(1,4,3,0.32); } .ds-wordmark { font: 600 24px/1 Oswald, Manrope, sans-serif; letter-spacing: -0.022em; } .ds-rule { width: 1px; height: 23px; background: var(--edge, rgba(221,229,209,0.22)); margin: 0 7px; }"
     },
     {
       "name": "Mode switch",
@@ -513,17 +548,25 @@
       "name": "Add chip",
       "kind": "chip",
       "refersTo": "chip-pill",
-      "description": "Pill that adds a car or picks a scenery item. A held palette chip is engaged spruce.",
-      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\">+ Coach</button><button class=\"ds-chip\" aria-pressed=\"true\">Pine</button></div>",
-      "css": ".ds-chips { display: flex; gap: 6px; } .ds-chip { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 99px; background: none; color: var(--paper, #f8f5e9); font: 650 13px Manrope, system-ui, sans-serif; cursor: pointer; transition: background 0.16s; } .ds-chip:hover { background: rgba(255,255,235,0.125); } .ds-chip[aria-pressed=\"true\"] { background: #486055; color: #fff1ce; box-shadow: inset 0 1px #e9f8e451, 0 1px 2px #03080580; } .ds-chip:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+      "description": "Pill that adds a car to a train.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\">+ Coach</button><button class=\"ds-chip\">+ Covered wagon</button></div>",
+      "css": ".ds-chips { display: flex; gap: 6px; } .ds-chip { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 99px; background: none; color: var(--paper, #f8f5e9); font: 650 13px Manrope, system-ui, sans-serif; cursor: pointer; transition: background 0.16s; } .ds-chip:hover { background: rgba(255,255,235,0.125); } .ds-chip:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Scenery plate",
+      "kind": "chip",
+      "refersTo": "scenery-plate",
+      "description": "A rendered miniature from the scenery shelf with its caption. The chosen plate is brass.",
+      "html": "<div class=\"ds-shelf\"><button class=\"ds-plate\" aria-pressed=\"true\"><i></i>Pine</button><button class=\"ds-plate\" aria-pressed=\"false\"><i></i>Chalet</button></div>",
+      "css": ".ds-shelf { display: flex; gap: 3px; } .ds-plate { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 5px 6px; border: 0; border-radius: 9px; color: var(--paper, #f8f5e9); font: 650 11.5px/1.2 Manrope, system-ui, sans-serif; background: radial-gradient(ellipse 88% 72% at 50% 34%, #c1ceb199, #7090810d); box-shadow: inset 0 0 0 1px #d3e3d122; cursor: pointer; transition: background 0.16s, transform 0.15s; } .ds-plate i { width: 52px; aspect-ratio: 4 / 3; border-radius: 4px; background: linear-gradient(#5d7a55, #2f4a36); filter: drop-shadow(0 1px 1px #07171266); } .ds-plate:hover { background-color: rgba(255,255,235,0.125); } .ds-plate[aria-pressed=\"true\"] { color: #192b23; background: linear-gradient(#ffedc2, var(--brass, #f6d391)); box-shadow: inset 0 1px #fff8d9, inset 0 -2px #6e491340; } .ds-plate:active { transform: translateY(1px); } .ds-plate:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
     },
     {
       "name": "Layout card",
       "kind": "card",
       "refersTo": "layout-frame",
-      "description": "Gallery entry with a 2∶1 photograph, a Fraunces title on a dark foot and a sage note.",
+      "description": "Gallery entry with a 2∶1 photograph, an Oswald title on a dark foot and a sage note.",
       "html": "<figure class=\"ds-card\"><button class=\"ds-frame\"><span class=\"ds-title\">Lichtensee</span></button><p>Follow the Alpen Express through a mountain village.</p></figure>",
-      "css": ".ds-card { margin: 0; width: 220px; } .ds-frame { position: relative; display: block; width: 100%; aspect-ratio: 2 / 1; padding: 0; overflow: hidden; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 11px; background: linear-gradient(160deg, #3f5a3b, #56704a); cursor: pointer; } .ds-frame::after { content: \"\"; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 46%, rgba(6,15,12,0.82)); } .ds-frame:hover, .ds-frame:focus-visible { border-color: rgba(246,211,145,0.75); box-shadow: 0 0 0 1px rgba(246,211,145,0.45), 0 4px 14px rgba(0,0,0,0.28); outline: none; } .ds-title { position: absolute; z-index: 1; left: 12px; bottom: 9px; font: 560 19px/1.15 Fraunces, Georgia, serif; letter-spacing: -0.02em; color: var(--paper, #f8f5e9); text-shadow: 0 1px 3px rgba(0,0,0,0.55); } .ds-card p { margin: 6px 2px 0; color: var(--hint, #c2d0c9); font: 600 12.5px/1.55 Manrope, system-ui, sans-serif; }"
+      "css": ".ds-card { margin: 0; width: 220px; } .ds-frame { position: relative; display: block; width: 100%; aspect-ratio: 2 / 1; padding: 0; overflow: hidden; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 11px; background: linear-gradient(160deg, #3f5a3b, #56704a); cursor: pointer; } .ds-frame::after { content: \"\"; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 46%, rgba(6,15,12,0.82)); } .ds-frame:hover, .ds-frame:focus-visible { border-color: rgba(246,211,145,0.75); box-shadow: 0 0 0 1px rgba(246,211,145,0.45), 0 4px 14px rgba(0,0,0,0.28); outline: none; } .ds-title { position: absolute; z-index: 1; left: 12px; bottom: 9px; font: 560 19px/1.15 Oswald, Manrope, sans-serif; letter-spacing: -0.02em; color: var(--paper, #f8f5e9); text-shadow: 0 1px 3px rgba(0,0,0,0.55); } .ds-card p { margin: 6px 2px 0; color: var(--hint, #c2d0c9); font: 600 12.5px/1.55 Manrope, system-ui, sans-serif; }"
     },
     {
       "name": "Speed dial",
@@ -532,17 +575,27 @@
       "description": "Metal bezel dial with a tabular speed readout, the centre of the controller desk.",
       "html": "<div class=\"ds-dial\"><span><output>20</output><small>km/h</small></span></div>",
       "css": ".ds-dial { position: relative; display: grid; place-items: center; width: 73px; height: 73px; border-radius: 50%; background: linear-gradient(154deg, #c9c4ae, #605f55 29%, #a2a69b 72%, #41463f); box-shadow: 0 1px 1px 2px #07130e, 0 3px 4px #08191266; color: #f8e3b6; font-family: Manrope, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-dial::before { content: \"\"; position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(ellipse at 50% 80%, #23352f, #101c1a 68%, #030907); box-shadow: inset 0 2px 4px #0009; } .ds-dial span { position: relative; display: grid; gap: 2px; margin-top: 10px; text-align: center; line-height: 1; } .ds-dial output { font-size: 23px; font-weight: 760; letter-spacing: -0.04em; } .ds-dial small { font-size: 10px; color: #e4d8bf; }"
+    },
+    {
+      "name": "Throttle",
+      "kind": "input",
+      "refersTo": "throttle-grip",
+      "description": "Brass-filled track with detents and the one plain vermilion grip under a single soft shadow.",
+      "html": "<input class=\"ds-throttle\" type=\"range\" min=\"0\" max=\"100\" value=\"26\" aria-label=\"Throttle\" style=\"--amount: 26%\">",
+      "css": ".ds-throttle { appearance: none; width: 200px; height: 38px; margin: 0; cursor: pointer; background: linear-gradient(90deg, var(--brass, #f6d391) var(--amount), #071310 var(--amount)) center / 100% 5px no-repeat; } .ds-throttle::-webkit-slider-thumb { appearance: none; width: 28px; height: 29px; border-radius: 8px; background: #ee5631; box-shadow: 0 2px 6px rgba(3,11,8,0.5); } .ds-throttle::-moz-range-thumb { width: 28px; height: 29px; border: none; border-radius: 8px; background: #ee5631; box-shadow: 0 2px 6px rgba(3,11,8,0.5); } .ds-throttle:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 4px; }"
     }
   ],
   "narrative": {
     "northStar": "The Controller Under the Loupe",
-    "overview": "Trestle is a working model railway seen through a photographer's lens, and the interface is the controller that sits on the table edge. The scene owns the full viewport. The interface is a small set of dark spruce instrument casings with paper lettering and brass scales, pinned to the upper strip for the layout and to the lower edge for the hand. Nothing covers the middle of the frame, and the whole set can be hidden for a photograph.\n\nThe casings are physical objects rather than flat panels. They carry a faint top light, a darker foot, a thin bright rim and a soft drop onto the model. Brass is the one lit material. It marks the selected mode, the confirming action, scale ticks and the live value. Vermilion is reserved for the throttle grip and the speed dial's red line. Fraunces gives the railway its names and titles. Manrope carries every control, number and note.\n\nDensity is low at rest and grows only where the hand works. Operate shows a single controller desk. Build swaps it for a tool bar, a tray above it and a drawn plan over the scene in the same brass, paper and vermilion.",
+    "overview": "Trestle is a working model railway seen through a photographer's lens, and the interface is the controller that sits on the table edge. The scene owns the full viewport. The interface is a small set of dark spruce instrument casings with paper lettering and brass scales, pinned to the upper strip for the layout and to the lower edge for the hand. Nothing covers the middle of the frame, and the whole set can be hidden for a photograph.\n\nThe casings are physical objects rather than flat panels. They are nearly opaque, with a faint top light, a darker foot, a thin bright rim and a soft drop onto the model. They never blur the scene behind them. Brass is the one lit material. It marks the selected mode, the confirming action, scale ticks and the live value. A single plain vermilion grip on the throttle is the only vermilion object in the chrome. Oswald gives the railway its names and titles in the condensed, upright manner of a locomotive number plate or a station sign. Manrope carries every control, number and note.\n\nDensity is low at rest and grows only where the hand works. Operate shows a single controller desk. Build swaps it for a tool bar, a tray above it and a drawn plan over the scene in the same brass, paper and vermilion. Scenery is chosen from a shelf of rendered miniatures. Settings that change the picture open beside it without dimming it, so the effect is visible while it is adjusted.",
     "keyCharacteristics": [
       "Full-bleed live scene with controls on the upper and lower edges only",
-      "Translucent spruce casings with a rim, a top light and a blurred backdrop",
+      "Nearly opaque spruce casings with a rim, a top light and a soft drop, never a blur",
       "Brass for selection and confirmation, paper for text, sage for secondary text",
-      "Fraunces for names and titles, Manrope for controls and numbers",
-      "Tactile instruments, including a bezel dial, an ivory transport knob and a knurled vermilion throttle",
+      "Oswald plate lettering for names and titles, Manrope for controls and numbers",
+      "Tactile instruments, including a bezel dial, an ivory transport knob and one plain vermilion throttle grip",
+      "A scenery shelf of rendered miniatures instead of text chips",
+      "Live picture settings at the side or foot of the frame with no veil",
       "Sentence case everywhere, with tabular figures for every value"
     ],
     "rules": [
@@ -552,13 +605,13 @@
         "section": "colors"
       },
       {
-        "name": "The Vermilion Grip Rule",
-        "body": "Vermilion is for the hand on the throttle and for a refused move. It is never a background or a button colour.",
+        "name": "The One Grip Rule",
+        "body": "There is one vermilion object in the chrome, the throttle grip. Elsewhere vermilion only marks the dial's red line and a refused move, and it is never a background or a button colour.",
         "section": "colors"
       },
       {
         "name": "The Two Voices Rule",
-        "body": "Fraunces names things and Manrope operates them. A control, a number or a note is never set in Fraunces.",
+        "body": "Oswald names things and Manrope operates them. A control, a number or a note is never set in Oswald.",
         "section": "typography"
       },
       {
@@ -568,25 +621,33 @@
       },
       {
         "name": "The Moulded Case Rule",
-        "body": "A floating surface always carries a rim, a top light and a foot. A flat borderless panel over the scene is out of place.",
+        "body": "A floating surface always carries a rim, a top light and a foot, and it never frosts the scene behind it. A flat borderless panel over the scene is out of place.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Clear Picture Rule",
+        "body": "Picture settings hides the inactive instruments. The opaque panel sits beside the live picture or low in the frame without a veil.",
         "section": "elevation"
       }
     ],
     "dos": [
       "**Do** keep the centre of the frame clear and place new controls in the upper strip, the lower band or a dialog.",
-      "**Do** build every floating surface from the casing colour, the rim, the 17px backdrop blur and the casing shadow.",
+      "**Do** build every floating surface from the casing colour, the rim and the casing shadow, without a backdrop blur.",
       "**Do** use brass to mean selected, confirm or live value, with ink lettering on it.",
       "**Do** use Lucide line icons at 1.85 stroke beside short sentence case labels.",
       "**Do** set every changing number in tabular figures.",
       "**Do** give touch users at least 44px targets on coarse pointers and remove motion under reduced motion.",
-      "**Do** let the controls hide completely so the scene can be photographed."
+      "**Do** let the controls hide completely so the scene can be photographed.",
+      "**Do** open picture controls beside the frame or low over the controller, with no veil.",
+      "**Do** show scenery as rendered plates from `scripts/scenery-plates.mjs` rather than as words alone."
     ],
     "donts": [
-      "**Don't** fill a panel or a button with vermilion. It belongs to the throttle grip, the red line and refused moves.",
-      "**Don't** set controls, notes or numbers in Fraunces.",
+      "**Don't** fill a panel or a button with vermilion, or add a second vermilion object beside the throttle grip.",
+      "**Don't** set controls, notes or numbers in Oswald.",
       "**Don't** use capitals or letter spacing for labels.",
       "**Don't** put interface panels on light surfaces. Ivory belongs only to the transport knob and paper only to lettering.",
-      "**Don't** introduce a second filled accent beside brass for selection."
+      "**Don't** introduce a second filled accent beside brass for selection.",
+      "**Don't** texture the throttle grip or stack shadows on it."
     ]
   }
 }

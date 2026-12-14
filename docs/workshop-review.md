@@ -10,7 +10,7 @@ This section describes the original run on 14 December 2026. That run used the e
 - **Machine.** Apple M2 MacBook Air, 16 GB, macOS 27.0.
 - **Browsers.** Headless Playwright WebKit 27.2 for layout. Headless Google Chrome 158 with Metal ANGLE for the keyboard path, round trips and touch. No software WebGL was used.
 - **Viewports.** 1366 × 850, 390 × 844, 844 × 390, iPad 820 × 1180 and 1180 × 820. Phones and iPads are **emulated** (viewport, scale and touch). No physical device or native Safari was used.
-- **Survey.** Each viewport was captured in 14 states: first view, menu, Picture settings, camera, cab, trains, time, layouts, save, Build, scenery, trains tool, help and keyboard focus. Every visible control was measured for hit size, overlap with other controls and casings, clipping and truncation. Captures were inspected by eye.
+- **Survey.** Each viewport was captured in 13 states covering the first view, menu, Picture settings, camera, cab, trains, time, layouts, save, Build, scenery, trains tool and help. A fourteenth capture on desktop shows keyboard focus. Every visible control was measured for hit size, overlap with other controls and casings, clipping and truncation. Captures were inspected by eye.
 
 ## Findings and fixes
 
@@ -52,6 +52,10 @@ All 25 checks in the original round-trip run passed (its `output/ui/roundtrip/lo
 - On a short landscape phone, long popovers scroll instead of covering the controls. The menu shows four of five rows before it scrolls.
 - **Fixed in 48a12b1.** In the original run, Wintertal's frozen lakes read as flat tan patches from the top-down Build view. The ice is now lit blue by the sky, with drifted snow over its shallows. The water probe in `scripts/check-water.mjs` checks both frozen basins.
 - Nothing here was tested on a physical phone, a physical iPad or native Safari.
+
+## Release check
+
+The [scenery plates](scenery-plates.md) let all 17 models fit on one row at 1366 pixels. The check measures each button against the shelf edges. It then narrows the window to 920 pixels and scrolls to the last model with a real mouse wheel event. On phones and tablets the clipped portion of this strip is intentional. Swiping reveals the rest. For release results see [Release checks](release-checks.md).
 
 ## Rerunning
 

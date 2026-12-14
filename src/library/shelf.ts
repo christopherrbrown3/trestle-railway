@@ -19,7 +19,22 @@ export class ShelfError extends Error {
   override name = 'ShelfError'
 }
 
-type Header = { format: typeof RECORD; version: 1; id: string; name: string; updated: number }
+/** `size` is the layout's length in characters, so a cut-short record shows without parsing it.
+ * Records saved before it was added omit it. */
+type Header = {
+  format: typeof RECORD
+  version: 1
+  id: string
+  name: string
+  updated: number
+  size?: number
+}
+
+const UNREADABLE = 'This saved layout is damaged and cannot be opened. You can remove it.'
+const incomplete = (name: string) =>
+  `"${name}" is damaged and cannot be opened. Its copy in this browser is incomplete, so it was probably cut short while saving. You can remove it.`
+const invalid = (name: string) =>
+  `"${name}" is damaged and cannot be opened. Part of the railway in its saved copy is not valid. You can remove it.`
 
 function quota(error: unknown) {
   if (typeof error !== 'object' || error === null) return false
@@ -65,7 +80,8 @@ function readHeader(id: string, value: string): Header {
     header.id !== id ||
     typeof header.name !== 'string' ||
     typeof header.updated !== 'number' ||
-    !Number.isFinite(header.updated)
+    !Number.isFinite(header.updated) ||
+    (header.size !== undefined && !(Number.isSafeInteger(header.size) && header.size >= 0))
   )
     throw new Error('the record header is not recognised')
   return header as Header
@@ -77,6 +93,10 @@ function readHeader(id: string, value: string): Header {
  */
 export class Shelf {
   private readonly injected?: Storage
+  /** Older records checked once per session, keyed by ID, time and length. */
+  private readonly checked = new Map<string, boolean>()
+  /** Records that failed to open in this session. Saving or removing one forgets it. */
+  private readonly failed = new Set<string>()
 
   constructor(storage?: Storage) {
     this.injected = storage
@@ -124,12 +144,17 @@ export class Shelf {
       if (!ID.test(id)) continue
       const value = this.read(key)
       if (value === null) continue
+      let header: Header
       try {
-        const { name, updated } = readHeader(id, value)
-        entries.push({ id, name, updated })
+        header = readHeader(id, value)
       } catch {
         entries.push({ id, name: 'Damaged layout', updated: 0, damaged: true })
+        continue
       }
+      const { name, updated } = header
+      entries.push(
+        this.intact(id, header, value) ? { id, name, updated } : { id, name, updated, damaged: true },
+      )
     }
     return entries.sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   }
@@ -145,6 +170,7 @@ export class Shelf {
       id: target,
       name: layout.name,
       updated: Date.now(),
+      size: body.length,
     }
     const value = `${JSON.stringify(header)}\n${body}`
     const key = PREFIX + target
@@ -163,6 +189,7 @@ export class Shelf {
       throw new ShelfError(
         `"${layout.name}" was not stored correctly. Export it to a file to keep a copy.`,
       )
+    this.failed.delete(target)
     return target
   }
 
@@ -173,24 +200,48 @@ export class Shelf {
     try {
       header = readHeader(id, value)
     } catch (error) {
-      throw new ShelfError(
-        `This saved layout is damaged and cannot be opened (${reason(error)}). You can remove it.`,
-      )
+      this.failed.add(id)
+      throw new ShelfError(UNREADABLE, { cause: error })
+    }
+    const body = value.slice(value.indexOf('\n') + 1)
+    if (header.size !== undefined && body.length !== header.size) {
+      this.failed.add(id)
+      throw new ShelfError(incomplete(header.name))
     }
     try {
-      return parseLayout(value.slice(value.indexOf('\n') + 1))
+      return parseLayout(body)
     } catch (error) {
-      const detail =
-        error instanceof LayoutError || error instanceof RangeError ? error.message : reason(error)
-      throw new ShelfError(
-        `"${header.name}" is damaged and cannot be opened: ${detail} You can remove it.`,
-      )
+      this.failed.add(id)
+      // An empty or unparsable copy was cut short. Anything else is a railway that no longer checks out.
+      const unread = error instanceof LayoutError && error.path === ''
+      throw new ShelfError((unread ? incomplete : invalid)(header.name), { cause: error })
     }
+  }
+
+  /** Whether a record looks openable, without validating the railway. New records compare their
+   * length. Older ones are parsed once and remembered until they change. */
+  private intact(id: string, header: Header, value: string) {
+    if (this.failed.has(id)) return false
+    const length = value.length - value.indexOf('\n') - 1
+    if (header.size !== undefined) return length === header.size
+    const key = `${id}:${header.updated}:${value.length}`
+    let ok = this.checked.get(key)
+    if (ok === undefined) {
+      try {
+        JSON.parse(value.slice(value.length - length))
+        ok = true
+      } catch {
+        ok = false
+      }
+      this.checked.set(key, ok)
+    }
+    return ok
   }
 
   /** Removing a layout that is already gone does nothing. */
   remove(id: string): void {
     const key = PREFIX + checkId(id)
+    this.failed.delete(id)
     try {
       this.storage.removeItem(key)
     } catch (error) {

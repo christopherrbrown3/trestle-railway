@@ -1,6 +1,6 @@
 # Using Trestle
 
-Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Play it online at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/) once a release is published there, or offline from the private package. Either way the game runs entirely in your browser. It loads its own files from the address you opened and contacts no other server. Your layouts stay in that browser and are never uploaded.
+Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Play it online at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/), or offline from the private package. Either way the game runs entirely in your browser. It loads its own files from the address you opened and contacts no other server. Your layouts stay in that browser and are never uploaded.
 
 ![The Alpen Express on the Lichtensee viaduct](gallery/crossing-study.jpg)
 
@@ -101,7 +101,7 @@ Every change can be undone and redone, up to the last 100 steps. Press **Run** o
 
 Press **Add train** or **Save train** to confirm, or **Cancel** to leave everything as it was. A new design applies to the next train you place. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
 
-A layout can run up to 64 trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
+A layout can run up to 64 trains with a total of 64 vehicles across all trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
 
 ### Keys while building
 
@@ -123,6 +123,8 @@ Choose **Save layout** from the menu, or **Save current** in the gallery. Give t
 
 Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm. If the browser runs out of space, Trestle clears the cover photographs and tries the save once more. Your layouts stay in place. If the save still fails, export a copy before closing the tab.
 
+If a card says **Cannot be opened**, the saved copy is damaged. Trestle leaves it in your browser. If you have a backup, import it and check the recovered layout before removing the damaged copy. If you edit one layout in several tabs, the last save wins.
+
 If you try to open another layout or start a blank board with unsaved changes, Trestle asks whether to save first, discard the changes or keep editing. The browser also warns before you close the tab.
 
 **Export file** downloads the open layout as a `.json` file. **Import file** reads one back, or you can drop the file on the gallery. Export is the way to back up a layout or move it to another computer or browser. It is also the only way to move a layout between the website and the package. Export it from one, then import it in the other.
@@ -131,7 +133,7 @@ If you try to open another layout or start a blank board with unsaved changes, T
 
 **Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene or press Esc to bring them back.
 
-**Picture settings** in the menu sets the graphics quality.
+Open **Picture settings** from the menu to change the graphics quality. You can see the result while you adjust it. Close the panel with the cross or tap outside it.
 
 | Setting | Use |
 | --- | --- |
@@ -157,8 +159,8 @@ A second finger during a stroke cancels it, so you can move the view without lea
 
 - Saved layouts belong to one browser and the exact address. The website at `https://trestle.christopherbrown.ai/` and the package at `http://127.0.0.1:4272/` keep separate shelves, even in the same browser. A private window, a different port or clearing website data starts with an empty shelf. Export anything you want to keep.
 - Browsers limit local storage. If it is full, Trestle says so and keeps the previous copy of every layout. Remove or export old layouts to make room.
-- A layout file can hold up to 4,000 track pieces, 64 trains of up to 40 vehicles and 20,000 scenery pieces. Very large boards render more slowly long before those limits.
+- Each layout can have up to 4,000 track pieces and 20,000 scenery pieces. Trestle also limits the total length of track and the number of detailed buildings. Bridges and tunnels cost more to draw than ordinary track. See [layout limits](library.md#render-budget) for the exact weights.
 - Falling snow stops while you build and when the system asks for reduced motion.
-- Testing so far used Playwright WebKit and Chromium on an Apple M2 Mac. Native Safari, iPad and iPhone have not yet been checked on real hardware. Touch gestures are designed in but not proven on a physical device.
+- Safari 27 on an Apple M2 Mac, Chrome and Playwright WebKit have been tested. Phone and iPad testing used emulated screens and touch input. A physical phone or tablet may behave differently.
 - Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
 - The website is public. The package, the source and test builds are private, so do not share them outside the project.

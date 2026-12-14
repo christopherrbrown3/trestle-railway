@@ -135,35 +135,90 @@ test('damaged records are listed for removal and refuse to open with a reason', 
     `${PREFIX}edited`,
     `${header('edited')}\n${encodeLayout(emptyLayout()).replace('"plain"', '"moon"')}`,
   )
+  // Saved before records carried their size: a cut-short body is found by parsing it once.
+  storage.setItem(
+    `${PREFIX}older-cut`,
+    `${header('older-cut', 'Older cut')}\n${encodeLayout(lichtensee()).slice(0, 4000)}`,
+  )
+  storage.setItem(
+    `${PREFIX}older`,
+    `${header('older', 'Older')}\n${encodeLayout(emptyLayout('Older'))}`,
+  )
 
   const list = shelf.list()
-  assert.ok(list.some((e) => e.id === 'truncated' && !e.damaged && e.name === 'Lichtensee'))
-  assert.deepEqual(
-    list
+  const damaged = () =>
+    shelf
+      .list()
       .filter((e) => e.damaged)
       .map((e) => e.id)
-      .sort(),
-    ['garbage', 'moved'],
-  )
+      .sort()
+  // A cut-short record keeps its name so people can tell which one it was.
+  assert.ok(list.some((e) => e.id === 'truncated' && e.damaged && e.name === 'Lichtensee'))
+  assert.ok(list.some((e) => e.id === 'older-cut' && e.damaged && e.name === 'Older cut'))
+  assert.deepEqual(damaged(), ['garbage', 'moved', 'older-cut', 'truncated'])
   assert.ok(list.some((e) => e.id === 'edited' && !e.damaged && e.updated === 5))
-  assert.throws(
-    () => shelf.open('truncated'),
-    shelfError(/"Lichtensee" is damaged .*not valid JSON.*You can remove it/),
-  )
-  assert.throws(
-    () => shelf.open('garbage'),
-    shelfError(/damaged and cannot be opened \(the record has no header\)/),
-  )
-  assert.throws(() => shelf.open('moved'), shelfError(/header is not recognised/))
+  assert.equal(shelf.open('older').name, 'Older')
+
+  const cut =
+    /is damaged and cannot be opened\. Its copy in this browser is incomplete.*You can remove it\.$/
+  assert.throws(() => shelf.open('truncated'), shelfError(new RegExp(`^"Lichtensee" ${cut.source}`)))
+  assert.throws(() => shelf.open('older-cut'), shelfError(new RegExp(`^"Older cut" ${cut.source}`)))
+  const unreadable = /^This saved layout is damaged and cannot be opened\. You can remove it\.$/
+  assert.throws(() => shelf.open('garbage'), shelfError(unreadable))
+  assert.throws(() => shelf.open('moved'), shelfError(unreadable))
   assert.throws(
     () => shelf.open('edited'),
-    shelfError(/"Edited" is damaged .*layout\.land must be one of/),
+    shelfError(/^"Edited" is damaged and cannot be opened\. Part of the railway .*not valid/),
   )
-  for (const id of ['truncated', 'garbage', 'moved', 'edited']) shelf.remove(id)
+  // Parser and validator details stay out of the message but remain attached for debugging.
+  for (const id of ['truncated', 'older-cut', 'garbage', 'edited']) {
+    try {
+      shelf.open(id)
+    } catch (error) {
+      assert.doesNotMatch((error as Error).message, /JSON|position|layout\.|record|header/)
+      if (id !== 'truncated') assert.ok((error as Error).cause, `${id} keeps its cause`)
+    }
+  }
+  // Once it has failed to open, the gallery lists it as damaged too.
+  assert.deepEqual(damaged(), ['edited', 'garbage', 'moved', 'older-cut', 'truncated'])
+  // Nothing is removed until asked, and saving over a damaged record repairs it.
+  assert.equal(storage.data.size, 7)
+  shelf.save(emptyLayout('Edited again'), 'edited')
+  assert.ok(shelf.list().some((e) => e.id === 'edited' && !e.damaged))
+  for (const id of ['truncated', 'garbage', 'moved', 'edited', 'older', 'older-cut']) shelf.remove(id)
   assert.deepEqual(
     shelf.list().map((e) => e.id),
     [good],
   )
+})
+
+test('listing records that carry their size never parses the layouts', () => {
+  const storage = new MemoryStorage()
+  const shelf = new Shelf(storage)
+  for (let i = 0; i < 4; i++) shelf.save(lichtensee())
+  const older = JSON.stringify({
+    format: 'trestle-shelf',
+    version: 1,
+    id: 'older',
+    name: 'Older',
+    updated: 5,
+  })
+  storage.setItem(`${PREFIX}older`, `${older}\n${encodeLayout(lichtensee())}`)
+  const parse = JSON.parse
+  let large = 0
+  JSON.parse = ((text: string, ...rest: []) => {
+    if (text.length > 1000) large++
+    return parse(text, ...rest)
+  }) as typeof JSON.parse
+  try {
+    assert.equal(shelf.list().length, 5)
+    assert.equal(large, 1, 'only the older record is parsed, once')
+    shelf.list()
+    shelf.list()
+    assert.equal(large, 1, 'and it is remembered until it changes')
+  } finally {
+    JSON.parse = parse
+  }
 })
 
 test('unavailable storage produces readable errors', () => {

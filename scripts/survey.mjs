@@ -192,8 +192,16 @@ async function survey(browser, vp, out, report) {
     await press('#popover [data-action=settings]')
     await page.locator('#modal[open]').waitFor()
     await state('settings')
+    const menuKey = page.locator('[data-action=menu]')
+    if (await menuKey.isVisible()) throw Error('Settings should clear the instruments')
+    if (await page.locator('#power').isVisible()) throw Error('Throttle shows behind settings')
+    const panel = page.locator('#modal')
+    if (await panel.evaluate((el) => el.scrollHeight > el.clientHeight + 1))
+      throw Error('Picture settings needs scrolling at this viewport')
     result.settingsText = await page.locator('#modal').innerText()
     await closeDialog()
+    await menuKey.waitFor({ state: 'visible' })
+    await page.locator('#power').waitFor({ state: 'visible' })
     await press('[data-action=cameras]')
     await state('cameras')
     await press('#popover [data-action=view-1]')
@@ -231,10 +239,7 @@ async function survey(browser, vp, out, report) {
     await page.waitForTimeout(800)
     if (!vp.touch) {
       // Keyboard path from the page start: every stop should show a visible focus ring.
-      await page
-        .locator('body')
-        .click({ position: { x: 5, y: 5 } })
-        .catch(() => {})
+      await page.mouse.click(5, 5)
       await page.evaluate(() => document.activeElement?.blur())
       for (let i = 0; i < 26; i++) {
         await page.keyboard.press('Tab')
