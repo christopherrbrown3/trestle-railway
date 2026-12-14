@@ -15,3 +15,11 @@ The two independent lines cross at (0, 0) in plan view. The lower rail is at 8.5
 - The Firn Shuttle starts braked on `shuttle-bay`, facing the yard throat. Once the points are clear, select `shuttle-bay` at `yard`, release the brake and apply power to depart towards the east.
 
 The route tests run both Firn roads in both directions, then check the shunting moves. Terrain tests sample the lower shelf, water beneath both lake bridges, tunnel cover and the planted clearances.
+
+## Light and weather
+
+![The Wintertal Local at the lit market, captured in WebKit](gallery/winter.jpg)
+
+The gallery opens this route near blue hour. Snow falls in world space and fades at the edges of a moving volume around the lens. It recedes in a covered cab and at table scale. Build mode and the system preference for reduced motion suppress it. Each diesel emits exhaust from its own stack. The engine's speed and throttle change the plume, and the particles drift away after it has passed.
+
+This 1366 × 850 view was captured from the development renderer in Playwright WebKit on an Apple M2. It shows the station at departure with the controls out of frame.
