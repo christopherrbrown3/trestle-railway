@@ -1,12 +1,14 @@
 # Using Trestle
 
-Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Everything runs on your own computer. The browser loads Trestle from the small launcher on the same machine through local HTTP requests to `127.0.0.1`. Nothing goes to the internet, and the game contacts no other server while you play.
+Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Play it online at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/) once a release is published there, or offline from the private package. Either way the game runs entirely in your browser. It loads its own files from the address you opened and contacts no other server. Your layouts stay in that browser and are never uploaded.
 
 ![The Alpen Express on the Lichtensee viaduct](gallery/crossing-study.jpg)
 
 ## Start
 
-Open the private package and double-click **Start Trestle.command** on a Mac. Safari opens `http://127.0.0.1:4272/`. Keep the Terminal window open while you play and press Control-C in it to stop. On other systems run `node launcher.mjs` in the package folder and open the same address. The launcher needs Node.js 24 or later. [Package](package.md) explains the details and what to do if the port is busy.
+Online, open `https://trestle.christopherbrown.ai/` in Safari or another current browser. Nothing needs to be installed.
+
+To play offline, open the private package and double-click **Start Trestle.command** on a Mac. Safari opens `http://127.0.0.1:4272/`. Keep the Terminal window open while you play and press Control-C in it to stop. On other systems run `node launcher.mjs` in the package folder and open the same address. The launcher needs Node.js 24 or later. [Package](package.md) explains the details and what to do if the port is busy.
 
 Trestle needs WebGL 2. Safari on an Apple silicon Mac is the main target. Automated tests also run Chromium.
 
@@ -123,7 +125,7 @@ Saved layouts appear in the gallery under **Saved in this browser**. Tap one to 
 
 If you try to open another layout or start a blank board with unsaved changes, Trestle asks whether to save first, discard the changes or keep editing. The browser also warns before you close the tab.
 
-**Export file** downloads the open layout as a `.json` file. **Import file** reads one back, or you can drop the file on the gallery. Export is the way to back up a layout or move it to another computer or browser.
+**Export file** downloads the open layout as a `.json` file. **Import file** reads one back, or you can drop the file on the gallery. Export is the way to back up a layout or move it to another computer or browser. It is also the only way to move a layout between the website and the package. Export it from one, then import it in the other.
 
 ## Photographs and picture settings
 
@@ -153,10 +155,10 @@ A second finger during a stroke cancels it, so you can move the view without lea
 
 ## Good to know
 
-- Saved layouts belong to one browser and the exact address. Use the same browser and `http://127.0.0.1:4272/` each time. A private window, a different port or clearing website data starts with an empty shelf. Export anything you want to keep.
+- Saved layouts belong to one browser and the exact address. The website at `https://trestle.christopherbrown.ai/` and the package at `http://127.0.0.1:4272/` keep separate shelves, even in the same browser. A private window, a different port or clearing website data starts with an empty shelf. Export anything you want to keep.
 - Browsers limit local storage. If it is full, Trestle says so and keeps the previous copy of every layout. Remove or export old layouts to make room.
 - A layout file can hold up to 4,000 track pieces, 64 trains of up to 40 vehicles and 20,000 scenery pieces. Very large boards render more slowly long before those limits.
 - Falling snow stops while you build and when the system asks for reduced motion.
 - Testing so far used Playwright WebKit and Chromium on an Apple M2 Mac. Native Safari, iPad and iPhone have not yet been checked on real hardware. Touch gestures are designed in but not proven on a physical device.
 - Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
-- Trestle is private. Do not share the package or the address outside the project.
+- The website is public. The package, the source and test builds are private, so do not share them outside the project.
