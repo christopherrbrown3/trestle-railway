@@ -11,7 +11,7 @@ npm run verify
 node scripts/release.mjs
 ```
 
-The script packages the existing `dist/` exactly as built. It does not build. It writes `artifacts/trestle-<version>-<commit>.zip` and a `.sha256` beside it. `artifacts/` is ignored. A name ending in `-modified` means tracked files had uncommitted changes, so rebuild from a clean head before sharing. `--dist <dir>` and `--out <dir>` exist for tests.
+The script packages the existing `dist/` exactly as built. It does not build. It writes `artifacts/trestle-<version>-<commit>.zip` and a `.sha256` beside it. `artifacts/` is ignored. A name ending in `-modified` means tracked files had uncommitted changes, so rebuild from a clean head before sharing. A `git status` that cannot run marks the name `-modified` too, because only a clean reading can claim an unmodified package, while a folder with no git metadata keeps the plain `unknown` label. `--dist <dir>` and `--out <dir>` exist for tests.
 
 It refuses a build with no `index.html`, symbolic links, special files, dotfiles or hidden folders, source maps or any file type the launcher would not serve, or license notices that differ from `public/notices/`. It packages no source tree, dependencies, settings or secrets.
 
@@ -24,11 +24,11 @@ Trestle-<version>/
   app/                    dist/, including notices/ with third-party licenses
 ```
 
-The ZIP stores Unix modes, so Archive Utility, `ditto` and `unzip` keep the execute bits. Timestamps come from the commit, so the same head and build produce the same bytes. `app.sha256` lists each app file in sorted order. Run `shasum -a 256 -c app.sha256` in the unzipped folder to check the files. A test rebuilds the package and compares the bytes.
+The ZIP stores Unix modes, so Archive Utility, `ditto` and `unzip` keep the execute bits. Timestamps come from the commit, so the same head and build produce the same bytes. `app.sha256` lists each app file in sorted order. Run `shasum -a 256 -c app.sha256` in the unzipped folder to check the files. On Windows, PowerShell can check the same list with `Get-FileHash`, as the readme shows. A test rebuilds the package and compares the bytes.
 
 ## Launch
 
-On a Mac, double-click `Start Trestle.command`. It finds an installed Node.js (Homebrew on Apple silicon, `/usr/local` or `PATH`) and runs the launcher. On any system, run `node launcher.mjs` in the package folder.
+On a Mac, double-click `Start Trestle.command`. It finds an installed Node.js (Homebrew on Apple silicon, `/usr/local` or `PATH`) and runs the launcher. On any system, run `node launcher.mjs` in the package folder. An engine older than 24 gets the message that Trestle needs Node.js 24, printed before anything serves.
 
 The launcher serves `app/` at `http://127.0.0.1:4272/`. Browser storage belongs to that exact origin, so a fixed address keeps saved layouts across launches and across package versions. It opens Safari, or the default browser elsewhere, only when started from an interactive terminal. Control-C stops it and says so. If something already accepts connections on the port, it reports that and exits with status 1 without touching the other program.
 

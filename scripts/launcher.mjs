@@ -2,11 +2,12 @@
 // Trestle local launcher. Serves the bundled static build from ./app on a numeric loopback
 // origin. Single file, Node.js 24+ standard library only, no network calls beyond loopback.
 import { execFile } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, realpathSync } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { extname, join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const HOST = '127.0.0.1'
 export const DEFAULT_PORT = 4272
@@ -198,14 +199,27 @@ Serves Trestle at http://${HOST}:${DEFAULT_PORT}/ from the app folder beside thi
   --no-open        Do not open a browser.
 Press Control-C to stop.`
 
-async function main() {
-  const [major] = process.versions.node.split('.').map(Number)
-  if (major < MIN_NODE) {
-    console.error(
-      `Trestle needs Node.js ${MIN_NODE} or later. This is Node.js ${process.versions.node}.`,
-    )
-    return 1
+/** The friendly stop for an engine older than the launcher, or null when it is new enough. */
+export function nodeGuard(version = process.versions.node) {
+  const [major] = version.split('.').map(Number)
+  return major < MIN_NODE
+    ? `Trestle needs Node.js ${MIN_NODE} or later. This is Node.js ${version}.`
+    : null
+}
+
+/** True when this module is the entry point. import.meta.main arrives too late for Node 20
+ *  and early Node 22, so the standard library compares the resolved module path with the
+ *  resolved argument, which also survives symlinks and paths holding spaces. */
+export function mainModule(moduleUrl = import.meta.url, argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || argv1 === '') return false
+  try {
+    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(argv1)
+  } catch {
+    return false
   }
+}
+
+async function main() {
   let options
   try {
     options = parseArgs(process.argv.slice(2))
@@ -270,4 +284,9 @@ async function main() {
   })
 }
 
-if (import.meta.main) process.exitCode = await main()
+// The guard runs on every engine, so an old Node speaks instead of closing silently.
+const guard = nodeGuard()
+if (guard) {
+  console.error(guard)
+  process.exitCode = 1
+} else if (mainModule()) process.exitCode = await main()
