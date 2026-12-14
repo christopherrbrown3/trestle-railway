@@ -478,51 +478,86 @@ try {
     `16: three trains were set down by tapping the straight, the bridge and the tunnel (${trains})`,
   )
 
-  // 17. Damaged saves stay visible, explain themselves and can be removed.
-  const record = await page.evaluate(() => {
+  // 17. Damaged saves stay visible, explain themselves in plain words and can be removed.
+  // The interface cannot damage a save, so these are written into browser storage directly.
+  const saved = await page.evaluate(() => {
     const key = Object.keys(localStorage).find((k) => k.startsWith('trestle.layout.'))
-    return localStorage.getItem(key)
+    const id = key.slice('trestle.layout.'.length)
+    return { record: localStorage.getItem(key), photo: localStorage.getItem(`trestle.preview.${id}`) }
   })
-  await page.evaluate((good) => {
-    localStorage.setItem('trestle.layout.garbled', '{not a header')
-    const [head, body] = [good.slice(0, good.indexOf('\n')), good.slice(good.indexOf('\n') + 1)]
-    const header = { ...JSON.parse(head), id: 'truncated', name: 'Half-written layout' }
-    localStorage.setItem(
-      'trestle.layout.truncated',
-      `${JSON.stringify(header)}\n${body.slice(0, body.length >> 1)}`,
-    )
-  }, record)
+  const savedHead = JSON.parse(saved.record.slice(0, saved.record.indexOf('\n')))
+  const savedBody = saved.record.slice(saved.record.indexOf('\n') + 1)
+  ok(
+    savedHead.size === savedBody.length,
+    `17: a new save records its size (${savedHead.size} characters)`,
+  )
+  await page.evaluate(
+    ({ head, body, photo }) => {
+      const put = (id, name, text, extra = {}) =>
+        localStorage.setItem(
+          `trestle.layout.${id}`,
+          `${JSON.stringify({ ...head, id, name, ...extra })}\n${text}`,
+        )
+      localStorage.setItem('trestle.layout.garbled', '{not a header')
+      put('truncated', 'Half-written layout', body.slice(0, body.length >> 1))
+      // Saved by an earlier version, before records carried their size.
+      put('older', 'Older half-written', body.slice(0, body.length >> 1), { size: undefined })
+      // The right length and valid JSON, but not a railway this version accepts.
+      const moon = body.replace('"land":"plain"', '"land":"moon!"')
+      put('edited', 'Edited elsewhere', moon)
+      localStorage.setItem('trestle.preview.edited', photo)
+    },
+    { head: savedHead, body: savedBody, photo: saved.photo },
+  )
   await page.goto(base)
   await ready()
-  ok(errors.length === 0, '17: the app starts normally with two damaged saves present')
+  ok(errors.length === 0, '17: the app starts normally with four damaged saves present')
   await openLayouts()
-  const broken = dialog.locator('.layout-card.broken')
+  await pause(1200)
+  const card = (name) => dialog.locator('.layout-card', { hasText: name })
+  const unopenable = async (name) =>
+    (await card(name).locator('.frame').isDisabled()) &&
+    /Cannot be opened/.test(await card(name).textContent()) &&
+    (await card(name).locator('[data-choice=remove]').isEnabled())
+  for (const name of ['Damaged layout', 'Half-written layout', 'Older half-written'])
+    ok(await unopenable(name), `17: "${name}" shows Cannot be opened and keeps its Remove button`)
   ok(
-    (await broken.count()) === 1 &&
-      (await broken.locator('.frame').isDisabled()) &&
-      /Cannot be opened/.test(await broken.textContent()),
-    '17: an unreadable save is listed as a damaged layout that cannot be opened',
+    !(await card('Edited elsewhere').locator('.frame').isDisabled()),
+    '17: a save that only fails full validation still looks openable before trying',
   )
   await shot('damaged-gallery')
   const world = await page.locator('#world').textContent()
-  await dialog.locator('[data-choice=open]', { hasText: 'Half-written layout' }).click()
+  await card('Edited elsewhere').locator('.frame').click()
   await pause(1500)
   const why = await dialog.locator('.error').textContent()
   ok(
-    /damaged and cannot be opened.*remove it/i.test(why) &&
-      (await page.locator('#world').textContent()) === world,
-    `17: opening a half-written save explains it and keeps the open layout (${why})`,
+    /^"Edited elsewhere" is damaged and cannot be opened\. .*You can remove it\.$/.test(why) &&
+      !/JSON|position|layout\.|header/.test(why) &&
+      (await page.locator('#world').textContent()) === world &&
+      (await unopenable('Edited elsewhere')),
+    `17: opening it explains in plain words, keeps the open layout and marks the card (${why})`,
   )
   await shot('damaged-open')
-  for (const name of ['Damaged layout', 'Half-written layout']) {
+  const stored = await shelf()
+  ok(stored.length === 5, `17: nothing was removed without asking (${stored.length} records)`)
+  for (const name of [
+    'Damaged layout',
+    'Half-written layout',
+    'Older half-written',
+    'Edited elsewhere',
+  ]) {
     await dialog.locator(`[data-choice=remove][aria-label="Remove ${name}"]`).click()
+    ok(
+      (await dialog.locator('[data-choice=export]').count()) === 0,
+      `17: removing "${name}" asks first and offers no export of the damaged copy`,
+    )
     await dialog.locator('[data-choice=remove].danger').click()
     await pause(800)
   }
   const keys = await shelf()
   ok(
-    keys.length === 1 && !keys.some((k) => /garbled|truncated/.test(k)),
-    `17: both damaged saves were removed and the good one kept (${keys})`,
+    keys.length === 1 && !keys.some((k) => /garbled|truncated|older|edited/.test(k)),
+    `17: the damaged saves were removed and the good one kept (${keys})`,
   )
   await page.keyboard.press('Escape')
   await closed()

@@ -299,7 +299,14 @@ export class Collection {
       case 'open':
         if (id === this.current.id && !this.dirty) return this.panels.close()
         return this.guard('open another layout', async () => {
-          const layout = this.shelf.open(id)
+          let layout: Layout
+          try {
+            layout = this.shelf.open(id)
+          } catch (err) {
+            // The shelf now lists it as damaged. Show that card before the reason.
+            this.browse()
+            throw err
+          }
           await this.change(layout, id, false, el, `Opened ${layout.name}`)
         })
       case 'remove':
@@ -555,6 +562,12 @@ export class Collection {
             art = planSvg(this.shelf.open(id))
           } catch {
             art = `<span class="plan damaged">${icon(TriangleAlert, 26)}</span>`
+            // A record can pass the quick check and still fail to open. Say so on its card now.
+            const card = slot.closest('.layout-card')
+            card?.classList.add('broken')
+            card?.querySelector<HTMLButtonElement>('.frame')?.setAttribute('disabled', '')
+            const status = card?.querySelector(`#when-${CSS.escape(id)}`)
+            if (status) status.textContent = 'Cannot be opened'
           }
           this.plans.set(key, art)
         }
