@@ -1,26 +1,7 @@
-import { expect, type Page, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { expect, frames, test } from './editor-fixture.ts'
 
 type Counts = { tracks: number; pieces: number; trains: number; strokes: number; switches: number }
-declare global {
-  interface Window {
-    trestle: {
-      game: {
-        building: boolean
-        view: string
-        layout: {
-          network: { tracks: unknown[]; switches: Record<string, string> }
-          pieces: unknown[]
-          trains: { cursor: { track: string; s: number } }[]
-          strokes: unknown[]
-        }
-        camera: { position: { constructor: new (x: number, y: number, z: number) => unknown } }
-        project(p: unknown): { x: number; y: number }
-        setQuality(q: string): void
-      }
-      editor: { session: { busy: boolean } }
-    }
-  }
-}
 
 const counts = (page: Page) =>
   page.evaluate((): Counts => {
@@ -46,35 +27,28 @@ const at = (page: Page, x: number, y: number, z: number) =>
     [x, y, z] as const,
   )
 
-test.use({ viewport: { width: 960, height: 680 } })
 // Each edit redraws the whole board, which takes seconds under software rendering.
-test.describe.configure({ timeout: 300000 })
+test.describe.configure({ timeout: 180000 })
 
-async function open(page: Page) {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto('/?test')
-  await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 60000 })
-  // Software rendering in CI draws a full-quality frame slowly. The editor does not depend on it.
-  await page.evaluate(() => window.trestle.game.setQuality('economy'))
-  return errors
-}
-
-test('build pauses the railway and Run returns to the moving train', async ({ page }) => {
-  const errors = await open(page)
+test('build pauses the railway and Run returns to the moving train', async ({ page, errors }) => {
+  const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
+  const running = await where()
+  await expect.poll(where).not.toBe(running)
   await page.getByRole('button', { name: 'Build', exact: true }).click()
   await expect(page.getByRole('toolbar', { name: 'Build tools' })).toBeVisible()
-  const parked = await page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
-  await page.waitForTimeout(400)
-  expect(await page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)).toBe(parked)
+  const parked = await where()
+  await frames(page, 6)
+  expect(await where()).toBe(parked)
   await page.getByRole('button', { name: 'Run trains' }).click()
   await expect(page.getByRole('toolbar', { name: 'Build tools' })).toBeHidden()
   await expect.poll(() => page.evaluate(() => window.trestle.game.view)).toBe('follow')
   expect(errors).toEqual([])
 })
 
-test('a blank board takes a one-tap circuit, scenery, a junction and undo', async ({ page }) => {
-  const errors = await open(page)
+test('a blank board takes a one-tap circuit, scenery, a junction and undo', async ({
+  page,
+  errors,
+}) => {
   await page.getByRole('button', { name: 'Layouts' }).click()
   await page.locator('[data-choice=blank]').click()
   await expect(page.locator('[data-action=ed-preset-passing]')).toBeVisible()
@@ -117,8 +91,7 @@ test('a blank board takes a one-tap circuit, scenery, a junction and undo', asyn
   expect(errors).toEqual([])
 })
 
-test('the selected object is inspected, turned, copied and removed', async ({ page }) => {
-  const errors = await open(page)
+test('the selected object is inspected, turned, copied and removed', async ({ page, errors }) => {
   await page.getByRole('button', { name: 'Layouts' }).click()
   await page.locator('[data-choice=blank]').click()
   await page.getByRole('button', { name: /^Scenery/ }).click()

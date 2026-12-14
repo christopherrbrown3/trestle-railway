@@ -83,7 +83,8 @@ export class Workbench {
       },
       move: (x, y) => editor.move(x, y),
     })
-    if (new URLSearchParams(location.search).has('test'))
+    // Only the browser-test build (vite --mode e2e) exposes the railway; production compiles it out.
+    if (import.meta.env.MODE === 'e2e')
       Object.assign(window, { trestle: { game, editor: this.editor } })
   }
   frame() {
