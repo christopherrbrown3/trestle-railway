@@ -98,11 +98,11 @@ export function topography(field: Field, maps: Maps) {
   const group = new Group()
   const { width: w, depth: d } = field.layout
   const winter = field.layout.land === 'winter'
-  const { heights, portal, cover, stride } = field
-  contactShadows(field)
+  const { heights, portal, stride } = field
   const n = heights.length
   const points = new Float32Array(n * 3),
-    colors = new Float32Array(n * 3),
+    colors = new Float32BufferAttribute(n * 3, 3),
+    ambient = new Float32Array(n),
     masks = new Float32Array(n * 3)
   const faces: number[] = []
   const waterIndices: number[] = []
@@ -128,10 +128,7 @@ export function topography(field: Field, maps: Maps) {
         const delta = (heights[nx] + heights[px] + heights[nz] + heights[pz] - 4 * y) / step
         occ += clamp(delta * 0.24, 0, 0.19)
       }
-      const ao = max(0.18, (1 - occ) * (1 - cover[idx]) * (0.93 + noise(x * 0.52, z * 0.52) * 0.1))
-      colors[p] = ao
-      colors[p + 1] = ao
-      colors[p + 2] = ao
+      ambient[idx] = (1 - occ) * (0.93 + noise(x * 0.52, z * 0.52) * 0.1)
       masks[p] = clamp(0.54 + 0.5 * noise(x * 0.027, z * 0.027) + 0.21 * noise(x * 0.19, z * 0.19))
       masks[p + 1] = field.road[idx]
       masks[p + 2] = field.site[idx]
@@ -155,10 +152,10 @@ export function topography(field: Field, maps: Maps) {
   mesh.setAttribute('position', new Float32BufferAttribute(points, 3))
   mesh.setAttribute('pavement', new Float32BufferAttribute(field.lane, 1))
   mesh.setAttribute('ground', new Float32BufferAttribute(masks, 3))
-  mesh.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  mesh.setAttribute('color', colors)
   mesh.setIndex(faces)
   mesh.computeVertexNormals()
-  addMesh(group, mesh, soil(maps, winter))
+  const surface = addMesh(group, mesh, soil(maps, winter))
   const waterMat = water(maps, winter)
   if (waterIndices.length) {
     const liquid = new BufferGeometry()
@@ -168,7 +165,17 @@ export function topography(field: Field, maps: Maps) {
     addMesh(group, liquid, waterMat, false)
   }
   benchwork(group, field, maps)
-  return { group, waterMat }
+  // The cut surface can outlive many changes of planting. Repaint just its
+  // vertex colours when an edit commits, leaving all other buffers resident.
+  function shade(next: Field) {
+    contactShadows(next)
+    for (let i = 0; i < n; i++) {
+      const ao = max(0.18, ambient[i] * (1 - next.cover[i]))
+      colors.setXYZ(i, ao, ao, ao)
+    }
+    colors.needsUpdate = true
+  }
+  return { group, waterMat, surface, shade }
 }
 
 /** Four rippling normal fields break the alpine environment reflection into small glints. */
