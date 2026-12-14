@@ -1,0 +1,397 @@
+import {
+  Group,
+  type Mesh,
+  type MeshStandardMaterial,
+  Raycaster,
+  Scene,
+  SphereGeometry,
+  SpotLight,
+  Vector2,
+  type Vector3,
+} from 'three'
+import {
+  RailGraph,
+  setSwitch,
+  stepTrains,
+  switchLocked,
+  type Train,
+  trainPoses,
+  type VehiclePose,
+} from '../rail/index.ts'
+import { AudioDesk } from '../sound.ts'
+import { loadVehicle, type VehicleModel } from '../stock/index.ts'
+import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
+import { Field, plantValley, surfaceY } from '../world/field.ts'
+import { clamp, max, mix, smooth } from '../world/math.ts'
+import type { Layout } from '../world/types.ts'
+import type { Film, Quality } from './camera-film.ts'
+import { Cameras, type Target, type View } from './cameras.ts'
+import { structures } from './engineering.ts'
+import { forest } from './forest.ts'
+import { topography } from './landscape.ts'
+import type { Maps } from './materials.ts'
+import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
+import { Sky } from './sky.ts'
+import { buildRail } from './track.ts'
+
+type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
+type RouteLight = { node: string; lamp: MeshStandardMaterial }
+function signals(graph: RailGraph, root: Group) {
+  const stand = new Batch()
+  const lights: RouteLight[] = []
+  for (const n of graph.network.nodes) {
+    const exits = graph.branches(n.id)
+    if (exits.length < 2) continue
+    const s = graph.sample({
+      track: exits[0],
+      s: graph.network.tracks.find((t) => t.id === exits[0])?.a === n.id ? 0 : graph.length(exits[0]),
+      dir: 1,
+    })
+    const t = frame(n, s.tangent)
+    const side = 2
+    stand.put(at(t, side, -0.13), 0.53, 0.78, 0.37, 0x605950, t.rotation)
+    stand.put(at(t, side, 1.5), 0.13, 3.6, 0.13, 0x353f36, t.rotation)
+    stand.put(at(t, side, 2.97), 0.31, 0.93, 0.47, 0x171e1c, t.rotation)
+    stand.put(at(t, side, 3.55), 0.56, 0.08, 0.56, 0x1a2722, t.rotation)
+    stand.put(at(t, side, 1.76), 0.18, 0.47, 0.2, 0xd9d2b3, t.rotation)
+    const lamp = material({ emissive: 0xa8ff72, emissiveIntensity: 2 })
+    for (const sign of [-1, 1])
+      addMesh(root, new SphereGeometry(0.127, 12, 8), lamp, false).position.copy(
+        at(t, side, 3.12, 0.16 * sign),
+      )
+    lights.push({ node: n.id, lamp })
+  }
+  if (lights.length) stand.mount(root, material())
+  return lights
+}
+
+export function initializeLayout(layout: Layout) {
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  if (layout.land !== 'plain' && !layout.pieces.some((p) => p.id.startsWith('wild-')))
+    plantValley(layout, field)
+  return layout
+}
+class Table {
+  readonly graph: RailGraph
+  readonly field: Field
+  readonly layout: Layout
+  readonly root = new Group()
+  readonly surface: Mesh
+  readonly fleet: Rolling[] = []
+  readonly village: ReturnType<typeof createVillage>
+  readonly signals: RouteLight[]
+  readonly water: ReturnType<typeof topography>['waterMat']
+  constructor(layout: Layout, maps: Maps) {
+    this.layout = layout
+    this.graph = new RailGraph(layout.network)
+    stepTrains(this.graph, layout.trains, 0)
+    this.field = new Field(layout, this.graph)
+    const earth = topography(this.field, maps)
+    this.water = earth.waterMat
+    this.surface = earth.group.children[0] as Mesh
+    this.root.add(
+      earth.group,
+      structures(this.field, this.graph, maps),
+      buildRail(layout.network, this.graph, maps, layout.land !== 'winter'),
+      forest(this.field, maps),
+    )
+    this.signals = signals(this.graph, this.root)
+    this.village = createVillage(
+      layout.pieces
+        .filter((p) => Object.hasOwn(villageFootprints, p.kind))
+        .map((p) => ({
+          ...p,
+          kind: p.kind as VillageKind,
+          y: surfaceY(this.field, p),
+        })),
+    )
+    this.root.add(this.village.root)
+  }
+  async load() {
+    const loaded: VehicleModel[] = []
+    const requests = this.layout.trains.map((train) =>
+      train.vehicles.map(async (kind, i) => {
+        const car = await loadVehicle(kind)
+        loaded.push(car)
+        car.setPassengers(i)
+        car.setColor(train.color)
+        return car
+      }),
+    )
+    const ready = await Promise.allSettled([this.village.ready, ...requests.flat()])
+    const problem = ready.find((x) => x.status === 'rejected')
+    if (problem) {
+      for (const car of loaded) car.dispose()
+      this.dispose()
+      throw problem.reason
+    }
+    for (const [idx, train] of this.layout.trains.entries()) {
+      const cars = await Promise.all(requests[idx])
+      this.fleet.push({ train, cars, distance: 0, poses: trainPoses(this.graph, train) })
+      for (const car of cars) this.root.add(car.root)
+    }
+  }
+  step(dt: number, clock: number, sky: Sky, id: string): Target | undefined {
+    if (dt > 0) stepTrains(this.graph, this.layout.trains, dt)
+    let subject: Target | undefined
+    for (const stock of this.fleet) {
+      const { cars, train } = stock
+      stock.distance += train.speed * dt
+      if (dt || !stock.poses.length) stock.poses = trainPoses(this.graph, train)
+      for (const [i, car] of cars.entries()) {
+        const pose = stock.poses[i]
+        car.pose(pose.front, pose.rear, stock.distance)
+        car.setSpeed(train.speed)
+        car.setLights(train.lights, train.direction, i === cars.length - 1)
+        const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
+        car.setInterior(dark ? 0.93 : sky.night)
+      }
+      if (train.id === id)
+        subject = { train, pose: stock.poses[0], eye: cars[0].eye.getWorldPosition(v()) }
+    }
+    for (const { lamp, node } of this.signals) {
+      const color = switchLocked(this.graph, this.layout.trains, node)
+        ? 0xff271a
+        : this.graph.selected(node) === this.graph.branches(node)[0]
+          ? 0x50ff78
+          : 0xffae28
+      lamp.emissive.setHex(color)
+    }
+    this.village.setNight(sky.night)
+    this.water.uniforms.seconds.value = clock
+    this.water.uniforms.sun.value.copy(sky.direction)
+    this.water.uniforms.light.value.copy(sky.waterLight)
+    return subject
+  }
+  dispose() {
+    this.village.dispose()
+    for (const item of this.fleet) for (const model of item.cars) model.dispose()
+    release(this.root)
+    this.water.dispose()
+  }
+}
+
+export class Railway {
+  readonly film: Film
+  readonly sky: Sky
+  readonly maps: Maps
+  readonly audio = new AudioDesk()
+  readonly rig = new Cameras()
+  readonly scene = new Scene()
+  readonly overlays = new Group()
+  private table!: Table
+  private lamp = new SpotLight(0xffdc9d, 0, 59, 0.36, 0.65, 1.55)
+  private ray = new Raycaster()
+  private loadId = 0
+  private seconds = 0
+  private previous = 0
+  private frameId = 0
+  private hour = 0
+  private duringFrame = false
+  time = 0
+  active = ''
+  paused = false
+  building = false
+  busy = false
+  closed = false
+  onFrame: () => void = () => {}
+  onError: (error: unknown) => void = () => {}
+  constructor(film: Film, maps: Maps) {
+    this.film = film
+    this.maps = maps
+    this.sky = new Sky(this.scene, maps, film.renderer)
+    this.scene.add(this.overlays, this.lamp, this.lamp.target)
+    document.addEventListener('visibilitychange', () => {
+      this.previous = 0
+      if (this.audio.enabled) void this.audio.set(false)
+    })
+  }
+  get layout() {
+    return this.table.layout
+  }
+  get graph() {
+    return this.table.graph
+  }
+  get field() {
+    return this.table.field
+  }
+  get train() {
+    return this.layout.trains.find((train) => train.id === this.active)
+  }
+  get camera() {
+    return this.rig.camera
+  }
+  get view() {
+    return this.rig.view
+  }
+  get running() {
+    return !this.paused && !this.building && !this.busy
+  }
+  get clock() {
+    return this.seconds
+  }
+  setQuality(quality: Quality) {
+    this.sky.setQuality(quality)
+    this.film.setQuality(quality)
+  }
+  async replace(layout: Layout, reset = false) {
+    const token = ++this.loadId
+    this.busy = true
+    try {
+      const candidate = new Table(layout, this.maps)
+      await candidate.load()
+      if (token !== this.loadId) {
+        candidate.dispose()
+        return false
+      }
+      this.table?.dispose()
+      this.table = candidate
+      this.scene.add(candidate.root)
+      if (reset || !this.train) this.active = layout.trains[0]?.id ?? ''
+      this.film.resize()
+      this.camera.aspect = this.film.width / this.film.height
+      if (reset) {
+        this.seconds = 0
+        this.hour = this.time
+        this.rig.reset(this.field, !!this.train)
+        this.sky.setTime(this.hour)
+      } else if (!this.train && !this.rig.free) this.rig.set('overview', this.field)
+      this.previous = 0
+      this.draw(0)
+      return true
+    } finally {
+      if (token === this.loadId) this.busy = false
+    }
+  }
+  switch(id: string) {
+    const choices = this.graph.branches(id)
+    if (!choices.length) return false
+    const selected = this.graph.selected(id) ?? ''
+    return setSwitch(
+      this.graph,
+      this.layout.trains,
+      id,
+      choices[(choices.indexOf(selected) + 1) % choices.length],
+    )
+  }
+  setView(view: View) {
+    if (!this.train && view !== 'overview' && view !== 'macro') return
+    this.rig.set(view, this.field)
+  }
+  project(point: Vector3) {
+    const p = point.clone().project(this.camera)
+    return {
+      x: (p.x + 1) * 0.5 * this.film.width,
+      y: (1 - p.y) * 0.5 * this.film.height,
+      z: p.z,
+      visible: p.z >= -1 && p.z <= 1,
+    }
+  }
+  private pick(x: number, y: number) {
+    this.ray.setFromCamera(
+      new Vector2((2 * x) / this.film.width - 1, 1 - (2 * y) / this.film.height),
+      this.camera,
+    )
+    return this.ray
+  }
+  ground(x: number, y: number) {
+    return this.pick(x, y).intersectObject(this.table.surface, false)[0]?.point
+  }
+  plane(x: number, y: number, height: number) {
+    const ray = this.pick(x, y).ray
+    const offset = height - ray.origin.y
+    if (Math.abs(ray.direction.y) < 0.001 || offset / ray.direction.y <= 0) return
+    return ray.at(offset / ray.direction.y, v())
+  }
+  start() {
+    const frame = (t: number) => {
+      if (this.closed) return
+      this.frameId = requestAnimationFrame(frame)
+      if (document.hidden || this.duringFrame || !this.table) return
+      const dt = this.previous === 0 ? 0 : (t - this.previous) / 1000
+      this.previous = t
+      this.duringFrame = true
+      try {
+        this.film.adapt(dt)
+        this.draw(clamp(dt, 0, 0.14))
+        this.onFrame()
+      } catch (error) {
+        cancelAnimationFrame(this.frameId)
+        this.onError(error)
+      } finally {
+        this.duringFrame = false
+      }
+    }
+    this.frameId = requestAnimationFrame(frame)
+  }
+  draw(dt: number) {
+    this.film.resize()
+    this.camera.aspect = this.film.width / this.film.height
+    if (this.hour !== this.time) {
+      this.hour = mix(this.hour, this.time, 1 - Math.exp(-4 * dt))
+      if (Math.abs(this.time - this.hour) < 0.001) this.hour = this.time
+      this.sky.setTime(this.hour)
+    }
+    this.seconds += dt
+    const target = this.table.step(this.running ? dt : 0, this.seconds, this.sky, this.active)
+    this.rig.update(dt, this.field, this.graph, target)
+    this.sky.frame(this.rig.subject, this.rig.radius)
+    if (target) {
+      const { train, pose } = target
+      const t = frame(pose.position, pose.tangent)
+      const sign = train.direction
+      const under = smooth(2, 6, this.field.at(t.origin.x, t.origin.z) - t.origin.y)
+      this.lamp.position.copy(at(t, 0, 2.48, sign * (train.vehicles[0] === 'electric' ? 6.05 : 5.08)))
+      this.lamp.target.position.copy(at(t, 0, 0.5, sign * 25))
+      this.lamp.intensity = train.lights ? 25 + max(under, this.sky.night) * 177 : 0
+      if (this.audio.enabled) {
+        const listener = this.camera.position
+        const offset = t.origin.clone().sub(listener)
+        const distance = offset.length()
+        const right = v(1).applyQuaternion(this.camera.quaternion)
+        this.audio.update({
+          speed: train.speed,
+          distance,
+          pan: clamp(offset.normalize().dot(right), -1, 1),
+          braking: train.brake,
+          inside: this.view === 'cab',
+          night: this.sky.night,
+          underCover: under,
+          diesel: train.vehicles[0] === 'diesel',
+          paused: !this.running,
+        })
+      }
+    } else {
+      this.lamp.intensity = 0
+      this.audio.update({
+        speed: 0,
+        distance: 180,
+        pan: 0,
+        braking: false,
+        inside: false,
+        night: this.sky.night,
+        underCover: 0,
+        diesel: false,
+        paused: true,
+      })
+    }
+    this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
+  }
+  async photo() {
+    this.draw(0)
+    const picture = await new Promise<Blob | null>((resolve) =>
+      this.film.renderer.domElement.toBlob(resolve, 'image/png'),
+    )
+    if (!picture) throw new Error('Photograph unavailable')
+    return picture
+  }
+  dispose() {
+    this.closed = true
+    cancelAnimationFrame(this.frameId)
+    this.table?.dispose()
+    this.sky.dispose()
+    for (const texture of Object.values(this.maps)) texture.dispose()
+    this.film.dispose()
+  }
+}

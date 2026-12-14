@@ -231,11 +231,12 @@ export class Cameras {
       const center = this.focusAt
       center.x = clamp(center.x, -width * 0.57, width * 0.57)
       center.z = clamp(center.z, -depth * 0.57, depth * 0.57)
-      center.y = mix(
-        center.y,
-        field.at(center.x, center.z) + 1,
-        smoothStep(4, dt) * smooth(220, 55, this.distance),
-      )
+      if (view === 'overview')
+        center.y = mix(
+          center.y,
+          field.at(center.x, center.z) + 1,
+          smoothStep(4, dt) * smooth(220, 55, this.distance),
+        )
       this.aim.copy(center)
       this.wanted.copy(center).add(look(this.bearing, this.elevation, this.distance))
       this.wanted.y = max(this.wanted.y, field.at(this.wanted.x, this.wanted.z) + 0.92)

@@ -72,7 +72,7 @@ export function lichtensee(): Layout {
       z,
       yaw,
       scale,
-      lift,
+      lift: lift + (kind === 'platform' || lift === 0.4 ? 0.51 : 0),
       seed: Math.floor(rng() * 1e6),
     })
   }
