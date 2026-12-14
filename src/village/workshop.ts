@@ -474,9 +474,15 @@ export class Workshop {
     )
   }
 
-  flush(group: Group, paints: Paints) {
-    for (const [key, bin] of this.bins) {
-      const mesh = new Mesh(bin.geometry(), paints.material(key, this.winter))
+  finish() {
+    const batch = new Map<Finish, BufferGeometry>()
+    for (const [key, bin] of this.bins) batch.set(key, bin.geometry())
+    this.bins.clear()
+    return batch
+  }
+  mount(group: Group, paints: Paints, batch: Map<Finish, BufferGeometry>) {
+    for (const [key, geometry] of batch) {
+      const mesh = new Mesh(geometry, paints.material(key, this.winter))
       mesh.name = mesh.material.name
       const decal = key === 'shadow' || key === 'glow'
       if (decal) mesh.renderOrder = key === 'shadow' ? 2 : 3
@@ -484,6 +490,5 @@ export class Workshop {
       mesh.receiveShadow = !decal
       group.add(mesh)
     }
-    this.bins.clear()
   }
 }

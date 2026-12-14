@@ -171,3 +171,33 @@ test('night blend lights rooms, enamel signs, pendants and ground pools without 
   assert.equal(v.root.children.length, parts.length)
   v.dispose()
 })
+
+test('parallel edits retain untouched village blocks until their final owner leaves', () => {
+  const house = at('chalet')
+  const first = createVillage([house])
+  const cancelled = createVillage([house, at('bench', 240)])
+  const accepted = createVillage([house, at('lamp', 245)])
+  const rebuilt = createVillage([{ ...house, y: 1 }])
+  const frost = createVillage([house], true)
+  const wood = (scene: typeof first) => {
+    const m = scene.root.getObjectByName('village/fir')
+    assert.ok(m instanceof Mesh)
+    return m
+  }
+  const buffer = wood(first).geometry
+  let released = 0
+  buffer.addEventListener('dispose', () => released++)
+  assert.equal(wood(cancelled).geometry, buffer)
+  assert.equal(wood(accepted).geometry, buffer)
+  assert.notEqual(wood(rebuilt).geometry, buffer)
+  assert.notEqual(wood(frost).geometry, buffer)
+  assert.notEqual(wood(accepted).material, wood(first).material)
+  cancelled.dispose()
+  cancelled.dispose()
+  first.dispose()
+  assert.equal(released, 0)
+  accepted.dispose()
+  assert.equal(released, 1)
+  rebuilt.dispose()
+  frost.dispose()
+})

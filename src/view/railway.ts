@@ -26,7 +26,7 @@ import type { Layout } from '../world/types.ts'
 import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
 import { structures } from './engineering.ts'
-import { forest } from './forest.ts'
+import { forest, grass } from './forest.ts'
 import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
@@ -101,6 +101,7 @@ class Table {
     } else {
       this.earth = topography(this.field, maps)
       this.earth.group.add(structures(this.field, this.graph, maps))
+      grass(this.field, this.earth.group)
       this.root.add(this.earth.group)
     }
     this.alignment = JSON.stringify([winter, layout.network.nodes, layout.network.tracks])
