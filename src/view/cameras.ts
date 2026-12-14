@@ -45,6 +45,8 @@ export class Cameras {
   private fromFov = 34
   private sight?: Sight
   inCab = false
+  /** Fraction of the picture reserved for the operating controls. */
+  cabInset = 0
   private slope = 0
   private priorTangent = v(1)
   private lastTarget = v()
@@ -214,17 +216,19 @@ export class Cameras {
     }
     this.inCab = cab
     if (target && cab) {
+      // The two instrument decks have different sightlines. The portrait
+      // lens already includes the whole speedometer. Share the correction
+      // between a wider lens and a slight downward tilt to keep the road ahead.
+      const diesel = target.pose.vehicle === 'diesel'
+      const inset = clamp(this.cabInset - (diesel ? 0.185 : 0.137) - 0.14 * portrait, 0, 0.17)
       const axis = asV(target.pose.tangent)
         .normalize()
         .applyAxisAngle(Y, under ? 0 : this.head)
       const side = axis.clone().cross(Y).normalize()
-      axis.applyAxisAngle(
-        side,
-        (under ? -0.235 : this.pitch) - (target.pose.vehicle === 'diesel' ? 0.045 : 0),
-      )
+      axis.applyAxisAngle(side, (under ? -0.235 : this.pitch) - (diesel ? 0.045 : 0) - inset * 0.53)
       this.wanted.copy(target.eye)
       this.aim.copy(this.wanted).addScaledVector(axis, 25)
-      this.fov = (under ? 61 : this.cabFov) + portrait * 26
+      this.fov = (under ? 61 : this.cabFov) + portrait * 26 + inset * 72
       near = 0.042
     } else if (target && view === 'trackside') {
       this.lineside(target, graph, field, now)

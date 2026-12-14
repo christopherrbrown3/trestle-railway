@@ -7,6 +7,42 @@ import { Field, plantValley } from '../src/world/field.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
+test('both cab lenses show the speedometer above the desk and reset when hidden', () => {
+  for (const make of [lichtensee, wintertal]) {
+    const layout = make()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    const train = layout.trains[0]
+    const pose = { ...trainPoses(graph, train)[0], tangent: v(1, 0, 0) }
+    // Eye and panel origins from tools/stock/{electric,diesel}.py, in cab coordinates.
+    const electric = pose.vehicle === 'electric'
+    const eye = electric ? v(4.287, 2.726, 0.48) : v(1.66, 2.972, 0.48)
+    const bottom = electric ? v(5.084, 2.283, 0.388) : v(2.45, 2.562, 0.388)
+    // Lowest point of the large raked ring in instruments.py.
+    bottom.addScaledVector(v(0.392, 0.92, 0), -0.116 * 1.081)
+    bottom.addScaledVector(v(-0.92, 0.392, 0), 0.007)
+    bottom.z += 0.059
+    for (const [w, h, reserved] of [
+      [844, 390, 76],
+      [1366, 850, 120],
+      [390, 844, 116],
+    ]) {
+      const rig = new Cameras()
+      rig.camera.aspect = w / h
+      rig.set('cab', field, true)
+      const project = (inset: number) => {
+        rig.cabInset = inset
+        rig.update(1 / 60, field, graph, { train, pose, eye })
+        return (h * (1 - bottom.clone().project(rig.camera).y)) / 2
+      }
+      const hidden = project(0)
+      const visible = project((reserved + 14) / h)
+      assert.ok(visible < h - reserved - 5, `${w} × ${h} ${pose.vehicle} at ${visible}`)
+      assert.equal(project(0), hidden)
+    }
+  }
+})
+
 for (const make of [lichtensee, wintertal]) {
   test(`${make.name} chase lens clears the terrain for a full circuit`, () => {
     const layout = make()

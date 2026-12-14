@@ -20,6 +20,46 @@ import { clamp } from '../world/math.ts'
 export const qualityLevels = ['auto', 'economy', 'fine', 'studio'] as const
 export type Quality = (typeof qualityLevels)[number]
 
+// Cross the multisampling threshold in one step on a heavily loaded GPU. Going
+// back costs a large allocation, so wait for sustained headroom before trying.
+const scales = [1, 0.93, 0.85, 0.75, 0.65]
+export class AutoResolution {
+  private level = 0
+  private settling = 18
+  private count = 0
+  private elapsed = 0
+  private fast = 0
+  get scale() {
+    return scales[this.level]
+  }
+  sample(dt: number) {
+    if (!(dt > 0 && dt <= 0.36)) return false
+    if (this.settling > 0) {
+      this.settling--
+      return false
+    }
+    // A long frame due to a modal or a save should have little influence.
+    this.elapsed += Math.min(0.08, dt)
+    if (++this.count < 32) return false
+    const mean = this.elapsed / this.count
+    this.count = 0
+    this.elapsed = 0
+    this.fast = mean < 0.0185 ? this.fast + 1 : 0
+    const previous = this.level
+    // A device capped at 30 Hz should keep usable detail once MSAA is off.
+    if (mean > (this.level >= 2 ? 0.037 : 0.028)) {
+      const step = mean > 0.033 && this.level === 0 ? 2 : 1
+      this.level = Math.min(scales.length - 1, this.level + step)
+    } else if (this.level > 0 && this.fast >= (this.level === 2 ? 36 : 8)) {
+      this.level--
+    }
+    if (this.level === previous) return false
+    this.fast = 0
+    this.settling = 18
+    return true
+  }
+}
+
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
 export class Film {
   readonly renderer: WebGLRenderer
@@ -30,10 +70,7 @@ export class Film {
   private material: ShaderMaterial
   private hdr: boolean
   private allowedSamples = 0
-  private scale = 1
-  private budget = 0
-  private count = 0
-  private settling = 28
+  private auto = new AutoResolution()
   quality: Quality = 'auto'
   width = 0
   height = 0
@@ -137,8 +174,7 @@ export class Film {
   }
   setQuality(level: Quality) {
     this.quality = level
-    this.scale = 1
-    this.settling = 28
+    this.auto = new AutoResolution()
     this.resize(true)
   }
   resize(force = false) {
@@ -156,7 +192,7 @@ export class Film {
         window.devicePixelRatio || 1,
         q === 'studio' ? 2 : q === 'economy' ? 1 : 1.55,
         Math.sqrt(maxPixels / (width * height)),
-      ) * this.scale
+      ) * this.auto.scale
     r.setPixelRatio(density)
     r.setSize(width, height, false)
     this.target?.dispose()
@@ -169,7 +205,7 @@ export class Film {
         minFilter: LinearFilter,
         magFilter: LinearFilter,
         depthTexture: new DepthTexture(w, h, UnsignedIntType),
-        samples: q !== 'auto' || this.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
+        samples: q !== 'auto' || this.auto.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
       })
       const u = this.material.uniforms
       u.photo.value = this.target.texture
@@ -179,23 +215,7 @@ export class Film {
   }
   /** Rate-limit resolution changes and disregard shader warm-up and background tabs. */
   adapt(dt: number) {
-    if (this.quality !== 'auto' || dt <= 0 || dt > 0.36) return
-    if (this.settling > 0) {
-      this.settling--
-      return
-    }
-    this.count++
-    this.budget += dt
-    if (this.count < 64) return
-    const avg = this.budget / this.count
-    this.count = 0
-    this.budget = 0
-    const next = clamp(this.scale + (avg > 0.036 ? -0.1 : avg < 0.018 ? 0.05 : 0), 0.65, 1)
-    if (next !== this.scale) {
-      this.scale = next
-      this.resize(true)
-      this.settling = 72
-    }
+    if (this.quality === 'auto' && this.auto.sample(dt)) this.resize(true)
   }
   draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
     const r = this.renderer

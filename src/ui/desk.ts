@@ -100,6 +100,15 @@ export class Desk {
     this.game = game
     this.panels = panels
     this.fader.oninput = () => this.power(Number(this.fader.value))
+    // Respond to rotation, safe areas and hiding the desk without measuring
+    // the DOM on every animation frame.
+    const desk = el('#desk')
+    const fit = new ResizeObserver(() => {
+      const rect = desk.getBoundingClientRect()
+      game.rig.cabInset = rect.height ? (innerHeight - rect.top + 14) / innerHeight : 0
+    })
+    fit.observe(desk)
+    fit.observe(document.documentElement)
     this.sync()
   }
   sync() {

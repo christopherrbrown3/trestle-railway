@@ -1,0 +1,592 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T17:38:20.477Z",
+  "title": "Design System: Trestle",
+  "extensions": {
+    "colorMeta": {
+      "spruce": {
+        "role": "neutral",
+        "displayName": "Spruce",
+        "purpose": "Page, loading sheet and browser theme colour. A literal in index.html and style.css.",
+        "canonical": "#152822",
+        "oklch": "oklch(25.8% 0.028 172)",
+        "tonalRamp": [
+          "oklch(15% 0.028 172)",
+          "oklch(26% 0.028 172)",
+          "oklch(37% 0.028 172)",
+          "oklch(48% 0.028 172)",
+          "oklch(60% 0.028 172)",
+          "oklch(71% 0.028 172)",
+          "oklch(83% 0.028 172)",
+          "oklch(95% 0.028 172)"
+        ]
+      },
+      "case": {
+        "role": "neutral",
+        "displayName": "Spruce Casing",
+        "purpose": "Every floating casing and dialog. CSS custom property --case.",
+        "canonical": "rgba(16, 33, 30, 0.93)",
+        "oklch": "oklch(23.2% 0.024 181.7)",
+        "tonalRamp": [
+          "oklch(15% 0.024 181.7)",
+          "oklch(26% 0.024 181.7)",
+          "oklch(37% 0.024 181.7)",
+          "oklch(48% 0.024 181.7)",
+          "oklch(60% 0.024 181.7)",
+          "oklch(71% 0.024 181.7)",
+          "oklch(83% 0.024 181.7)",
+          "oklch(95% 0.024 181.7)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Recessed Rail",
+        "purpose": "Sunken wells behind choices, reverser and steppers. --rail.",
+        "canonical": "rgba(9, 18, 17, 0.48)",
+        "oklch": "oklch(17.3% 0.014 187.3)",
+        "tonalRamp": [
+          "oklch(15% 0.014 187.3)",
+          "oklch(26% 0.014 187.3)",
+          "oklch(37% 0.014 187.3)",
+          "oklch(48% 0.014 187.3)",
+          "oklch(60% 0.014 187.3)",
+          "oklch(71% 0.014 187.3)",
+          "oklch(83% 0.014 187.3)",
+          "oklch(95% 0.014 187.3)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card Well",
+        "purpose": "Behind gallery photographs. --card in collection.css.",
+        "canonical": "rgba(9, 21, 18, 0.55)",
+        "oklch": "oklch(18.3% 0.018 176.6)",
+        "tonalRamp": [
+          "oklch(15% 0.018 176.6)",
+          "oklch(26% 0.018 176.6)",
+          "oklch(37% 0.018 176.6)",
+          "oklch(48% 0.018 176.6)",
+          "oklch(60% 0.018 176.6)",
+          "oklch(71% 0.018 176.6)",
+          "oklch(83% 0.018 176.6)",
+          "oklch(95% 0.018 176.6)"
+        ]
+      },
+      "engaged": {
+        "role": "neutral",
+        "displayName": "Engaged Spruce",
+        "purpose": "A held switch such as the reverser direction. A literal in style.css and editor.css.",
+        "canonical": "#486055",
+        "oklch": "oklch(46.6% 0.034 165.2)",
+        "tonalRamp": [
+          "oklch(15% 0.034 165.2)",
+          "oklch(26% 0.034 165.2)",
+          "oklch(37% 0.034 165.2)",
+          "oklch(48% 0.034 165.2)",
+          "oklch(60% 0.034 165.2)",
+          "oklch(71% 0.034 165.2)",
+          "oklch(83% 0.034 165.2)",
+          "oklch(95% 0.034 165.2)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "purpose": "Primary lettering. --paper.",
+        "canonical": "#f8f5e9",
+        "oklch": "oklch(96.9% 0.016 95.2)",
+        "tonalRamp": [
+          "oklch(15% 0.016 95.2)",
+          "oklch(26% 0.016 95.2)",
+          "oklch(37% 0.016 95.2)",
+          "oklch(48% 0.016 95.2)",
+          "oklch(60% 0.016 95.2)",
+          "oklch(71% 0.016 95.2)",
+          "oklch(83% 0.016 95.2)",
+          "oklch(95% 0.016 95.2)"
+        ]
+      },
+      "paper-dim": {
+        "role": "neutral",
+        "displayName": "Faded Paper",
+        "purpose": "Quieter lettering on photographs. --paper-dim.",
+        "canonical": "rgba(248, 245, 233, 0.72)",
+        "oklch": "oklch(96.9% 0.016 95.2)",
+        "tonalRamp": [
+          "oklch(15% 0.016 95.2)",
+          "oklch(26% 0.016 95.2)",
+          "oklch(37% 0.016 95.2)",
+          "oklch(48% 0.016 95.2)",
+          "oklch(60% 0.016 95.2)",
+          "oklch(71% 0.016 95.2)",
+          "oklch(83% 0.016 95.2)",
+          "oklch(95% 0.016 95.2)"
+        ]
+      },
+      "hint": {
+        "role": "neutral",
+        "displayName": "Sage",
+        "purpose": "Notes, secondary values and shortcut keys. --hint.",
+        "canonical": "#c2d0c9",
+        "oklch": "oklch(84.5% 0.018 164.6)",
+        "tonalRamp": [
+          "oklch(15% 0.018 164.6)",
+          "oklch(26% 0.018 164.6)",
+          "oklch(37% 0.018 164.6)",
+          "oklch(48% 0.018 164.6)",
+          "oklch(60% 0.018 164.6)",
+          "oklch(71% 0.018 164.6)",
+          "oklch(83% 0.018 164.6)",
+          "oklch(95% 0.018 164.6)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "purpose": "Dividers and quiet button borders. --edge.",
+        "canonical": "rgba(221, 229, 209, 0.22)",
+        "oklch": "oklch(91% 0.028 124.8)",
+        "tonalRamp": [
+          "oklch(15% 0.028 124.8)",
+          "oklch(26% 0.028 124.8)",
+          "oklch(37% 0.028 124.8)",
+          "oklch(48% 0.028 124.8)",
+          "oklch(60% 0.028 124.8)",
+          "oklch(71% 0.028 124.8)",
+          "oklch(83% 0.028 124.8)",
+          "oklch(95% 0.028 124.8)"
+        ]
+      },
+      "rim": {
+        "role": "neutral",
+        "displayName": "Rim",
+        "purpose": "Bright casing outline. --rim.",
+        "canonical": "rgba(252, 246, 220, 0.33)",
+        "oklch": "oklch(97.1% 0.035 96.3)",
+        "tonalRamp": [
+          "oklch(15% 0.035 96.3)",
+          "oklch(26% 0.035 96.3)",
+          "oklch(37% 0.035 96.3)",
+          "oklch(48% 0.035 96.3)",
+          "oklch(60% 0.035 96.3)",
+          "oklch(71% 0.035 96.3)",
+          "oklch(83% 0.035 96.3)",
+          "oklch(95% 0.035 96.3)"
+        ]
+      },
+      "brass": {
+        "role": "primary",
+        "displayName": "Brass",
+        "purpose": "Selected, confirm and live value. --brass, also --ok and --raise on the plan.",
+        "canonical": "#f6d391",
+        "oklch": "oklch(88.2% 0.092 82.8)",
+        "tonalRamp": [
+          "oklch(15% 0.079 82.8)",
+          "oklch(26% 0.092 82.8)",
+          "oklch(37% 0.092 82.8)",
+          "oklch(48% 0.092 82.8)",
+          "oklch(60% 0.092 82.8)",
+          "oklch(71% 0.092 82.8)",
+          "oklch(83% 0.086 82.8)",
+          "oklch(95% 0.04 82.8)"
+        ]
+      },
+      "light": {
+        "role": "primary",
+        "displayName": "Lamp Brass",
+        "purpose": "Hover state of brass. --light.",
+        "canonical": "#fae0a6",
+        "oklch": "oklch(91.4% 0.079 86.6)",
+        "tonalRamp": [
+          "oklch(15% 0.079 86.6)",
+          "oklch(26% 0.079 86.6)",
+          "oklch(37% 0.079 86.6)",
+          "oklch(48% 0.079 86.6)",
+          "oklch(60% 0.079 86.6)",
+          "oklch(71% 0.079 86.6)",
+          "oklch(83% 0.079 86.6)",
+          "oklch(95% 0.04 86.6)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "purpose": "Lettering on brass. A literal in all three stylesheets.",
+        "canonical": "#13271f",
+        "oklch": "oklch(25.3% 0.03 166.5)",
+        "tonalRamp": [
+          "oklch(15% 0.03 166.5)",
+          "oklch(26% 0.03 166.5)",
+          "oklch(37% 0.03 166.5)",
+          "oklch(48% 0.03 166.5)",
+          "oklch(60% 0.03 166.5)",
+          "oklch(71% 0.03 166.5)",
+          "oklch(83% 0.03 166.5)",
+          "oklch(95% 0.03 166.5)"
+        ]
+      },
+      "vermilion": {
+        "role": "secondary",
+        "displayName": "Vermilion",
+        "purpose": "Throttle, red line and refused moves. Declared as --vermilion, matched by --bad on the plan.",
+        "canonical": "#ff734f",
+        "oklch": "oklch(71.8% 0.179 35.5)",
+        "tonalRamp": [
+          "oklch(15% 0.079 35.5)",
+          "oklch(26% 0.115 35.5)",
+          "oklch(37% 0.139 35.5)",
+          "oklch(48% 0.15 35.5)",
+          "oklch(60% 0.144 35.5)",
+          "oklch(71% 0.123 35.5)",
+          "oklch(83% 0.086 35.5)",
+          "oklch(95% 0.04 35.5)"
+        ]
+      },
+      "signal": {
+        "role": "secondary",
+        "displayName": "Signal Red",
+        "purpose": "Applied brake and destructive confirmation. A literal in style.css and collection.css.",
+        "canonical": "#b23d29",
+        "oklch": "oklch(52.4% 0.156 32.1)",
+        "tonalRamp": [
+          "oklch(15% 0.079 32.1)",
+          "oklch(26% 0.115 32.1)",
+          "oklch(37% 0.139 32.1)",
+          "oklch(48% 0.15 32.1)",
+          "oklch(60% 0.144 32.1)",
+          "oklch(71% 0.123 32.1)",
+          "oklch(83% 0.086 32.1)",
+          "oklch(95% 0.04 32.1)"
+        ]
+      },
+      "alert": {
+        "role": "secondary",
+        "displayName": "Alert Coral",
+        "purpose": "Error text and remove hover. A literal in style.css and collection.css.",
+        "canonical": "#ffb7a3",
+        "oklch": "oklch(84.2% 0.089 36.1)",
+        "tonalRamp": [
+          "oklch(15% 0.079 36.1)",
+          "oklch(26% 0.089 36.1)",
+          "oklch(37% 0.089 36.1)",
+          "oklch(48% 0.089 36.1)",
+          "oklch(60% 0.089 36.1)",
+          "oklch(71% 0.089 36.1)",
+          "oklch(83% 0.086 36.1)",
+          "oklch(95% 0.04 36.1)"
+        ]
+      },
+      "lower": {
+        "role": "tertiary",
+        "displayName": "Terrain Blue",
+        "purpose": "Lower brush on the plan. --lower.",
+        "canonical": "#9fd0e6",
+        "oklch": "oklch(83.1% 0.06 227.3)",
+        "tonalRamp": [
+          "oklch(15% 0.06 227.3)",
+          "oklch(26% 0.06 227.3)",
+          "oklch(37% 0.06 227.3)",
+          "oklch(48% 0.06 227.3)",
+          "oklch(60% 0.06 227.3)",
+          "oklch(71% 0.06 227.3)",
+          "oklch(83% 0.06 227.3)",
+          "oklch(95% 0.04 227.3)"
+        ]
+      },
+      "flatten": {
+        "role": "tertiary",
+        "displayName": "Meadow Green",
+        "purpose": "Flatten brush on the plan. --flatten.",
+        "canonical": "#cfe3b8",
+        "oklch": "oklch(89% 0.061 127.9)",
+        "tonalRamp": [
+          "oklch(15% 0.061 127.9)",
+          "oklch(26% 0.061 127.9)",
+          "oklch(37% 0.061 127.9)",
+          "oklch(48% 0.061 127.9)",
+          "oklch(60% 0.061 127.9)",
+          "oklch(71% 0.061 127.9)",
+          "oklch(83% 0.061 127.9)",
+          "oklch(95% 0.04 127.9)"
+        ]
+      },
+      "select": {
+        "role": "neutral",
+        "displayName": "Signal Cream",
+        "purpose": "Plan selection and engaged lettering. --select.",
+        "canonical": "#fff3cf",
+        "oklch": "oklch(96.4% 0.049 91.8)",
+        "tonalRamp": [
+          "oklch(15% 0.049 91.8)",
+          "oklch(26% 0.049 91.8)",
+          "oklch(37% 0.049 91.8)",
+          "oklch(48% 0.049 91.8)",
+          "oklch(60% 0.049 91.8)",
+          "oklch(71% 0.049 91.8)",
+          "oklch(83% 0.049 91.8)",
+          "oklch(95% 0.04 91.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The loading sheet title only."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Trestle in the layout casing."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Dialog titles. 21px in popovers, 24px on phones."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Layout cards and the builder tray item."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Control text. Buttons use 650, the page default is 15px."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Sage explanations in dialogs and trays."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Brass group headings inside dialogs."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Pedal and tool labels, 11px to 12.5px."
+      },
+      "readout": {
+        "displayName": "Readout",
+        "purpose": "Dial speed in tabular figures."
+      }
+    },
+    "shadows": [
+      {
+        "name": "casing",
+        "value": "0 1px 2px rgba(0,0,0,0.26), 0 7px 18px rgba(10,15,11,0.24), inset 0 1px rgba(253,255,238,0.115), inset 0 -1px rgba(1,4,3,0.32)",
+        "purpose": "Every floating casing, with backdrop-filter blur(17px) and a 176deg top light gradient."
+      },
+      {
+        "name": "desk",
+        "value": "0 2px 0 #09181399, 0 10px 30px #0a110b54, inset 0 1px 1px #eeffdd22, inset 0 -3px 5px #050b0938",
+        "purpose": "The controller desk, the heaviest moulding."
+      },
+      {
+        "name": "brass-key",
+        "value": "0 1px 5px #06161280, inset 0 1px rgba(255,255,255,0.53), inset 0 -2px rgba(128,70,25,0.22)",
+        "purpose": "Selected and primary brass keys."
+      },
+      {
+        "name": "well",
+        "value": "inset 0 2px 4px #0003",
+        "purpose": "Recessed rails behind choices and steppers."
+      },
+      {
+        "name": "dialog",
+        "value": "0 12px 35px #0b0d0a4f, inset 0 1px #fffae416",
+        "purpose": "Dialogs, popovers and the notice."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.16s",
+        "purpose": "Background, colour and shadow changes on buttons."
+      },
+      {
+        "name": "press",
+        "value": "translateY(1px) over 0.15s",
+        "purpose": "Every enabled button when pressed."
+      },
+      {
+        "name": "enter",
+        "value": "0.18s ease-out, rise 6px",
+        "purpose": "Dialogs and popovers opening."
+      },
+      {
+        "name": "photo-zoom",
+        "value": "scale(1.035) over 0.35s cubic-bezier(0.2, 0.7, 0.2, 1)",
+        "purpose": "Gallery photograph on hover."
+      },
+      {
+        "name": "needle",
+        "value": "0.13s linear",
+        "purpose": "Speed dial needle."
+      },
+      {
+        "name": "reduced",
+        "value": "none",
+        "purpose": "All transitions and animations stop under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-desk",
+        "value": "1130px"
+      },
+      {
+        "name": "desk-row",
+        "value": "955px"
+      },
+      {
+        "name": "narrow",
+        "value": "740px"
+      },
+      {
+        "name": "phone",
+        "value": "610px"
+      },
+      {
+        "name": "small-phone",
+        "value": "395px"
+      },
+      {
+        "name": "smallest",
+        "value": "354px"
+      },
+      {
+        "name": "short",
+        "value": "max-height 550px"
+      },
+      {
+        "name": "touch",
+        "value": "pointer coarse"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Casing",
+      "kind": "card",
+      "refersTo": "casing",
+      "description": "The floating spruce moulding that holds every group of controls.",
+      "html": "<div class=\"ds-casing\"><span class=\"ds-wordmark\">Trestle</span><i class=\"ds-rule\"></i><span>Lichtensee</span></div>",
+      "css": ".ds-casing { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 15px; border: 1px solid var(--rim, rgba(252,246,220,0.33)); border-radius: 14px; background: var(--case, rgba(16,33,30,0.93)) linear-gradient(176deg, rgba(241,247,219,0.047), transparent 50%, rgba(3,8,6,0.105)); color: var(--paper, #f8f5e9); font: 600 14px/1.4 Manrope, system-ui, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,0.26), 0 7px 18px rgba(10,15,11,0.24), inset 0 1px rgba(253,255,238,0.115), inset 0 -1px rgba(1,4,3,0.32); backdrop-filter: blur(17px); } .ds-wordmark { font: 610 24px/1 Fraunces, Georgia, serif; letter-spacing: -0.045em; } .ds-rule { width: 1px; height: 23px; background: var(--edge, rgba(221,229,209,0.22)); margin: 0 7px; }"
+    },
+    {
+      "name": "Mode switch",
+      "kind": "nav",
+      "refersTo": "segment-selected",
+      "description": "Operate and Build in a centred casing. The active mode is brass.",
+      "html": "<nav class=\"ds-modes\"><button class=\"ds-mode\" aria-pressed=\"true\">Operate</button><button class=\"ds-mode\" aria-pressed=\"false\">Build</button></nav>",
+      "css": ".ds-modes { display: inline-flex; gap: 3px; padding: 5px; border: 1px solid var(--rim, rgba(252,246,220,0.33)); border-radius: 14px; background: var(--case, rgba(16,33,30,0.93)); } .ds-mode { min-height: 40px; padding: 0 17px; border: 0; border-radius: 8px; background: none; color: var(--paper, #f8f5e9); font: 650 14px Manrope, system-ui, sans-serif; letter-spacing: -0.012em; cursor: pointer; transition: background 0.16s, transform 0.15s; } .ds-mode:hover { background: rgba(255,255,235,0.125); } .ds-mode[aria-pressed=\"true\"] { background: var(--brass, #f6d391); color: #13271f; font-weight: 770; box-shadow: 0 1px 5px #06161280, inset 0 1px rgba(255,255,255,0.53), inset 0 -2px rgba(128,70,25,0.22); } .ds-mode[aria-pressed=\"true\"]:hover { background: var(--light, #fae0a6); } .ds-mode:active { transform: translateY(1px); } .ds-mode:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Brass confirmation such as Save current or Add train.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.85\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\"/><path d=\"M7 3v4a1 1 0 0 0 1 1h7\"/></svg>Save current</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 8px; min-height: 41px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--brass, #f6d391); color: #13271f; font: 770 14px Manrope, system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 5px #06161280, inset 0 1px rgba(255,255,255,0.53), inset 0 -2px rgba(128,70,25,0.22); transition: background 0.16s, transform 0.15s; } .ds-btn-primary:hover { background: var(--light, #fae0a6); } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Plain button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Quiet secondary action with an edge hairline, such as Import file.",
+      "html": "<button class=\"ds-btn-plain\">Import file</button>",
+      "css": ".ds-btn-plain { display: inline-flex; align-items: center; gap: 8px; min-height: 41px; padding: 0 14px; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 10px; background: none; color: var(--paper, #f8f5e9); font: 650 14px Manrope, system-ui, sans-serif; cursor: pointer; transition: background 0.16s, transform 0.15s; } .ds-btn-plain:hover { background: rgba(255,255,235,0.125); } .ds-btn-plain:active { transform: translateY(1px); } .ds-btn-plain:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Signal red confirmation for removing a saved layout.",
+      "html": "<button class=\"ds-btn-danger\">Remove</button>",
+      "css": ".ds-btn-danger { min-height: 41px; padding: 0 16px; border: 0; border-radius: 8px; background: #b23d29; color: #fff2df; font: 650 14px Manrope, system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 5px #06161280, inset 0 1px rgba(255,220,200,0.3); transition: background 0.16s; } .ds-btn-danger:hover { background: #c94a33; } .ds-btn-danger:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented choice",
+      "kind": "input",
+      "refersTo": "segment-well",
+      "description": "Recessed well of choices, such as picture quality. The selected key is brass.",
+      "html": "<div class=\"ds-choices\" role=\"group\"><button aria-pressed=\"false\">Auto</button><button aria-pressed=\"false\">Economy</button><button aria-pressed=\"true\">Fine</button><button aria-pressed=\"false\">Studio</button></div>",
+      "css": ".ds-choices { display: flex; gap: 3px; padding: 4px; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 12px; background: var(--rail, rgba(9,18,17,0.48)); } .ds-choices button { flex: 1 0 auto; min-height: 37px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--paper, #f8f5e9); font: 650 13px Manrope, system-ui, sans-serif; cursor: pointer; transition: background 0.16s; } .ds-choices button:hover { background: rgba(255,255,235,0.125); } .ds-choices button[aria-pressed=\"true\"] { background: var(--brass, #f6d391); color: #13271f; font-weight: 770; box-shadow: 0 1px 5px #06161280, inset 0 1px rgba(255,255,255,0.53), inset 0 -2px rgba(128,70,25,0.22); } .ds-choices button:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Add chip",
+      "kind": "chip",
+      "refersTo": "chip-pill",
+      "description": "Pill that adds a car or picks a scenery item. A held palette chip is engaged spruce.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\">+ Coach</button><button class=\"ds-chip\" aria-pressed=\"true\">Pine</button></div>",
+      "css": ".ds-chips { display: flex; gap: 6px; } .ds-chip { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 99px; background: none; color: var(--paper, #f8f5e9); font: 650 13px Manrope, system-ui, sans-serif; cursor: pointer; transition: background 0.16s; } .ds-chip:hover { background: rgba(255,255,235,0.125); } .ds-chip[aria-pressed=\"true\"] { background: #486055; color: #fff1ce; box-shadow: inset 0 1px #e9f8e451, 0 1px 2px #03080580; } .ds-chip:focus-visible { outline: 2px solid var(--brass, #f6d391); outline-offset: 2px; }"
+    },
+    {
+      "name": "Layout card",
+      "kind": "card",
+      "refersTo": "layout-frame",
+      "description": "Gallery entry with a 2∶1 photograph, a Fraunces title on a dark foot and a sage note.",
+      "html": "<figure class=\"ds-card\"><button class=\"ds-frame\"><span class=\"ds-title\">Lichtensee</span></button><p>Follow the Alpen Express through a mountain village.</p></figure>",
+      "css": ".ds-card { margin: 0; width: 220px; } .ds-frame { position: relative; display: block; width: 100%; aspect-ratio: 2 / 1; padding: 0; overflow: hidden; border: 1px solid var(--edge, rgba(221,229,209,0.22)); border-radius: 11px; background: linear-gradient(160deg, #3f5a3b, #56704a); cursor: pointer; } .ds-frame::after { content: \"\"; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 46%, rgba(6,15,12,0.82)); } .ds-frame:hover, .ds-frame:focus-visible { border-color: rgba(246,211,145,0.75); box-shadow: 0 0 0 1px rgba(246,211,145,0.45), 0 4px 14px rgba(0,0,0,0.28); outline: none; } .ds-title { position: absolute; z-index: 1; left: 12px; bottom: 9px; font: 560 19px/1.15 Fraunces, Georgia, serif; letter-spacing: -0.02em; color: var(--paper, #f8f5e9); text-shadow: 0 1px 3px rgba(0,0,0,0.55); } .ds-card p { margin: 6px 2px 0; color: var(--hint, #c2d0c9); font: 600 12.5px/1.55 Manrope, system-ui, sans-serif; }"
+    },
+    {
+      "name": "Speed dial",
+      "kind": "custom",
+      "refersTo": "casing",
+      "description": "Metal bezel dial with a tabular speed readout, the centre of the controller desk.",
+      "html": "<div class=\"ds-dial\"><span><output>20</output><small>km/h</small></span></div>",
+      "css": ".ds-dial { position: relative; display: grid; place-items: center; width: 73px; height: 73px; border-radius: 50%; background: linear-gradient(154deg, #c9c4ae, #605f55 29%, #a2a69b 72%, #41463f); box-shadow: 0 1px 1px 2px #07130e, 0 3px 4px #08191266; color: #f8e3b6; font-family: Manrope, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-dial::before { content: \"\"; position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(ellipse at 50% 80%, #23352f, #101c1a 68%, #030907); box-shadow: inset 0 2px 4px #0009; } .ds-dial span { position: relative; display: grid; gap: 2px; margin-top: 10px; text-align: center; line-height: 1; } .ds-dial output { font-size: 23px; font-weight: 760; letter-spacing: -0.04em; } .ds-dial small { font-size: 10px; color: #e4d8bf; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Controller Under the Loupe",
+    "overview": "Trestle is a working model railway seen through a photographer's lens, and the interface is the controller that sits on the table edge. The scene owns the full viewport. The interface is a small set of dark spruce instrument casings with paper lettering and brass scales, pinned to the upper strip for the layout and to the lower edge for the hand. Nothing covers the middle of the frame, and the whole set can be hidden for a photograph.\n\nThe casings are physical objects rather than flat panels. They carry a faint top light, a darker foot, a thin bright rim and a soft drop onto the model. Brass is the one lit material. It marks the selected mode, the confirming action, scale ticks and the live value. Vermilion is reserved for the throttle grip and the speed dial's red line. Fraunces gives the railway its names and titles. Manrope carries every control, number and note.\n\nDensity is low at rest and grows only where the hand works. Operate shows a single controller desk. Build swaps it for a tool bar, a tray above it and a drawn plan over the scene in the same brass, paper and vermilion.",
+    "keyCharacteristics": [
+      "Full-bleed live scene with controls on the upper and lower edges only",
+      "Translucent spruce casings with a rim, a top light and a blurred backdrop",
+      "Brass for selection and confirmation, paper for text, sage for secondary text",
+      "Fraunces for names and titles, Manrope for controls and numbers",
+      "Tactile instruments, including a bezel dial, an ivory transport knob and a knurled vermilion throttle",
+      "Sentence case everywhere, with tabular figures for every value"
+    ],
+    "rules": [
+      {
+        "name": "The One Lit Metal Rule",
+        "body": "Brass is the only filled accent in the interface chrome. A screen shows at most a few brass fills at once, and each one means selected, confirm or live value.",
+        "section": "colors"
+      },
+      {
+        "name": "The Vermilion Grip Rule",
+        "body": "Vermilion is for the hand on the throttle and for a refused move. It is never a background or a button colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Fraunces names things and Manrope operates them. A control, a number or a note is never set in Fraunces.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "All labels, headings and buttons use sentence case with no added tracking. Nothing is set in capitals for emphasis.",
+        "section": "typography"
+      },
+      {
+        "name": "The Moulded Case Rule",
+        "body": "A floating surface always carries a rim, a top light and a foot. A flat borderless panel over the scene is out of place.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep the centre of the frame clear and place new controls in the upper strip, the lower band or a dialog.",
+      "**Do** build every floating surface from the casing colour, the rim, the 17px backdrop blur and the casing shadow.",
+      "**Do** use brass to mean selected, confirm or live value, with ink lettering on it.",
+      "**Do** use Lucide line icons at 1.85 stroke beside short sentence case labels.",
+      "**Do** set every changing number in tabular figures.",
+      "**Do** give touch users at least 44px targets on coarse pointers and remove motion under reduced motion.",
+      "**Do** let the controls hide completely so the scene can be photographed."
+    ],
+    "donts": [
+      "**Don't** fill a panel or a button with vermilion. It belongs to the throttle grip, the red line and refused moves.",
+      "**Don't** set controls, notes or numbers in Fraunces.",
+      "**Don't** use capitals or letter spacing for labels.",
+      "**Don't** put interface panels on light surfaces. Ivory belongs only to the transport knob and paper only to lettering.",
+      "**Don't** introduce a second filled accent beside brass for selection."
+    ]
+  }
+}
