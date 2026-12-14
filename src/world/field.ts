@@ -30,22 +30,52 @@ export class Field {
   readonly site: Float32Array
   readonly portal: Float32Array
   readonly floor: number
-  constructor(layout: Layout, graph: Alignment) {
+  private readonly terrain: string
+  private readonly base: Float32Array
+  private readonly gradeKey: string
+  constructor(layout: Layout, graph: Alignment, previous?: Field) {
     this.layout = layout
     const { width: w, depth: d } = layout
     this.stride = w + 1
     const n = (w + 1) * (d + 1)
-    this.heights = new Float32Array(n)
+    this.terrain = JSON.stringify([w, d, layout.land])
+    // Only these inputs change the cut earth. Keep a snapshot of the inputs
+    // so in-place changes to the previous layout cannot hide a grade change.
+    this.gradeKey = JSON.stringify([
+      this.terrain,
+      layout.strokes,
+      layout.lanes,
+      layout.network.nodes,
+      layout.network.tracks,
+      layout.pieces.filter((p) => Object.hasOwn(clearings, p.kind)),
+    ])
+    this.cover = new Float32Array(n)
+    if (previous?.gradeKey === this.gradeKey) {
+      this.base = previous.base
+      this.heights = previous.heights
+      this.rail = previous.rail
+      this.road = previous.road
+      this.lane = previous.lane
+      this.site = previous.site
+      this.portal = previous.portal
+      this.floor = previous.floor
+      return
+    }
+    if (previous?.terrain === this.terrain) {
+      this.base = previous.base
+    } else {
+      this.base = new Float32Array(n)
+      let i = 0
+      for (let z = -d / 2; z <= d / 2; z++) {
+        for (let x = -w / 2; x <= w / 2; x++) this.base[i++] = elevation(x, z, layout.land)
+      }
+    }
+    this.heights = this.base.slice()
     this.rail = new Float32Array(n).fill(1000)
     this.road = new Float32Array(n)
     this.lane = new Float32Array(n)
     this.site = new Float32Array(n)
-    this.cover = new Float32Array(n)
     this.portal = new Float32Array(n)
-    let i = 0
-    for (let z = -d / 2; z <= d / 2; z++) {
-      for (let x = -w / 2; x <= w / 2; x++) this.heights[i++] = elevation(x, z, layout.land)
-    }
     for (const brush of layout.strokes) this.applyStroke(brush)
     this.grade(graph)
     for (const { width, points } of layout.lanes ?? []) {
@@ -88,7 +118,7 @@ export class Field {
         visit(v * this.stride + u, u - width / 2 - x, v - depth / 2 - z)
     }
   }
-  applyStroke(stroke: Stroke) {
+  private applyStroke(stroke: Stroke) {
     this.each(stroke.x, stroke.z, stroke.radius, (i, dx, dz) => {
       const t = smooth(stroke.radius, 0, hypot(dx, dz))
       this.heights[i] = clamp(

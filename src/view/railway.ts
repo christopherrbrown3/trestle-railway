@@ -1,6 +1,5 @@
 import {
   Group,
-  type Mesh,
   type MeshStandardMaterial,
   Raycaster,
   Scene,
@@ -27,7 +26,7 @@ import type { Layout } from '../world/types.ts'
 import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
 import { structures } from './engineering.ts'
-import { forest } from './forest.ts'
+import { forest, grass } from './forest.ts'
 import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
@@ -66,11 +65,13 @@ function signals(graph: RailGraph, root: Group) {
   return lights
 }
 
+const prepared = new WeakMap<Layout, Field>()
 export function initializeLayout(layout: Layout) {
-  const graph = new RailGraph(layout.network)
-  const field = new Field(layout, graph)
-  if (layout.land === 'alpine' && !layout.pieces.some((p) => p.id.startsWith('wild-')))
+  if (layout.land === 'alpine' && !layout.pieces.some((p) => p.id.startsWith('wild-'))) {
+    const field = new Field(layout, new RailGraph(layout.network))
     plantValley(layout, field)
+    prepared.set(layout, field)
+  }
   return layout
 }
 class Table {
@@ -78,40 +79,60 @@ class Table {
   readonly field: Field
   readonly layout: Layout
   readonly root = new Group()
-  readonly surface: Mesh
+  readonly earth: ReturnType<typeof topography>
+  readonly rails: Group
+  readonly alignment: string
   readonly weather: Weather
   readonly fleet: Rolling[] = []
   readonly village: ReturnType<typeof createVillage>
+  readonly addresses: string
   readonly signals: RouteLight[]
-  readonly water: ReturnType<typeof topography>['waterMat']
-  constructor(layout: Layout, maps: Maps) {
+  constructor(layout: Layout, maps: Maps, previous?: Table) {
     this.layout = layout
     this.weather = new Weather(layout.land === 'winter')
     this.root.add(this.weather.root)
     this.graph = new RailGraph(layout.network)
     stepTrains(this.graph, layout.trains, 0)
-    this.field = new Field(layout, this.graph)
-    const earth = topography(this.field, maps)
-    this.water = earth.waterMat
-    this.surface = earth.group.children[0] as Mesh
-    this.root.add(
-      earth.group,
-      structures(this.field, this.graph, maps),
-      buildRail(layout.network, this.graph, maps, layout.land !== 'winter'),
-      forest(this.field, maps),
-    )
+    this.field = new Field(layout, this.graph, previous?.field ?? prepared.get(layout))
+    prepared.delete(layout)
+    const winter = layout.land === 'winter'
+    if (previous && this.field.heights === previous.field.heights) {
+      this.earth = previous.earth
+    } else {
+      this.earth = topography(this.field, maps)
+      this.earth.group.add(structures(this.field, this.graph, maps))
+      grass(this.field, this.earth.group)
+      this.root.add(this.earth.group)
+    }
+    this.alignment = JSON.stringify([winter, layout.network.nodes, layout.network.tracks])
+    if (previous?.alignment === this.alignment) {
+      this.rails = previous.rails
+    } else {
+      this.rails = buildRail(layout.network, this.graph, maps, !winter)
+      this.root.add(this.rails)
+    }
+    this.root.add(forest(this.field, maps))
     this.signals = signals(this.graph, this.root)
-    this.village = createVillage(
-      layout.pieces
-        .filter((p) => Object.hasOwn(villageFootprints, p.kind))
-        .map((p) => ({
-          ...p,
-          kind: p.kind as VillageKind,
-          y: surfaceY(this.field, p),
-        })),
-      layout.land === 'winter',
-    )
-    this.root.add(this.village.root)
+    const buildings = layout.pieces
+      .filter((p) => Object.hasOwn(villageFootprints, p.kind))
+      .map((p) => ({
+        ...p,
+        kind: p.kind as VillageKind,
+        y: surfaceY(this.field, p),
+      }))
+    this.addresses = JSON.stringify([winter, buildings])
+    if (previous?.addresses === this.addresses) {
+      this.village = previous.village
+    } else {
+      this.village = createVillage(buildings, winter)
+      this.root.add(this.village.root)
+    }
+  }
+  // A candidate may fail or be superseded while its models stream in. Leave
+  // borrowed groups on the live table until the replacement actually commits.
+  install() {
+    this.earth.shade(this.field)
+    this.root.add(this.earth.group, this.rails, this.village.root)
   }
   async load() {
     const loaded: VehicleModel[] = []
@@ -166,17 +187,18 @@ class Table {
       lamp.emissive.setHex(color)
     }
     this.village.setNight(sky.night)
-    this.water.uniforms.seconds.value = clock
-    this.water.uniforms.sun.value.copy(sky.direction)
-    this.water.uniforms.light.value.copy(sky.waterLight)
+    const { uniforms } = this.earth.waterMat
+    uniforms.seconds.value = clock
+    uniforms.sun.value.copy(sky.direction)
+    uniforms.light.value.copy(sky.waterLight)
     return subject
   }
   dispose() {
-    this.village.dispose()
+    if (this.village.root.parent === this.root) this.village.dispose()
     this.weather.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
-    this.water.dispose()
+    if (this.earth.group.parent === this.root) this.earth.waterMat.dispose()
   }
 }
 
@@ -248,13 +270,15 @@ export class Railway {
     const token = ++this.loadId
     this.busy = true
     try {
-      const candidate = new Table(layout, this.maps)
+      const candidate = new Table(layout, this.maps, this.table)
       await candidate.load()
       if (token !== this.loadId) {
         candidate.dispose()
         return false
       }
-      this.table?.dispose()
+      const previous = this.table
+      candidate.install()
+      previous?.root.removeFromParent()
       this.table = candidate
       this.scene.add(candidate.root)
       if (reset || !this.train) this.active = layout.trains[0]?.id ?? ''
@@ -267,7 +291,13 @@ export class Railway {
         this.sky.setTime(this.hour)
       } else if (!this.train && !this.rig.free) this.rig.set('overview', this.field)
       this.previous = 0
-      this.draw(0)
+      // Keep shader programs alive across the swap. The renderer acquires
+      // references for new materials on their first draw.
+      try {
+        this.draw(0)
+      } finally {
+        previous?.dispose()
+      }
       return true
     } finally {
       if (token === this.loadId) this.busy = false
@@ -305,7 +335,7 @@ export class Railway {
     return this.ray
   }
   ground(x: number, y: number) {
-    return this.pick(x, y).intersectObject(this.table.surface, false)[0]?.point
+    return this.pick(x, y).intersectObject(this.table.earth.surface, false)[0]?.point
   }
   plane(x: number, y: number, height: number) {
     const ray = this.pick(x, y).ray
@@ -407,6 +437,7 @@ export class Railway {
   }
   dispose() {
     this.closed = true
+    this.loadId++
     cancelAnimationFrame(this.frameId)
     this.table?.dispose()
     this.sky.dispose()
