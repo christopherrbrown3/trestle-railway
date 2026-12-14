@@ -4,7 +4,7 @@ Keep editable generators in source and compact optimized assets in the browser d
 
 ## Runtime notices
 
-The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package.
+The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package. `vite.txt` is the Vite core section of `vite/LICENSE.md`, up to the licenses of dependencies that only the Vite tool itself bundles. `test/package.test.ts` compares all five with `node_modules`.
 
 | Source | Version | Use | License |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@ The version lock is in `package-lock.json`. Third-party license texts are in [no
 | [Lucide](https://lucide.dev/) | 1.91.0 | Control icons, inlined into the script bundle | ISC, Feather subset MIT |
 | [Manrope](https://fontsource.org/fonts/manrope) via Fontsource | 5.3.2 | Interface type, Latin variable subset only | SIL OFL 1.1 |
 | [Fraunces](https://fontsource.org/fonts/fraunces) via Fontsource | 5.3.2 | Wordmark and titles, Latin subset only | SIL OFL 1.1 |
+| [Vite](https://vite.dev/) | 8.4.2 | The small module preload helper that the build adds to the script bundle | MIT |
 
 The fonts are bundled from the npm packages and served with the build. No font is fetched from a font service.
 
@@ -45,8 +46,11 @@ These are review evidence and stay out of `public/`.
 
 All of them are unretouched renders of project assets. The only photographic content is the CC0 surface scans and panorama used as textures. None contains third-party artwork. Visual research stays external and is linked in [references](references.md).
 
+## Checksums
+
+[tools/materials.sha256](../tools/materials.sha256) records the downloaded ambientCG archives and the Poly Haven panorama, so a regeneration can detect upstream changes. Every package carries `app.sha256` with the SHA-256 of each app file it ships. Run `shasum -a 256 -c app.sha256` in an unzipped package to confirm that nothing changed after packaging.
+
 ## Open gaps
 
-- Pull request #31 adds `tools/materials.sha256` with checksums of the downloaded ambientCG archives and the Poly Haven panorama. Until it merges, `main` has no record of the exact upstream bytes. No checksum covers the shipped outputs either, because the macOS encoder can change them.
-- The exact camera, build and command for the two route thumbnails are not recorded. Only the ride review says they are local renders.
-- Vite 8.4.2 adds a small module preload helper to the script bundle. Its MIT notice is not in `public/notices/`. Decide whether the helper needs one before a wider private release.
+- The route thumbnail recipe is not recorded here yet. The producer is documenting it with any new images.
+- Regenerating the materials can change the shipped JPEG bytes, because the macOS encoder varies. Compare the images and update the release before shipping new bytes.

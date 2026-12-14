@@ -17,9 +17,9 @@ Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 
 | `src/ui/` | Controller, workbench, editor, gallery and dialogs |
 | `public/` | Optimized textures, models, route covers and license notices |
 | `tools/` | Blender and asset generators |
-| `scripts/` | Asset budgets, the release packager and the launcher |
+| `scripts/` | Asset budgets, the edit profiler, the release packager and the launcher |
 
-Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md) and [assets](assets.md).
+Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md), [rendering edits](edits.md) and [assets](assets.md).
 
 ## Shared contract
 
