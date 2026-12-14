@@ -1,6 +1,8 @@
-# Private package
+# Package and public site
 
-Trestle ships as a portable ZIP that runs the static build from a single-file Node.js launcher on a fixed loopback origin. Nothing is installed, downloaded or left running in the background.
+Trestle reaches players in two ways. The finished production build is public at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/) through GitHub Pages. A portable ZIP runs the same static build from a single-file Node.js launcher on a fixed loopback origin. Nothing is installed, downloaded or left running in the background.
+
+The source, the project board, review images, the ZIP and prerelease builds stay private. Only the files in `dist/` are public.
 
 ## Make a package
 
@@ -45,3 +47,21 @@ The launcher serves `app/` at `http://127.0.0.1:4272/`. Browser storage belongs 
 `test/package.test.ts` builds a package from a fixture, reads the ZIP with an independent parser and checks the exact entry list and modes. On macOS it also extracts with `ditto` and `unzip`. It covers refused builds, path and origin rules, an occupied port, `Start Trestle.command` and Control-C. Tests use ephemeral ports.
 
 Gatekeeper may block the unsigned `.command` after a download. The README explains Control-click → Open. Signing and notarization are out of scope for a private build.
+
+## Public site
+
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) publishes one reviewed revision to GitHub Pages. It never runs on a push, a tag or a pull request. A maintainer starts it by hand.
+
+1. Merge the release to `main` and wait for the Railway checks to pass.
+2. Copy the full 40-character SHA of that commit.
+3. In Actions, choose **Publish Trestle**, keep the branch on `main` and paste the SHA.
+
+The build job runs only from the protected `main` branch. It refuses a SHA that is not on `main`, then checks out that exact commit and runs `npm ci`, `npm audit` and `npm run verify` on Node.js 24. It has read access to the repository and nothing else. It applies the package rules to `dist/` and refuses source maps, dotfiles, TypeScript, the Vite client and the browser test hook. The job summary lists the SHA-256 of every published file. The deploy job receives only that Pages artifact. It alone holds the `pages` and `id-token` permissions and runs in the `github-pages` environment. A second run waits for the first to finish.
+
+The site is served at `https://trestle.christopherbrown.ai/`. The custom domain and the workflow source are set in the repository's Pages settings, so the build carries no `CNAME`. Keep **Enforce HTTPS** on in those settings.
+
+Browser storage belongs to each origin. Layouts saved on the public site stay with `https://trestle.christopherbrown.ai`, and layouts saved through the launcher stay with `http://127.0.0.1:4272`. Use **Export file** and **Import file** to move a layout between them. The public site loads its scripts, models, textures and fonts from GitHub Pages. It contacts no other host and sends no player data.
+
+To roll back, run the workflow again with the SHA of an earlier published commit on `main`. The Actions history and the `github-pages` environment list every deployment with its SHA. For a lasting fix, revert on `main` and publish the new head.
+
+The checksums in the job summary cover the files of that deployment only. `app.sha256` in a ZIP covers the files in that package. A hash from one does not prove anything about the other, because the two builds can come from different commits.
