@@ -188,7 +188,6 @@ export class Cameras {
     this.lastTarget.copy(now)
     let near = 0.24
     let focalPlane = 0
-    if (this.sight?.field !== field) this.sight = new Sight(field)
     const under =
       target &&
       view === 'follow' &&
@@ -240,6 +239,7 @@ export class Cameras {
         .addScaledVector(dir, offset.x)
         .addScaledVector(Y, offset.y)
         .addScaledVector(side, offset.z)
+      if (this.sight?.field !== field) this.sight = new Sight(field)
       this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
       this.fov = 34 + portrait * 10
       this.distanceToTrain = this.wanted.distanceTo(now)

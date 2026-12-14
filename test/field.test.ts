@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Alignment, Field, plantValley } from '../src/world/field.ts'
+import { type Alignment, contactShadows, Field, plantValley } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 
 const straight: Alignment = {
@@ -50,4 +50,59 @@ test('platforms and station platforms follow a running rail on a custom hillside
     data.pieces.push({ id: kind, kind, x: 4, z, lift, seed: 1, scale: 1, yaw: 0 })
   const field = new Field(data, straight)
   for (const p of data.pieces) assert.ok(Math.abs(field.at(p.x, p.z) - 15.49) < 0.001)
+})
+
+test('a scenery edit shares the grade and updates contact shadows without touching the live board', () => {
+  const data = emptyLayout()
+  const first = new Field(data, straight)
+  const next = structuredClone(data)
+  next.pieces.push({ id: 'tree', kind: 'pine', x: 0, z: 0, yaw: 0, lift: 0, scale: 1, seed: 5 })
+  const planted = new Field(next, straight, first)
+  assert.equal(planted.heights, first.heights)
+  assert.notEqual(planted.cover, first.cover)
+  contactShadows(planted)
+  assert.ok(planted.at(0, 0, planted.cover) > 0.4)
+  assert.equal(first.at(0, 0, first.cover), 0)
+  const undo = new Field(data, straight, planted)
+  contactShadows(undo)
+  assert.deepEqual(undo.cover, first.cover)
+  assert.equal(undo.heights, planted.heights)
+})
+
+test('incremental ground edits and undo restore the exact fresh grade', () => {
+  const data = emptyLayout()
+  const first = new Field(data, straight)
+  let prior = first
+  const fresh = () => {
+    const changed = new Field(data, straight, prior)
+    assert.notEqual(changed.heights, prior.heights)
+    const reference = new Field(data, straight)
+    for (const attr of ['heights', 'rail', 'road', 'lane', 'site', 'portal', 'floor'] as const)
+      assert.deepEqual(changed[attr], reference[attr])
+    prior = changed
+  }
+  data.strokes.push({ x: 0, z: 0, radius: 25, delta: 4 })
+  fresh()
+  data.pieces.push({ id: 'house', kind: 'chalet', x: 12, z: 0, yaw: 0, lift: 0, scale: 1, seed: 11 })
+  fresh()
+  data.pieces[0].x = 8
+  fresh()
+  data.network.tracks.push({ id: 'line', a: 'a', b: 'b', structure: 'ground' })
+  fresh()
+  data.network.tracks[0].structure = 'tunnel'
+  fresh()
+  data.lanes = [
+    {
+      width: 4,
+      points: [
+        [2, 5],
+        [16, 34],
+      ],
+    },
+  ]
+  fresh()
+  const undo = new Field(emptyLayout(), straight, prior)
+  assert.deepEqual(undo.heights, first.heights)
+  data.width -= 4
+  fresh()
 })

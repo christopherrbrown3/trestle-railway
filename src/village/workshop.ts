@@ -55,9 +55,43 @@ export function tint(rgb: number, factor: number) {
   return (channel(16) << 16) | (channel(8) << 8) | channel(0)
 }
 
+// During an edit the old board stays on screen until its successor has
+// loaded. Share image sources and GPU allocations across this overlap.
+type Print = { map: Texture; ready: Promise<void>; users: number }
+const prints = new Map<string, Print>()
+function acquire(name: string, relief: boolean) {
+  const current = prints.get(name)
+  if (current) {
+    current.users++
+    return current
+  }
+  const path = `${import.meta.env.BASE_URL}village/${name}.webp`
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  const map = new TextureLoader().load(
+    path,
+    () => resolve(),
+    undefined,
+    () => {
+      console.warn('Village texture unavailable', path)
+      resolve()
+    },
+  )
+  map.name = `village/${name}`
+  if (!relief) map.colorSpace = SRGBColorSpace
+  map.anisotropy = 4
+  if (!['rooms', 'prints', 'winter-prints', 'glass'].includes(name))
+    map.wrapS = map.wrapT = RepeatWrapping
+  const result = { map, ready: promise, users: 1 }
+  prints.set(name, result)
+  return result
+}
+
 export class Paints {
   materials = new Map<Finish, MeshStandardMaterial | MeshBasicMaterial>()
-  textures: Texture[] = []
+  private samples = new Map<string, Print>()
   pending: Promise<void>[] = []
   private falloff?: DataTexture
 
@@ -74,35 +108,18 @@ export class Paints {
     map.minFilter = map.magFilter = LinearFilter
     map.needsUpdate = true
     this.falloff = map
-    this.textures.push(map)
     return map
   }
 
   private texture(name: string, relief = false) {
     if (typeof document === 'undefined') return null
-    let done: () => void
-    this.pending.push(
-      new Promise<void>((resolve) => {
-        done = resolve
-      }),
-    )
-    const path = `${import.meta.env.BASE_URL}village/${name}.webp`
-    const map = new TextureLoader().load(
-      path,
-      () => done(),
-      undefined,
-      () => {
-        console.warn('Village texture unavailable', path)
-        done()
-      },
-    )
-    map.name = `village/${name}`
-    if (!relief) map.colorSpace = SRGBColorSpace
-    map.anisotropy = 4
-    if (!['rooms', 'prints', 'winter-prints', 'glass'].includes(name))
-      map.wrapS = map.wrapT = RepeatWrapping
-    this.textures.push(map)
-    return map
+    let sample = this.samples.get(name)
+    if (!sample) {
+      sample = acquire(name, relief)
+      this.samples.set(name, sample)
+      this.pending.push(sample.ready)
+    }
+    return sample.map
   }
 
   material(key: Finish, winter: boolean) {
@@ -180,9 +197,17 @@ export class Paints {
 
   dispose() {
     for (const m of this.materials.values()) m.dispose()
-    for (const t of this.textures) t.dispose()
+    for (const [name, sample] of this.samples) {
+      if (--sample.users === 0) {
+        prints.delete(name)
+        sample.map.dispose()
+      }
+    }
+    this.falloff?.dispose()
+    this.falloff = undefined
     this.materials.clear()
-    this.textures.length = 0
+    this.samples.clear()
+    this.pending.length = 0
   }
 }
 
