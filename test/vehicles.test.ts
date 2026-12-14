@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { Box3, type Group, Mesh, type Object3D, Texture, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { GAUGE, STOCK } from '../src/rail/types.ts'
+import { VehicleModel } from '../src/stock/index.ts'
+
+const kinds = ['electric', 'coach'] as const
+type Kind = (typeof kinds)[number]
+
+// Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
+async function readModel(kind: Kind) {
+  const bytes = await readFile(new URL(`../public/stock/${kind}.glb`, import.meta.url))
+  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const gltf = await new GLTFLoader()
+    .register(() => ({ name: 'NodeTexture', loadTexture: async () => new Texture() }))
+    .parseAsync(data, '')
+  assert.ok(bytes.byteLength < 4 * 1024 * 1024)
+  for (const image of gltf.parser.json.images) {
+    assert.equal(image.uri, undefined, 'all maps must be embedded')
+    assert.equal(image.mimeType, 'image/png')
+    const payload = await gltf.parser.getDependency('bufferView', image.bufferView)
+    assert.deepEqual([...new Uint8Array(payload, 0, 4)], [137, 80, 78, 71])
+  }
+  return gltf.scene
+}
+
+const sources: Record<Kind, Group> = {
+  electric: await readModel('electric'),
+  coach: await readModel('coach'),
+}
+
+function node(root: Object3D, name: string) {
+  const result = root.getObjectByName(name)
+  assert.ok(result, name)
+  return result
+}
+
+function mesh(root: Object3D, name: string) {
+  const result = node(root, name)
+  assert.ok(result instanceof Mesh)
+  return result
+}
+
+function near(a: number, b: number, tolerance = 1e-5) {
+  assert.ok(Math.abs(a - b) <= tolerance, `${a} should be close to ${b}`)
+}
+
+function aligned(object: Object3D, tangent: Vector3) {
+  const nose = new Vector3(1, 0, 0).applyQuaternion(object.quaternion)
+  near(nose.distanceTo(tangent.clone().normalize()), 0)
+  near(new Vector3(0, 0, 1).applyQuaternion(object.quaternion).y, 0)
+}
+
+for (const kind of kinds) {
+  test(`${kind} fits the track, wheelbase, clearance and geometry budget`, () => {
+    const model = new VehicleModel(kind, sources[kind])
+    const bounds = new Box3().setFromObject(sources[kind], true)
+    near(bounds.min.x, -STOCK[kind].length / 2, 0.002)
+    near(bounds.max.x, STOCK[kind].length / 2, 0.002)
+    assert.ok(bounds.max.z < 2.2 && bounds.min.z > -2.2)
+    if (kind === 'electric') near(bounds.max.y, 5)
+    else assert.ok(bounds.max.y < 5)
+    for (const [end, sign] of [
+      ['Front', 1],
+      ['Rear', -1],
+    ] as const) {
+      const bogie = node(model.root, `${end}Bogie`)
+      near(bogie.position.x, (sign * STOCK[kind].wheelbase) / 2)
+      for (const letter of ['A', 'B']) {
+        const axle = node(bogie, `${end}Axle${letter}`)
+        const wheel = mesh(axle, `${end}Axle${letter}_Chassis`)
+        const points = wheel.geometry.getAttribute('position')
+        for (const side of [-1, 1]) {
+          let runningSurface = Infinity
+          let flange = Infinity
+          for (let i = 0; i < points.count; i++) {
+            const y = points.getY(i) + axle.position.y
+            const z = points.getZ(i) * side
+            if (Math.abs(z - GAUGE / 2) < 0.069) runningSurface = Math.min(y, runningSurface)
+            if (z > 0.39 && z < 0.43) flange = Math.min(y, flange)
+          }
+          near(runningSurface, 0, 0.011)
+          assert.ok(flange < -0.01 && flange > -0.04)
+        }
+      }
+    }
+    for (const index of [0, 1]) {
+      let triangles = 0
+      model.setPassengers(index)
+      model.root.traverseVisible((item) => {
+        if (item instanceof Mesh) triangles += item.geometry.index.count / 3
+      })
+      assert.ok(triangles < (kind === 'electric' ? 45000 : 20000))
+    }
+    model.dispose()
+  })
+
+  test(`${kind} follows two graded tangents while wheels roll by signed distance`, () => {
+    const model = new VehicleModel(kind, sources[kind])
+    const front = { position: new Vector3(7, 2.8, -2), tangent: new Vector3(0.8, 0.04, 0.6) }
+    const rear = { position: new Vector3(1, 2.5, -5), tangent: new Vector3(1, 0.03, 0) }
+    for (const travel of [-2.7, 0, 9.4]) {
+      model.pose(front, rear, travel)
+      near(model.body.position.distanceTo(new Vector3(4, 2.65, -3.5)), 0)
+      aligned(model.body, front.position.clone().sub(rear.position))
+      for (const [end, pivot] of [
+        ['Front', front],
+        ['Rear', rear],
+      ] as const) {
+        const truck = node(model.root, `${end}Bogie`)
+        aligned(truck, pivot.tangent)
+        near(truck.position.distanceTo(pivot.position), 0)
+        for (const suffix of ['A', 'B']) {
+          const axle = node(truck, `${end}Axle${suffix}`)
+          near(axle.rotation.z * axle.position.y, -travel)
+        }
+      }
+    }
+    model.dispose()
+  })
+}
+
+test('speedometer, headlamps and paint are isolated per locomotive instance', () => {
+  const first = new VehicleModel('electric', sources.electric)
+  const second = new VehicleModel('electric', sources.electric)
+  const needle = node(first.body, 'Speedometer_Instruments')
+  const zero = needle.rotation.z
+  first.setSpeed(-12.5)
+  near(needle.rotation.z, 0)
+  near(node(second.body, 'Speedometer_Instruments').rotation.z, zero)
+  first.setSpeed(100)
+  near(needle.rotation.z, -zero)
+  const front = mesh(first.body, 'Body_FrontLights').material
+  const rear = mesh(first.body, 'Body_RearLights').material
+  first.setLights(true)
+  assert.ok(front.emissiveIntensity > 0 && rear.emissiveIntensity === 0)
+  first.setLights(true, -1)
+  assert.ok(front.emissiveIntensity === 0 && rear.emissiveIntensity > 0)
+  first.setLights(false)
+  assert.equal(rear.emissiveIntensity, 0)
+  const paint = mesh(first.body, 'Body_Enamel')
+  const original = mesh(second.body, 'Body_Enamel')
+  assert.equal(paint.geometry, original.geometry)
+  first.setColor('#123456')
+  assert.equal(paint.material.color.getHex(), 0x123456)
+  assert.equal(original.material.color.getHex(), 0xb72724)
+  assert.equal(first.eye.parent, first.body)
+  assert.ok(first.eye.position.x > 4 && first.eye.position.y > 2.5)
+  first.dispose()
+  second.dispose()
+})
+
+test('coach lighting and seating vary independently, and release is idempotent', () => {
+  let releases = 0
+  const coach = new VehicleModel('coach', sources.coach, () => {
+    releases++
+  })
+  const other = new VehicleModel('coach', sources.coach)
+  coach.setPassengers(1)
+  for (const label of ['PassengersA', 'PassengersB']) {
+    assert.notEqual(node(coach.body, label).visible, node(other.body, label).visible)
+  }
+  coach.setInterior(1)
+  coach.setLights(true, 1, true)
+  const interior = mesh(coach.body, 'Body_Interior').material
+  const rear = mesh(coach.body, 'Body_RearLights').material
+  assert.ok(interior.emissiveMap && interior.emissiveIntensity > 0 && rear.emissiveIntensity > 0)
+  coach.setLights(false)
+  assert.equal(rear.emissiveIntensity, 0)
+  assert.ok(interior.emissiveIntensity > 0)
+  coach.setInterior(-1)
+  assert.equal(interior.emissiveIntensity, 0)
+  assert.ok(mesh(other.body, 'Body_Interior').material.emissiveIntensity > 0)
+  coach.dispose()
+  coach.dispose()
+  assert.equal(releases, 1)
+  other.dispose()
+})
