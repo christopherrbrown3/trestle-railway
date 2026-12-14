@@ -14,7 +14,7 @@ import {
 } from '../src/editor/scenery.ts'
 import { Session } from '../src/editor/session.ts'
 import { sculpt, trail } from '../src/editor/terrain.ts'
-import { moveTrain, placeTrain, removeTrain, turnTrain } from '../src/editor/trains.ts'
+import { moveTrain, placeTrain, reformTrain, removeTrain, turnTrain } from '../src/editor/trains.ts'
 import { encodeLayout, validateLayout } from '../src/library/index.ts'
 import { canPlaceTrain, type Point, RailGraph } from '../src/rail/index.ts'
 import { Field } from '../src/world/field.ts'
@@ -226,6 +226,49 @@ test('trains are placed, turned, moved and removed without overlapping', () => {
   const short = emptyLayout()
   const stub = line(short, [0, 0], [20, 0])
   assert.throws(() => placeTrain(short, { track: stub.tracks[0], s: 10, dir: 1 }), /no room for 42 m/)
+})
+
+test('a chosen consist is placed, re-formed and kept clear of other trains', () => {
+  const layout = emptyLayout()
+  const { tracks } = line(layout, [-150, 0], [150, 0])
+  const consist = {
+    name: 'Goods',
+    vehicles: ['diesel', 'boxcar', 'flatbed'] as const,
+    color: '#445566',
+  }
+  const a = placeTrain(
+    layout,
+    { track: tracks[0], s: 60, dir: 1 },
+    { ...consist, vehicles: [...consist.vehicles] },
+  )
+  assert.deepEqual([a.name, a.color, a.vehicles.length], ['Goods', '#445566', 3])
+  const b = placeTrain(
+    layout,
+    { track: tracks[0], s: 200, dir: 1 },
+    { ...consist, vehicles: [...consist.vehicles] },
+  )
+  assert.equal(b.name, 'Goods 2', 'names stay distinct')
+  // Growing the first train pushes it along to the nearest stretch with room.
+  const long = reformTrain(layout, a.id, {
+    vehicles: ['electric', 'coach', 'coach', 'coach', 'coach', 'coach'],
+  })
+  assert.equal(long.name, 'Goods')
+  assert.ok(canPlaceTrain(new RailGraph(layout.network), long, [b]))
+  assert.throws(
+    () =>
+      reformTrain(layout, a.id, {
+        vehicles: Array(20)
+          .fill('coach')
+          .map((v, i) => (i ? v : 'electric')),
+      }),
+    /no room/,
+  )
+  assert.equal(
+    layout.trains[0].vehicles.length,
+    6,
+    'a refused change leaves the train as it was in the draft',
+  )
+  validateLayout(structuredClone(layout))
 })
 
 test('screen picking prefers trains, then joints, buildings, track and small scenery', () => {

@@ -347,6 +347,20 @@
   font-size: 13px;
   scroll-snap-align: start;
 }
+.ed-consist {
+  display: grid;
+  gap: 1px;
+  padding: 0 6px;
+  min-width: 0;
+}
+.ed-consist strong {
+  font-size: 14px;
+}
+.ed-consist small {
+  color: var(--hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .ed-start h3 {
   margin: 2px 2px 8px;
 }

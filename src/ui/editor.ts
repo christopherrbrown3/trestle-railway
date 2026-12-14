@@ -52,8 +52,10 @@ import {
 import { Session } from '../editor/session.ts'
 import { BRUSHES, type Brush as BrushKind, SIZES, type Size, sculpt } from '../editor/terrain.ts'
 import {
+  type Consist,
   moveTrain,
   placeTrain,
+  reformTrain,
   removeTrain,
   STARTER,
   trainLength,
@@ -74,6 +76,7 @@ import { surfaceY } from '../world/field.ts'
 import { abs, clamp, cos, hypot, PI, sin } from '../world/math.ts'
 import { type Kind, type Layout, objects, type Placement } from '../world/types.ts'
 import { control, el, icon, type Panels, safe } from './common.ts'
+import { configureTrain } from './consist.ts'
 import type { Desk } from './desk.ts'
 import { type Mark, Overlay, type Projection, type Tone } from './editor-overlay.ts'
 import './editor.css'
@@ -160,7 +163,8 @@ export class Editor {
   private yaw?: number
   private brush: BrushKind = 'raise'
   private size: Size = 'medium'
-  private coaches = 2
+  /** The consist the trains tool sets down next. */
+  private consist: Required<Consist> = { name: 'Valley local', vehicles: STARTER, color: '#b72724' }
   private snap = true
   private anchor?: RailSpot
   private press?: Press
@@ -435,9 +439,11 @@ export class Editor {
       case 'size':
         this.size = arg as Size
         return this.render()
-      case 'coaches':
-        this.coaches = clamp(this.coaches + (arg === 'up' ? 1 : -1), 0, 6)
+      case 'consist': {
+        const chosen = await configureTrain(this.panels)
+        if (chosen) this.consist = chosen
         return this.render()
+      }
       case 'view':
         if (arg === 'tilt') {
           const rig = game.rig
@@ -498,12 +504,16 @@ export class Editor {
           return this.commit((d) => changePiece(d, game.field, id, { scale: round(scale) }))
         }
         return
-      case 'train':
-        if (sel?.kind === 'train' && arg === 'turn') {
-          const id = sel.id
-          return this.commit((d) => turnTrain(d, id))
+      case 'train': {
+        if (sel?.kind !== 'train') return
+        const id = sel.id
+        if (arg === 'turn') return this.commit((d) => turnTrain(d, id))
+        if (arg === 'edit') {
+          const chosen = await configureTrain(this.panels, trainOf(game.layout, id))
+          if (chosen) return this.commit((d) => reformTrain(d, id, chosen))
         }
         return
+      }
     }
     void trigger
   }
@@ -1130,21 +1140,21 @@ export class Editor {
       this.preview = undefined
       return
     }
-    const vehicles: Vehicle[] = [STARTER[0], ...Array<Vehicle>(this.coaches).fill('coach')]
+    const consist = this.consist
     const probe = this.probe()
     try {
-      const train = placeTrain(probe, cursor, vehicles)
+      const train = placeTrain(probe, cursor, consist)
       const graph = new RailGraph(probe.network)
       this.preview = {
         marks: this.trainMarks(graph, train.id, probe, 'ok'),
         label: {
           at: graph.sample(train.cursor).position,
-          text: `Electric + ${this.coaches} coach${this.coaches === 1 ? '' : 'es'} · ${trainLength(vehicles)} m`,
+          text: `${consist.name} · ${trainLength(consist.vehicles)} m`,
           tone: 'ok',
         },
         commit: () =>
           void this.commit(
-            (d) => placeTrain(d, train.cursor, vehicles),
+            (d) => placeTrain(d, train.cursor, consist),
             (placed) => this.select({ kind: 'train', id: placed.id }),
           ),
       }
@@ -1327,6 +1337,14 @@ export class Editor {
       .join('')}</div></div>`
   }
 
+  /** "1 electric, 2 coaches · 42 m" */
+  private describe(vehicles: readonly Vehicle[]) {
+    const counts = new Map<Vehicle, number>()
+    for (const v of vehicles) counts.set(v, (counts.get(v) ?? 0) + 1)
+    const parts = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v] : v}`)
+    return `${parts.join(', ')} · ${trainLength(vehicles)} m`
+  }
+
   private presetButtons() {
     return Object.entries(PRESETS)
       .map(([id, p]) =>
@@ -1379,7 +1397,7 @@ export class Editor {
           )
           .join('')}</div></div>${hint}`
       case 'trains':
-        return `<div class="ed-row">${this.stepper('ed-coaches-down', 'ed-coaches-up', 'Coaches', `Electric + ${this.coaches}`)}</div>${hint}`
+        return `<div class="ed-row"><div class="ed-consist"><strong>${safe(this.consist.name)}</strong><small>${safe(this.describe(this.consist.vehicles))}</small></div>${control('ed-consist', 'Choose the next train', TrainFront, 'Change', 'class="ed-plain"')}</div>${hint}`
     }
   }
 
@@ -1422,9 +1440,7 @@ ${this.stepper('ed-down', 'ed-up', 'Lift', metres(piece.lift))}
 ${control('ed-piece-copy', 'Duplicate', Copy, 'Copy', 'class="ed-plain"')}${remove}</div><p class="ed-hint">Drag it to move it.</p>`
     }
     const train = trainOf(game.layout, sel.id)
-    const counts = new Map<string, number>()
-    for (const v of train.vehicles) counts.set(v, (counts.get(v) ?? 0) + 1)
-    const summary = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v as Vehicle] : v}`).join(', ')
-    return `${head(train.name, `${summary} · ${trainLength(train.vehicles)} m`)}<div class="ed-row">${control('ed-train-turn', 'Turn around', RotateCw, 'Turn around', 'class="ed-plain"')}${remove}</div><p class="ed-hint">Drag the train along the track to move it.</p>`
+    const summary = this.describe(train.vehicles)
+    return `${head(train.name, summary)}<div class="ed-row">${control('ed-train-edit', 'Edit train', TrainFront, 'Edit', 'class="ed-plain"')}${control('ed-train-turn', 'Turn around', RotateCw, 'Turn around', 'class="ed-plain"')}${remove}</div><p class="ed-hint">Drag the train along the track to move it.</p>`
   }
 }

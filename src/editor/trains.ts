@@ -25,18 +25,24 @@ function freeId(layout: Layout) {
   return `train-${n}`
 }
 
+export type Consist = { vehicles: readonly Vehicle[]; name?: string; color?: string }
+
 /** A parked consist facing +s. The cursor marks the centre of the locomotive. */
 export function starterTrain(
   layout: Layout,
   cursor: Cursor,
-  vehicles: readonly Vehicle[] = STARTER,
+  consist: Consist = { vehicles: STARTER },
 ): Train {
   const n = layout.trains.length
+  const names = new Set(layout.trains.map((t) => t.name))
+  const base = consist.name ?? 'Local'
+  let name = base
+  for (let k = 2; names.has(name); k++) name = `${base} ${k}`
   return {
     id: freeId(layout),
-    name: n ? `Local ${n + 1}` : 'Local',
-    vehicles: [...vehicles],
-    color: COLORS[n % COLORS.length],
+    name,
+    vehicles: [...consist.vehicles],
+    color: consist.color ?? COLORS[n % COLORS.length],
     cursor: { ...cursor },
     speed: 0,
     throttle: 0,
@@ -81,10 +87,10 @@ function facing(graph: RailGraph, cursor: Cursor, heading?: Point): (1 | -1)[] {
   return t.x * heading.x + t.z * heading.z >= 0 ? [1, -1] : [-1, 1]
 }
 
-export function placeTrain(layout: Layout, cursor: Cursor, vehicles: readonly Vehicle[] = STARTER) {
+export function placeTrain(layout: Layout, cursor: Cursor, consist?: Consist) {
   check(layout.trains.length < 64, 'The layout already runs as many trains as it can show.')
   const graph = new RailGraph(layout.network)
-  const train = starterTrain(layout, cursor, vehicles)
+  const train = starterTrain(layout, cursor, consist)
   settle(graph, train, layout.trains, facing(graph, cursor))
   layout.trains.push(train)
   stepTrains(graph, layout.trains, 0)
@@ -105,6 +111,33 @@ export function moveTrain(layout: Layout, id: string, cursor: Cursor) {
   const others = layout.trains.filter((t) => t !== train)
   train.cursor = { ...cursor }
   settle(graph, train, others, facing(graph, cursor, before))
+  stepTrains(graph, layout.trains, 0)
+  return train
+}
+
+/** Rename, recolour or re-form a train, sliding it along if it grew. */
+export function reformTrain(layout: Layout, id: string, change: Consist) {
+  const graph = new RailGraph(layout.network)
+  const train = trainOf(layout, id)
+  check(change.vehicles.length > 0, 'A train needs at least a locomotive.')
+  const before = {
+    vehicles: train.vehicles,
+    name: train.name,
+    color: train.color,
+    cursor: train.cursor,
+  }
+  Object.assign(train, {
+    vehicles: [...change.vehicles],
+    ...(change.name ? { name: change.name } : {}),
+    ...(change.color ? { color: change.color } : {}),
+  })
+  const others = layout.trains.filter((t) => t !== train)
+  try {
+    settle(graph, train, others, [train.cursor.dir, train.cursor.dir === 1 ? -1 : 1])
+  } catch (error) {
+    Object.assign(train, before)
+    throw error
+  }
   stepTrains(graph, layout.trains, 0)
   return train
 }
