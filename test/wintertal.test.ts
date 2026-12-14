@@ -9,6 +9,7 @@ import {
   stepTrains,
   trainPoses,
 } from '../src/rail/index.ts'
+import { Field } from '../src/world/field.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -105,4 +106,49 @@ test('yard points admit the freight to the mill, then let the parked shuttle dep
   assert.equal(shuttle.cursor.track, 'upper-meadow')
   assert.equal(shuttle.cursor.dir, -1)
   assert.ok(shuttle.speed > 6)
+})
+
+test('Wintertal keeps the lower rail on a level shelf below the central arch', () => {
+  const layout = wintertal()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const at = (track: string, offset = 0) =>
+    graph.sample({ track, s: graph.length(track) / 2 + offset, dir: 1 }).position
+  const lower = at('underpass'),
+    upper = at('sky-arches')
+  assert.ok(Math.hypot(lower.x - upper.x, lower.z - upper.z) < 1e-6)
+  assert.equal(upper.y - lower.y, 17)
+  assert.equal(Math.round(graph.length('sky-arches') / 16.5), 5)
+  for (let s = -40; s <= 40; s += 0.5) {
+    const p = at('underpass', s)
+    assert.ok(Math.abs(field.at(p.x, p.z) - (p.y - 0.51)) < 0.01)
+  }
+  for (const id of ['ice-inlet', 'mill-race']) {
+    const p = at(id)
+    assert.ok(field.at(p.x, p.z) < 0)
+  }
+  for (let s = -34; s <= 34; s++) {
+    const p = at('black-fell', s)
+    assert.ok(field.at(p.x, p.z) > p.y + 6.5)
+  }
+  for (const p of layout.pieces) {
+    assert.ok(field.at(p.x, p.z) >= 0, p.id)
+    if (['pine', 'shrub', 'larch', 'boulder'].includes(p.kind)) {
+      assert.ok(field.at(p.x, p.z, field.rail) > 4.5, p.id)
+    }
+  }
+})
+
+test('Wintertal is deterministic plain data with a second independently editable train', () => {
+  const layout = wintertal()
+  const saved = JSON.parse(JSON.stringify(layout))
+  assert.deepEqual(layout, saved)
+  assert.deepEqual(wintertal(), layout)
+  assert.equal(new Set(layout.pieces.map((p) => p.id)).size, layout.pieces.length)
+  assert.deepEqual(layout.trains[0].vehicles, ['diesel', 'boxcar', 'flatbed', 'coach'])
+  assert.equal(layout.trains[0].speed, 5)
+  assert.equal(layout.trains[1].speed, 0)
+  layout.trains[1].throttle = 0.4
+  layout.pieces.pop()
+  assert.deepEqual(wintertal(), saved)
 })
