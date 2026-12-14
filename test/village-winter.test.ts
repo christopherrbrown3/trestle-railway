@@ -60,3 +60,26 @@ test('snow spans the shed ridge and both eaves with an overhanging lip', () => {
   assert.equal(sides.size, 2)
   v.dispose()
 })
+
+test('holiday bulbs and the chestnut stall share the night blend without extra scene lights', () => {
+  const v = createVillage([at('inn'), at('station')], true)
+  const bulbs = v.root.children.filter((mesh) => mesh.name === 'village/bulb')
+  assert.equal(bulbs.length, 1)
+  const bulb = bulbs[0]
+  const glow = v.root.getObjectByName('village/glow')
+  assert.ok(bulb instanceof Mesh && glow instanceof Mesh)
+  const day = bulb.material.emissiveIntensity
+  const count = v.root.children.length
+  v.setNight(1)
+  assert.ok(bulb.material.emissiveIntensity > day)
+  assert.ok(glow.material.visible)
+  assert.equal(v.root.children.length, count)
+  assert.ok(v.root.children.every((mesh) => mesh instanceof Mesh))
+  v.setNight(0)
+  assert.equal(bulb.material.emissiveIntensity, day)
+  assert.equal(glow.material.visible, false)
+  v.dispose()
+  const stall = createVillage([at('inn')], true)
+  assert.ok(stall.root.getObjectByName('village/bulb') instanceof Mesh)
+  stall.dispose()
+})

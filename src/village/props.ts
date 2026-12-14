@@ -248,7 +248,26 @@ export function traveler(b: Workshop, porter = false) {
         6,
       )
     }
-    if (hat) {
+    if (b.winter && !porter) {
+      const wool = b.pick([0x983721, 0xc9993a, 0x49726d, 0x7c3241, 0xe6d2ac])
+      b.turn(
+        'matt',
+        wool,
+        0,
+        0,
+        -0.006,
+        [
+          [0.186, 0.124],
+          [0.294, 0.112],
+          [0.337, 0.046],
+          [0.341, 0],
+        ],
+        10,
+        1.054,
+      )
+      b.post('matt', tint(wool, 1.21), 0, 0.184, -0.005, 0.047, 0.134, 10)
+      b.post('matt', 0xf0dcc3, 0, 0.203, -0.005, 0.011, 0.136, 10)
+    } else if (hat) {
       const felt = porter ? 0x252e39 : 0xa5825c
       b.post('matt', felt, 0, 0.211, 0.019, 0.025, porter ? 0.128 : 0.154, 11)
       b.turn(

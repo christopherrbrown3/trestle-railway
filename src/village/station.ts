@@ -1,3 +1,4 @@
+import { festoon, firTree, skis, wreath } from './festive.ts'
 import {
   boarding,
   chimney,
@@ -181,7 +182,11 @@ export function station(b: Workshop) {
       door(b, 0, 1.566, 2.464, forest, 2)
       steps(b, 2.28)
       sign(b, 'station', 0, 7.561, 0.259, 4.267)
-      if (b.winter) dust(b, 0, 2.954, 0.453, 2.413, 0.933, 0.127)
+      if (b.winter) {
+        dust(b, 0, 2.954, 0.453, 2.413, 0.933, 0.127)
+        wreath(b, 0, 5.397, 0.224)
+        festoon(b, 0, 2.837, 0.918, 2.227, 1, 0.124)
+      }
       b.box('metal', spruce, 0, 2.887, 0.437, 2.351, 0.136, 0.941)
       for (const s of sides)
         b.beam('metal', spruce, [s * 0.959, 2.333, 0.065], [s * 0.959, 2.886, 0.738], 0.066)
@@ -222,4 +227,15 @@ export function station(b: Workshop) {
   b.at(2.708, 0, 4.737, halfTurn - 0.43, () => traveler(b), 0, 0, 0.95)
   b.at(3.043, 0, 6.147, 0.28, () => traveler(b, true))
   b.at(6.209, 0, 4.983, -0.18, () => cart(b))
+  if (b.winter) {
+    // High points over the clock brackets keep both faces clear.
+    for (const s of sides) {
+      festoon(b, s * 3.547, 3.19, 6.837, 3, 1, 0.236)
+      const span = s === 1 ? 2.874 : 1.801
+      festoon(b, s * (5.047 + span / 2), 3.19, 6.837, span, 1, span * 0.08)
+      festoon(b, s * 5.037, 6.773, 4.509, 5.696, 2, 0.183, 0.033)
+    }
+    b.at(-7.615, 0, 5.539, 0, () => firTree(b))
+    b.at(7.471, 0, 4.384, -0.171, () => skis(b))
+  }
 }

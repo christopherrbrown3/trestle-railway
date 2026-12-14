@@ -134,7 +134,7 @@ export class Paints {
         m.metalness = 0.47
         break
       case 'bulb':
-        m.emissive.setHex(0xffb060)
+        m.emissive.setHex(winter ? 0xff8534 : 0xffb060)
         m.emissiveIntensity = 0.14
         break
       case 'matt':

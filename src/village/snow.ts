@@ -19,7 +19,7 @@ export function snowSlope(b: Workshop, width: number, run: number, peak: number,
     return [
       p(0, 0.242 + 0.016 * Math.cos(x * 1.61)),
       p(0.14, 0.234 + 0.015 * wave),
-      p(0.56 * run, 0.216 + 0.026 * Math.sin(phase + x * 1.28)),
+      p(Math.min(0.56 * run, run - 0.83), 0.216 + 0.026 * Math.sin(phase + x * 1.28)),
       p(run - 0.62, 0.187 + ripples * 0.54),
       p(lip - 0.15, height + 0.009),
       p(lip - 0.038, height),

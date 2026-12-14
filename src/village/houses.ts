@@ -12,6 +12,7 @@ import {
   plaster,
   windowFrame,
 } from './joinery.ts'
+import { market } from './market.ts'
 import { sign } from './prints.ts'
 import { dust } from './snow.ts'
 import { bone, dark, iron, oak, rightAngle, sides, tint, type Workshop } from './workshop.ts'
@@ -161,11 +162,14 @@ export function inn(b: Workshop) {
       sign(b, 'inn', 0, 3.174, 1.041, 4.685, 0xaf9061)
       door(b, 0, 1.429, 2.477, forest, 2)
       for (const s of sides) {
-        windowFrame(b, s * 3.696, 1.607, 2.608, 1.732, undefined, false, forest)
-        awning(b, s * 3.696)
-        b.at(s * 3.711, 0.071, 1.234, 0.149 * s, () => seats(b))
+        windowFrame(b, s * 3.696, 1.607, 2.608, 1.732, undefined, false, forest, true)
+        if (!b.winter) {
+          awning(b, s * 3.696)
+          b.at(s * 3.711, 0.071, 1.234, 0.149 * s, () => seats(b))
+        }
       }
       b.box('flags', 0xe1d6c2, 0, -0.041, 0.85, 11.786, 0.22, 1.75)
+      if (b.winter) market(b)
       sign(b, 'cafe', 1.461, 1.856, 0.087, 0.771)
       planter(b, -1.541, 0.267, 0.462, 1.034)
       b.box('granite', bone, -1.541, 0.121, 0.462, 1, 0.242, 0.256)
