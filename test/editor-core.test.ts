@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { addRail } from '../src/build/rail-tools.ts'
+import { pickAt } from '../src/editor/pick.ts'
+import { startCircuit } from '../src/editor/presets.ts'
+import {
+  changePiece,
+  duplicatePiece,
+  footprint,
+  placePiece,
+  removePiece,
+  SCENERY,
+  siteProblem,
+} from '../src/editor/scenery.ts'
+import { Session } from '../src/editor/session.ts'
+import { sculpt, trail } from '../src/editor/terrain.ts'
+import { moveTrain, placeTrain, removeTrain, turnTrain } from '../src/editor/trains.ts'
+import { encodeLayout, validateLayout } from '../src/library/index.ts'
+import { canPlaceTrain, type Point, RailGraph } from '../src/rail/index.ts'
+import { Field } from '../src/world/field.ts'
+import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
+import { type Layout, objects } from '../src/world/types.ts'
+
+const world = (layout: Layout) => {
+  const graph = new RailGraph(layout.network)
+  return { graph, field: new Field(layout, graph) }
+}
+function host(layout: Layout) {
+  const h = {
+    layout,
+    applied: 0,
+    fail: false,
+    async apply(next: Layout) {
+      await Promise.resolve()
+      if (h.fail) throw new Error('Graphics failed')
+      h.layout = next
+      h.applied++
+    },
+  }
+  return h
+}
+function line(layout: Layout, from: [number, number], to: [number, number]) {
+  const y = 5.51
+  return addRail(
+    layout,
+    { kind: 'free', point: { x: from[0], y, z: from[1] } },
+    { kind: 'free', point: { x: to[0], y, z: to[1] } },
+  )
+}
+
+test('a session edits copies, validates them, and undoes and redoes whole layouts', async () => {
+  const h = host(emptyLayout())
+  const session = new Session(h)
+  const original = h.layout
+  await session.edit((draft) => line(draft, [-60, 0], [60, 0]))
+  assert.equal(original.network.tracks.length, 0, 'the live layout is never edited in place')
+  assert.equal(h.layout.network.tracks.length, 1)
+  assert.ok(session.canUndo)
+  await assert.rejects(
+    session.edit((draft) => line(draft, [-60, 0], [-60, 0.01])),
+    /at least 5 cm apart/,
+  )
+  assert.equal(h.applied, 1, 'a failed edit shows nothing')
+  // A draft that breaks the file format is refused before it reaches the screen.
+  await assert.rejects(
+    session.edit((draft) => {
+      draft.trains.push({ ...structuredClone(draft.trains[0] ?? {}), id: 'x' } as never)
+    }),
+  )
+  assert.equal(h.applied, 1)
+  assert.equal(await session.undo(), true)
+  assert.equal(h.layout.network.tracks.length, 0)
+  assert.equal(await session.redo(), true)
+  assert.equal(h.layout.network.tracks.length, 1)
+  assert.equal(await session.redo(), false)
+})
+
+test('edits run one at a time and a failed redraw keeps history usable', async () => {
+  const h = host(emptyLayout())
+  const session = new Session(h)
+  const order: number[] = []
+  await Promise.all(
+    [1, 2, 3].map((i) =>
+      session.edit((draft) => {
+        order.push(draft.network.tracks.length)
+        line(draft, [-100, i * 20], [100, i * 20])
+      }),
+    ),
+  )
+  assert.deepEqual(order, [0, 1, 2])
+  h.fail = true
+  await assert.rejects(session.undo(), /Graphics failed/)
+  assert.equal(h.layout.network.tracks.length, 3)
+  h.fail = false
+  assert.equal(await session.undo(), true)
+  assert.equal(h.layout.network.tracks.length, 2)
+  assert.equal(session.busy, false)
+})
+
+test('a blank board gets an instant circuit with a starter electric and coaches', () => {
+  for (const type of ['oval', 'passing'] as const) {
+    const layout = emptyLayout()
+    const { field } = world(layout)
+    const { train } = startCircuit(layout, field, type)
+    assert.deepEqual(train.vehicles, ['electric', 'coach', 'coach'])
+    assert.equal(layout.trains.length, 1)
+    assert.ok(layout.network.tracks.length >= (type === 'passing' ? 9 : 6))
+    validateLayout(structuredClone(layout))
+  }
+})
+
+test('every world object can be placed, turned, resized, lifted, copied and removed', () => {
+  const layout = emptyLayout()
+  line(layout, [-150, 60], [150, 60])
+  const { graph, field } = world(layout)
+  let x = -140
+  for (const kind of objects) {
+    const piece = placePiece(layout, field, graph, { kind, x, z: -50 })
+    x += Math.max(8, SCENERY[kind].half[0] * 2 + 4)
+    assert.equal(piece.kind, kind)
+    changePiece(layout, field, piece.id, { yaw: piece.yaw + Math.PI / 4, scale: 1.2, lift: 0.5 })
+  }
+  assert.equal(layout.pieces.length, objects.length)
+  const fence = layout.pieces.find((p) => p.kind === 'fence')!
+  const copy = duplicatePiece(layout, field, fence.id)
+  assert.ok(Math.hypot(copy.x - fence.x, copy.z - fence.z) > 4.5)
+  removePiece(layout, copy.id)
+  assert.throws(() => removePiece(layout, copy.id), /Pick it again/)
+  validateLayout(structuredClone(layout))
+})
+
+test('buildings stay clear of track and face a nearby line', () => {
+  const layout = emptyLayout()
+  line(layout, [-150, 0], [150, 0])
+  const { graph, field } = world(layout)
+  assert.throws(
+    () => placePiece(layout, field, graph, { kind: 'church', x: 0, z: 3 }),
+    /clear of the track/,
+  )
+  assert.throws(() => placePiece(layout, field, graph, { kind: 'pine', x: 10, z: 1 }), /Too close/)
+  assert.throws(
+    () => placePiece(layout, field, graph, { kind: 'chalet', x: 158, z: 40 }),
+    /on the board/,
+  )
+  const station = placePiece(layout, field, graph, { kind: 'station', x: 20, z: -12 })
+  // The front (+Z in model space) faces the line to the south.
+  const front = { x: Math.sin(station.yaw), z: Math.cos(station.yaw) }
+  assert.ok(front.z > 0.99, `station faces the track, yaw ${station.yaw}`)
+  assert.ok(station.lift > 0.5, 'a station by the line stands at platform height')
+  const platform = placePiece(layout, field, graph, { kind: 'platform', x: -20, z: -5.2 })
+  const bench = placePiece(layout, field, graph, { kind: 'bench', x: -20, z: -5.6 })
+  assert.equal(bench.lift, platform.lift + 0.4, 'props stand on the platform paving')
+  const moved = changePiece(layout, field, bench.id, { x: -20, z: -30 })
+  assert.equal(moved.lift, 0, 'moving off the platform sets it back on the ground')
+  assert.throws(() => changePiece(layout, field, bench.id, { scale: 9 }), /quarter to four/)
+})
+
+test('the shipped scenery passes the placement rules it was designed with', () => {
+  const layout = lichtensee()
+  const { field } = world(layout)
+  for (const piece of layout.pieces) {
+    assert.equal(siteProblem(layout, field, piece), undefined, `${piece.id} ${piece.kind}`)
+    assert.equal(footprint(piece).length, 4)
+  }
+})
+
+test('terrain brushes add bounded strokes along a drag', () => {
+  const layout = emptyLayout()
+  const { field } = world(layout)
+  const dots = trail(
+    [
+      [0, 0],
+      [40, 0],
+    ],
+    10,
+  )
+  assert.ok(dots.length >= 9 && dots.length <= 10)
+  const raise = sculpt(layout, field, 'raise', [[0, 0]], 10)
+  assert.equal(raise[0].delta, 0.9)
+  const flat = sculpt(
+    layout,
+    field,
+    'flatten',
+    [
+      [-170, 0],
+      [-150, 0],
+    ],
+    6,
+    7,
+  )
+  assert.ok(flat.every((s) => s.target === 7 && s.x >= -160))
+  const lower = sculpt(
+    layout,
+    field,
+    'lower',
+    [
+      [10, 10],
+      [40, 10],
+    ],
+    5,
+  )
+  assert.ok(lower.every((s) => s.delta < 0))
+  const after = new Field(layout, new RailGraph(layout.network))
+  assert.ok(after.at(0, 0) > field.at(0, 0) + 0.8)
+  validateLayout(structuredClone(layout))
+})
+
+test('trains are placed, turned, moved and removed without overlapping', () => {
+  const layout = emptyLayout()
+  const { tracks } = line(layout, [-150, 0], [150, 0])
+  const a = placeTrain(layout, { track: tracks[0], s: 100, dir: 1 })
+  assert.equal(a.cursor.dir, 1)
+  // A second train on top of the first slides along to the nearest free stretch.
+  const b = placeTrain(layout, { track: tracks[0], s: 100, dir: 1 })
+  assert.ok(Math.abs(b.cursor.s - a.cursor.s) >= 13)
+  assert.ok(canPlaceTrain(new RailGraph(layout.network), b, [a]))
+  turnTrain(layout, a.id)
+  assert.equal(layout.trains[0].cursor.dir, -1)
+  moveTrain(layout, b.id, { track: tracks[0], s: 280, dir: 1 })
+  assert.ok(layout.trains[1].cursor.s <= 300 - 6)
+  assert.throws(() => placeTrain(layout, { track: 'nowhere', s: 0, dir: 1 }))
+  removeTrain(layout, a.id)
+  assert.equal(layout.trains.length, 1)
+  validateLayout(structuredClone(layout))
+  const short = emptyLayout()
+  const stub = line(short, [0, 0], [20, 0])
+  assert.throws(() => placeTrain(short, { track: stub.tracks[0], s: 10, dir: 1 }), /no room for 42 m/)
+})
+
+test('screen picking prefers trains, then joints, buildings, track and small scenery', () => {
+  const layout = emptyLayout()
+  const { tracks } = line(layout, [-100, 0], [100, 0])
+  const { graph, field } = world(layout)
+  placePiece(layout, field, graph, { kind: 'pine', x: 0, z: 10 })
+  placePiece(layout, field, graph, { kind: 'inn', x: 40, z: -20 })
+  placeTrain(layout, { track: tracks[0], s: 40, dir: 1 })
+  const g = new RailGraph(layout.network)
+  // A plan view at four pixels per metre.
+  const project = (p: Point) => ({ x: 500 + p.x * 4, y: 500 + p.z * 4, visible: true })
+  const at = (x: number, z: number) => pickAt(layout, g, field, project, 500 + x * 4, 500 + z * 4)
+  assert.equal(at(-60, 0)?.kind, 'train')
+  assert.deepEqual(at(-100, 1), { kind: 'node', id: layout.network.tracks[0].a })
+  assert.equal(at(30, 0.5)?.kind, 'track')
+  assert.equal((at(30, 0) as { s: number }).s.toFixed(0), '130')
+  assert.equal(at(40, -20)?.kind, 'piece')
+  assert.equal(at(0, 10)?.kind, 'piece')
+  assert.equal(at(0, 60), undefined)
+  assert.ok(encodeLayout(layout))
+})
