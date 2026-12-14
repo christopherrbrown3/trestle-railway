@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lichtensee · preparing study</title>
+<base href="/">
+<style>body{margin:0;background:#30302e}canvas{display:block}</style>
+<body>
+<script type="module">
+import * as T from 'three'
+import { createVillage, villageFootprints } from '/src/village/index.ts'
+import { lichtensee } from '/src/world/lichtensee.ts'
+
+// A flat fitting board. Use the production layout's seeds and horizontal positions
+// with the field 51 cm below the rail. Terrain, track and train are separate builds.
+const args = new URLSearchParams(location.search)
+const study = args.get('view') ?? 'proof'
+const platform = new Set(['platform', 'station', 'bench', 'luggage', 'traveler', 'lamp'])
+const pieces = lichtensee()
+  .pieces.filter((p) => Object.hasOwn(villageFootprints, p.kind))
+  .map((p) => ({
+    ...p,
+    x: p.x - 120,
+    y: p.lift - (platform.has(p.kind) ? 0 : 0.51),
+    z: p.z - 52.9,
+  }))
+
+const scene = new T.Scene()
+const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+renderer.toneMapping = T.ACESFilmicToneMapping
+renderer.toneMappingExposure = 1.04
+renderer.setSize(innerWidth, innerHeight)
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = T.PCFShadowMap
+renderer.setClearColor(0x30302e)
+renderer.clear()
+renderer.setScissorTest(true)
+document.body.append(renderer.domElement)
+
+const sky = new T.HemisphereLight(0xc5dbff, 0xaca382)
+const sun = new T.DirectionalLight(0xffe0b6)
+sun.castShadow = true
+sun.shadow.mapSize.set(3072, 3072)
+sun.shadow.bias = -0.00012
+sun.shadow.normalBias = 0.018
+scene.add(sky, sun, sun.target)
+const load = new T.TextureLoader()
+const [alps, grass] = await Promise.all(
+  ['alps', 'grass'].map((name) => load.loadAsync('/materials/' + name + '.jpg')),
+)
+alps.colorSpace = grass.colorSpace = T.SRGBColorSpace
+alps.mapping = T.EquirectangularReflectionMapping
+scene.environment = alps
+scene.background = alps
+scene.backgroundBlurriness = 0.077
+grass.wrapS = grass.wrapT = T.RepeatWrapping
+grass.repeat.set(77, 77)
+grass.anisotropy = 4
+const lawn = new T.Mesh(
+  new T.PlaneGeometry(500, 500),
+  new T.MeshStandardMaterial({
+    map: grass,
+    color: 0xc7c69c,
+    roughness: 1,
+  }),
+)
+lawn.rotation.x = -Math.PI / 2
+lawn.position.y = -0.51
+lawn.receiveShadow = true
+scene.add(lawn)
+const village = createVillage(pieces)
+scene.add(village.root)
+await village.ready
+
+// Eye, target, vertical field of view, night blend, shadow radius.
+const cameras = {
+  station: [-17.6, 8.85, 25.6, 0.31, 5.02, 1.58, 28.45, 0, 22],
+  cab: [-18, 2.86, 11.1, -0.05, 3.43, 4, 51, 0, 24],
+  detail: [8.79, 2.56, 9.98, 4, 2.06, 4.94, 38.6, 0, 14],
+  evening: [17.5, 6.4, 23, 0, 4.6, 0, 34, 0.826, 24],
+  church: [-48, 8.8, -16, -32, 11.37, -46, 46, 0, 22],
+  village: [44, 21, 51, 2, 5, -13, 43, 0, 60],
+  chalet: [-26, 4, -8, -18, 3.6, -20, 42, 0, 12],
+  inn: [21, 7.4, -1, 5, 5.4, -21, 36, 0, 18],
+  shed: [-31, 3.5, 6.2, -25, 1.6, 0.12, 36, 0, 12],
+  van: [-13.1, 1.54, -2.54, -17, 0.52, -6.93, 32, 0, 7],
+}
+function render(view, left = 0, top = 0, w = innerWidth, h = innerHeight) {
+  const [x, y, z, tx, ty, tz, fov, night, radius] = cameras[view]
+  const camera = new T.PerspectiveCamera(fov, w / h, 0.055, 360)
+  camera.position.set(x, y, z)
+  camera.lookAt(tx, ty, tz)
+  scene.environmentIntensity = 0.65 * (1 - 0.86 * night)
+  scene.backgroundIntensity = 0.84 * (1 - 0.96 * night)
+  scene.fog = new T.FogExp2(new T.Color(0x96a18d).lerp(new T.Color(0x122128), night), 0.0048)
+  sky.intensity = 1.23 * (1 - 0.86 * night)
+  sun.intensity = 3.49 * (1 - 0.95 * night)
+  sun.target.position.set(tx, ty, tz)
+  sun.position.copy(sun.target.position).add(new T.Vector3(view === 'station' ? -26 : 31, 31, 21))
+  const shadow = sun.shadow.camera
+  Object.assign(shadow, {
+    near: 1,
+    far: 130,
+    left: -radius,
+    right: radius,
+    top: radius,
+    bottom: -radius,
+  })
+  shadow.updateProjectionMatrix()
+  village.setNight(night)
+  renderer.setScissor(left, innerHeight - top - h, w, h)
+  renderer.setViewport(left, innerHeight - top - h, w, h)
+  renderer.render(scene, camera)
+}
+
+if (study === 'proof') {
+  const top = Math.floor(innerHeight * 0.674)
+  const width = Math.floor((innerWidth - 6) / 3)
+  render('station', 0, 0, innerWidth, top)
+  for (const [i, name] of ['church', 'detail', 'evening'].entries())
+    render(name, i * (width + 3), top + 3, width, innerHeight - top - 3)
+} else render(study)
+document.title = 'Ready · ' + study + ' · ' + pieces.length + ' models'
+</script>
+</body>

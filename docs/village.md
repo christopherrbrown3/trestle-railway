@@ -1,0 +1,51 @@
+# Lichtensee village
+
+The [scenery kit](../src/village/index.ts) builds static Three.js models in prototype metres. The editor stores plain placements. Resolve ground elevation and any lift before passing the final world coordinates to the kit. Local Y is up, the main doorway faces +Z and yaw is in radians about +Y. The postal van faces +X. The centre of the building walls sets the horizontal origin.
+
+```ts
+const village = createVillage([
+  { kind: 'station', x: 120, y: 26.4, z: 52.9, seed: 782 },
+  ...[92, 104, 116, 128, 140, 152].map(x => ({
+    kind: 'platform' as const, x, y: 26, z: 59.3
+  })),
+])
+scene.add(village.root)
+await village.ready
+village.setNight(0.8)
+// Call village.dispose() when replacing this group.
+```
+
+`VillagePlacement` also accepts `yaw`, `scale` and `seed`, defaulting to 0, 1 and 1. Use positive uniform scales. `villageFootprints` gives conservative centred envelopes for all solid parts, including overhangs and entrance steps. Soft shadows and light pools can extend beyond these bounds.
+
+| Kind | Width × depth × height (m) |
+| --- | --- |
+| station | 20.4 × 13.8 × 11 |
+| platform | 12 × 5 × 0.4 |
+| chalet | 10 × 8 × 9.3 |
+| inn | 14 × 10 × 12.6 |
+| church | 11 × 16 × 25 |
+| shed | 7 × 5 × 4.6 |
+| van | 4.4 × 1.9 × 2.1 |
+| lamp | 0.55 × 1.15 × 3.8 |
+| bench | 2 × 0.7 × 1 |
+| traveler | 1 × 0.7 × 1.8 |
+| luggage | 1.2 × 0.8 × 0.5 |
+| fence | 4 × 0.4 × 1.2 |
+
+For the straight platform road at z = 64, the deck edge is z = 61.8, 2.2 m from the rail centre. Repeat modules every 12 m. The 16 × 7.8 m station wall meets the back edge of the deck. The canopy extends to local z = 6.85. Place the station and loose platform props 0.4 m above the module origin. With the field 0.51 m below the running surface, the station and platform masonry extend 1.1 m and 0.65 m below their respective origins. The other houses have about 0.55 m of buried footing and need level sites.
+
+The kit combines geometry by finish in 128 m cells. All cells share materials. The 40 village placements in the original Lichtensee layout use 178,102 triangles, 46 batches before culling and 13.22 MiB of geometry buffers. The daylight setting hides the glow batch. Night blend is clamped to 0–1 and changes selected windows, lamps, floor pools, signs and dials without adding lights. Clocks and timetable are static scenery. Window reflections are painted into the glass map. The producer supplies the environment, terrain, rail infrastructure and moving train.
+
+## Sources and private inspection
+
+Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned Manrope variable font under its [SIL OFL licence](../public/notices/manrope.txt). Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes eleven local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
+
+The [private WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
+
+```sh
+mkdir -p output/village
+cp tools/village/study.html output/village/study.html
+npm run dev -- --port 4283 --strictPort
+```
+
+Open `http://127.0.0.1:4283/output/village/study.html` at 1161 × 789 CSS pixels for the composite. Capture at JPEG quality 64. For individual views append `?view=cab`, `station`, `detail`, `evening`, `village`, `church`, `chalet`, `inn`, `shed` or `van` as the view value. The cab study places the lens 2.86 m above rail level on the platform road. These are stationary lighting and scale studies. A moving cab run, terrain joins and physical Safari and touch-device testing remain integration checks.
