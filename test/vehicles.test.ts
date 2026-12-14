@@ -230,3 +230,62 @@ test('flatbed carries a textured timber stack inside its loading gauge', () => {
     assert.ok(span.x >= 8.3 && span.y >= 1.5 && span.z >= 2)
   }
 })
+
+for (const kind of ['electric', 'diesel'] as const) {
+  test(`${kind} cab controls move independently and cylinder pressure builds and releases gradually`, () => {
+    const engine = new VehicleModel(kind, sources[kind])
+    const second = new VehicleModel(kind, sources[kind])
+    const control = { direction: 1 as const, brake: false, speed: 10, throttle: 0.65, lights: true }
+    const pilot = (label: string, model = engine) =>
+      mesh(model.body, `Pilot${label}_PilotLights`).material
+    const gauge = node(engine.body, 'BrakeGauge_Instruments')
+    const air = node(engine.body, 'AirGauge_Instruments')
+    engine.setControls(control, 0)
+    assert.ok(pilot('V').emissiveIntensity > 0 && pilot('LAMP').emissiveIntensity > 0)
+    assert.equal(pilot('R').emissiveIntensity, 0)
+    assert.equal(pilot('V', second).emissiveIntensity, 0)
+    const off = gauge.rotation.z,
+      fullAir = air.rotation.z
+    const brake = { ...control, brake: true, lights: false }
+    engine.setControls(brake, 0.15)
+    const half = gauge.rotation.z
+    engine.setControls(brake, 1)
+    const on = gauge.rotation.z
+    assert.ok(on < half && half < off && air.rotation.z > fullAir)
+    assert.ok(pilot('P').emissiveIntensity > 0 && pilot('0').emissiveIntensity > 0)
+    assert.equal(pilot('LAMP').emissiveIntensity, 0)
+    assert.ok(node(engine.body, 'ToggleP_Alloy').rotation.x < 0)
+    assert.ok(node(engine.body, 'ToggleL_Alloy').rotation.x > 0)
+    engine.setControls({ ...control, direction: -1, speed: -2 }, 0.4)
+    assert.ok(pilot('R').emissiveIntensity > 0 && gauge.rotation.z > on)
+    assert.equal(pilot('V').emissiveIntensity, 0)
+    assert.equal(pilot('P').emissiveIntensity, 0)
+    assert.ok(node(engine.body, 'ToggleP_Alloy').rotation.x > 0)
+    let count = 0
+    pilot('R').addEventListener('dispose', () => count++)
+    engine.dispose()
+    engine.dispose()
+    second.dispose()
+    assert.equal(count, 1)
+  })
+}
+test('only the outside ends carry lamps, reversing changes white head to red marker', () => {
+  const loco = new VehicleModel('electric', sources.electric)
+  const helper = new VehicleModel('diesel', sources.diesel)
+  const wagon = new VehicleModel('boxcar', sources.boxcar)
+  const nose = mesh(loco.body, 'Body_FrontLights').material
+  const tail = mesh(wagon.body, 'Body_RearLights').material
+  for (const dir of [1, -1] as const) {
+    loco.setLights(true, dir, false, true)
+    helper.setLights(true, dir, false, false)
+    wagon.setLights(true, dir, true, false)
+    assert.equal(mesh(helper.body, 'Body_FrontLights').material.emissiveIntensity, 0)
+    assert.equal(mesh(helper.body, 'Body_RearLights').material.emissiveIntensity, 0)
+    assert.equal(mesh(loco.body, 'Body_RearLights').material.emissiveIntensity, 0)
+    assert.equal(mesh(wagon.body, 'Body_FrontLights').material.emissiveIntensity, 0)
+    assert.ok(nose.emissiveIntensity > 0 && tail.emissiveIntensity > 0)
+    assert.equal(nose.emissive.getHex(), dir === 1 ? 0xffdda0 : 0xff1809)
+    assert.equal(tail.emissive.getHex(), dir === -1 ? 0xffdda0 : 0xff1809)
+  }
+  for (const car of [loco, helper, wagon]) car.dispose()
+})
