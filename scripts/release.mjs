@@ -122,6 +122,21 @@ export function zip(entries, date) {
   return Buffer.concat([...locals, directory, end])
 }
 
+/** Name of the per-file checksum list at the package root. */
+export const MANIFEST = 'app.sha256'
+
+/** One "hash  app/path" line per packaged app file, sorted, for shasum -a 256 -c. */
+export function manifest(dist, files) {
+  return files
+    .map(
+      (file) =>
+        `${createHash('sha256')
+          .update(readFileSync(join(dist, file)))
+          .digest('hex')}  app/${file}\n`,
+    )
+    .join('')
+}
+
 function readme(version, commit) {
   return `Trestle ${version} · private build ${commit}
 
@@ -143,6 +158,7 @@ Saved layouts belong to the browser and the exact address http://127.0.0.1:4272/
 that address and keep this folder anywhere you like. If the port is busy, Trestle stops and
 says so without touching the other program. Options: node launcher.mjs --help
 
+To check the app files, run in this folder:  shasum -a 256 -c app.sha256
 Third-party licenses are in app/notices/. Private: do not redistribute.
 `
 }
@@ -185,6 +201,7 @@ function main() {
     }
     entries.push({ name: `${top}/app/${file}`, data: readFileSync(join(dist, file)) })
   }
+  entries.push({ name: `${top}/${MANIFEST}`, data: Buffer.from(manifest(dist, files)) })
   const archive = zip(entries, date)
   mkdirSync(out, { recursive: true })
   const target = join(out, `trestle-${pkg.version}-${label}.zip`)
