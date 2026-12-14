@@ -1,3 +1,4 @@
+import { festoon, firTree, skis, wreath } from './festive.ts'
 import {
   boarding,
   chimney,
@@ -12,6 +13,7 @@ import {
 } from './joinery.ts'
 import { clock, sign } from './prints.ts'
 import { bench, cart, luggage, pendant, traveler } from './props.ts'
+import { dust, snowSlope } from './snow.ts'
 import {
   bone,
   brass,
@@ -42,8 +44,8 @@ export function platform(b: Workshop) {
 
 function counter(b: Workshop) {
   for (const s of sides) {
-    windowFrame(b, s * 6.69, 1.676, 1.241, 1.487, undefined, false, forest)
-    windowFrame(b, s * 2.59, 1.728, 1.553, 1.471, undefined, false, forest)
+    windowFrame(b, s * 6.69, 1.676, 1.241, 1.487, undefined, false, forest, true)
+    windowFrame(b, s * 2.59, 1.728, 1.553, 1.471, undefined, false, forest, true)
     door(b, s * 4.652, 1.267, 2.442)
   }
   door(b, 0, 1.896, 2.59, spruce, 2)
@@ -100,6 +102,7 @@ function canopy(b: Workshop) {
     5.325,
     0,
     () => {
+      if (b.winter) b.at(0, 0, -1.477, 0, () => snowSlope(b, 15.994, 2.955, 0.124, 0))
       b.box('fir', 0x9a684a, 0, 0, 0, 15.882, 0.103, 2.924)
       b.box('metal', 0x647673, 0, 0.085, 0, 15.954, 0.081, 2.955)
       for (let i = 0; i <= 25; i++)
@@ -165,24 +168,31 @@ function steps(b: Workshop, w: number) {
 }
 
 export function station(b: Workshop) {
+  const timber = b.winter ? 0x794637 : 0x9f6847
+  const shutters = b.winter ? 0x883736 : 0x47765d
   facades(b, 16, wall * 2, (w, i) => {
     plaster(b, w, 3.865, cream, 0.654, 1.1)
-    boarding(b, w, 3.865, eave, 0x9f6847)
+    boarding(b, w, 3.865, eave, timber)
     if (i % 2) {
-      gable(b, w, eave, peak, 0x9f6847)
+      gable(b, w, eave, peak, timber)
       for (const s of sides) {
         windowFrame(b, s * 2.326, 1.78, 1.127, 1.555, forest, false, forest)
-        windowFrame(b, s * 1.785, 5.659, 1.118, 1.385, 0x48785e, true)
+        windowFrame(b, s * 1.785, 5.659, 1.118, 1.385, b.winter ? shutters : 0x48785e, true)
       }
       door(b, 0, 1.566, 2.464, forest, 2)
       steps(b, 2.28)
       sign(b, 'station', 0, 7.561, 0.259, 4.267)
+      if (b.winter) {
+        dust(b, 0, 2.954, 0.453, 2.413, 0.933, 0.127)
+        wreath(b, 0, 5.397, 0.224)
+        festoon(b, 0, 2.837, 0.918, 2.227, 1, 0.124)
+      }
       b.box('metal', spruce, 0, 2.887, 0.437, 2.351, 0.136, 0.941)
       for (const s of sides)
         b.beam('metal', spruce, [s * 0.959, 2.333, 0.065], [s * 0.959, 2.886, 0.738], 0.066)
     } else {
       for (const x of [-6.28, -3.129, 0, 3.129, 6.28]) {
-        windowFrame(b, x, 5.719, 1.204, 1.486, 0x47765d, true)
+        windowFrame(b, x, 5.719, 1.204, 1.486, shutters, true)
       }
       if (i === 0) counter(b)
       else {
@@ -217,4 +227,15 @@ export function station(b: Workshop) {
   b.at(2.708, 0, 4.737, halfTurn - 0.43, () => traveler(b), 0, 0, 0.95)
   b.at(3.043, 0, 6.147, 0.28, () => traveler(b, true))
   b.at(6.209, 0, 4.983, -0.18, () => cart(b))
+  if (b.winter) {
+    // High points over the clock brackets keep both faces clear.
+    for (const s of sides) {
+      festoon(b, s * 3.547, 3.19, 6.837, 3, 1, 0.236)
+      const span = s === 1 ? 2.874 : 1.801
+      festoon(b, s * (5.047 + span / 2), 3.19, 6.837, span, 1, span * 0.08)
+      festoon(b, s * 5.037, 6.773, 4.509, 5.696, 2, 0.183, 0.033)
+    }
+    b.at(-7.615, 0, 5.539, 0, () => firTree(b))
+    b.at(7.471, 0, 4.384, -0.171, () => skis(b))
+  }
 }

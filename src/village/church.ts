@@ -1,5 +1,6 @@
 import { facades, gable, pitchedRoof, plaster } from './joinery.ts'
 import { clock } from './prints.ts'
+import { dust, snow } from './snow.ts'
 import {
   bone,
   brass,
@@ -56,6 +57,7 @@ function arch(
     b.box('granite', bone, edge, base + 0.119, 0.092, border + 0.064, 0.238, 0.188)
   }
   b.box('lime', bone, x, base - 0.013, 0.083, 2 * r + 0.469, 0.151, 0.214)
+  if (b.winter && kind !== 'portal') dust(b, x, base + 0.061, 0.128, 2 * r + 0.486, 0.158, 0.083)
   if (kind === 'window') {
     for (const s of sides) {
       b.glass(x + s * r * 0.491, base + h / 2, 0.049, r * 0.852, h - 0.081, 3)
@@ -148,6 +150,17 @@ function steeple(b: Workshop) {
         [1.204, 15.829, 1.204],
         [-1.204, 15.829, 1.204],
       )
+      if (b.winter) {
+        b.face(
+          'lime',
+          snow,
+          [-2.188, 15.296, 2.188],
+          [2.188, 15.296, 2.188],
+          [1.287, 15.953, 1.287],
+          [-1.287, 15.953, 1.287],
+        )
+        b.panel('lime', 0xc8dce8, 0, 15.211, 2.188, 4.376, 0.171)
+      }
       b.beam('metal', 0x738a76, [2.167, 15.176, 2.167], [1.198, 15.852, 1.198], 0.062)
     })
   }
