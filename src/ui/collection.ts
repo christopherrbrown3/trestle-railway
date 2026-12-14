@@ -23,6 +23,7 @@ import {
   nameProblem,
   Previews,
   planSvg,
+  saveMakingRoom,
   when,
 } from './collection-model.ts'
 import { errorText, icon, type Panels, safe, saveBlob } from './common.ts'
@@ -333,16 +334,27 @@ export class Collection {
           title = copyName(name, taken)
         }
         const layout: Layout = { ...this.game.layout, name: title }
-        const id = this.shelf.save(layout, copy ? undefined : this.current.id)
+        const { id, freed } = saveMakingRoom(
+          this.shelf,
+          this.previews,
+          layout,
+          copy ? undefined : this.current.id,
+        )
         this.game.layout.name = title
         this.current = { id, name: title }
         this.dirty = false
+        // Never leave the previous photograph on a layout that has changed.
+        this.previews.remove(id)
         const shot = await this.thumbnail()
         if (shot) this.previews.set(id, shot)
         const world = document.querySelector('#world')
         if (world) world.textContent = title
         this.panels.close()
-        this.panels.toast(copy ? `Saved a copy as ${title}` : `Saved ${title}`)
+        const saved = copy ? `Saved a copy as ${title}` : `Saved ${title}`
+        this.panels.toast(
+          freed ? `${saved}. Older photographs were cleared to make room.` : saved,
+          freed ? 5200 : undefined,
+        )
         if (then) await then()
         return
       }
