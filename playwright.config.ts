@@ -17,7 +17,7 @@ export default defineConfig<Probe>({
   webServer: [
     { command: 'npm run preview -- --port 4273 --strictPort', url: site },
     {
-      command: `npx vite build --mode e2e --outDir ${out} --emptyOutDir --logLevel warn && npx vite preview --host 127.0.0.1 --outDir ${out} --port 4274 --strictPort`,
+      command: `npx vite build --mode e2e --outDir ${out} --emptyOutDir --logLevel warn && npx vite preview --host 127.0.0.1 --outDir ${out} --port 4274 --strictPort --bypass-lock`,
       url: probe,
     },
   ],
