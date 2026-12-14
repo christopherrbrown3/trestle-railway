@@ -1141,7 +1141,10 @@ export class Editor {
       marks,
       label: {
         at: { x: g.x, y: g.y, z: g.z },
-        text: tone === 'flatten' ? `Level ${metres(level)}` : `${BRUSHES[this.brush]} · ${radius} m`,
+        text:
+          tone === 'flatten'
+            ? `Level ${metres(level)}`
+            : `${BRUSHES[this.brush]} · ${radius} m · Height ${metres(game.field.at(g.x, g.z))}`,
         tone: 'ghost',
       },
     }

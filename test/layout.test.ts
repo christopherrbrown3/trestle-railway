@@ -1,7 +1,31 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { RailGraph } from '../src/rail/index.ts'
 import { elevation, watercourse } from '../src/world/elevation.ts'
+import { Field } from '../src/world/field.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
+
+test('a new tunnel in a meadow keeps clearance under a rounded ridge and honours raised ground', () => {
+  const plan = emptyLayout()
+  plan.network.nodes = [
+    { id: 'a', x: -32, y: 5.51, z: 0 },
+    { id: 'b', x: 32, y: 5.51, z: 0 },
+  ]
+  plan.network.tracks = [{ id: 'bore', a: 'a', b: 'b', structure: 'tunnel' }]
+  const rails = new RailGraph(plan.network)
+  const hill = new Field(plan, rails)
+  for (let x = -30; x <= 30; x++) assert.ok(hill.at(x, 0) > 13)
+  assert.ok(hill.at(0, 0) > hill.at(0, 10) + 2)
+  assert.ok(hill.at(0, 0) > hill.at(-31, 0) + 2)
+  assert.equal(hill.at(0, 26), 5)
+  plan.strokes.push({ x: 0, z: 0, radius: 12, delta: 8 })
+  const raised = new Field(plan, rails, hill)
+  assert.ok(raised.at(0, 0) > hill.at(0, 0) + 1)
+  plan.network.tracks.length = 0
+  const clear = new Field(plan, new RailGraph(plan.network), raised)
+  assert.equal(clear.at(0, 0), 13)
+  assert.equal(clear.at(18, 0), 5)
+})
 
 test('Lichtensee is connected with two switches and fully independent working copies', () => {
   const a = lichtensee(),

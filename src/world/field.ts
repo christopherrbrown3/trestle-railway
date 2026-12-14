@@ -130,6 +130,7 @@ export class Field {
   }
   private grade(graph: Alignment) {
     const n = this.heights.length
+    const meadow = this.layout.land === 'plain'
     const rule = new Uint8Array(n),
       along = new Float32Array(n),
       trackY = new Float32Array(n)
@@ -140,7 +141,7 @@ export class Field {
       for (let j = 0; j <= count; j++) {
         const s = (j * len) / count
         const { position: p, tangent: t } = graph.sample({ track: track.id, dir: 1, s })
-        this.each(p.x, p.z, 14, (i, dx, dz) => {
+        this.each(p.x, p.z, meadow && mode === 3 ? 25 : 14, (i, dx, dz) => {
           const d = Math.sqrt(dx * dx + dz * dz)
           if (d >= this.rail[i]) return
           this.rail[i] = d
@@ -154,7 +155,8 @@ export class Field {
     const w = this.stride
     for (let i = 0; i < n; i++) {
       const d = this.rail[i]
-      if (d >= 14) continue
+      const hill = meadow && rule[i] === 3 && along[i] >= 0
+      if (d >= (hill ? 25 : 14)) continue
       const y = trackY[i] - 0.51
       const weight = smooth(11, 2.65, d)
       const height = this.heights[i]
@@ -165,6 +167,21 @@ export class Field {
         // cutaway triangles at the mouth. Its front face masks the terrain seam.
         this.portal[i] = s < 1.6 && d < 3.1 ? 1 : 0
         const minRoof = y + 8.31 + variation * 0.25
+        if (hill) {
+          // A tunnel through a meadow needs its own hill. Keep the portal
+          // lip fixed, broaden the flanks behind it and blend sculpted
+          // relief into a rounded crest, never below the lining.
+          const x = i % w,
+            z = Math.floor(i / w)
+          const ridge = fbm(x * 0.074, z * 0.074)
+          const inland = smooth(0.5, 16, s)
+          const width = mix(12, 21 + 3.2 * ridge, inland)
+          const rise = (1.8 + 3.7 * inland + ridge * 2.6) * smooth(width - 4, 0, d)
+          const cap = minRoof + rise + clamp((height - 5) * 0.27, 0, 2.7) * inland
+          const bank = mix(height, max(height, cap), smooth(width, 3.7, d))
+          this.heights[i] = mix(mix(height, minRoof, smooth(13, 4.1, d)), bank, smooth(0, 4, s))
+          continue
+        }
         const cap = mix(minRoof, max(minRoof, height), smooth(3, 12, s))
         this.heights[i] = mix(height, cap, smooth(13, 4.1, d))
         continue
