@@ -1,6 +1,7 @@
 import {
   Group,
   type MeshStandardMaterial,
+  PointLight,
   Raycaster,
   Scene,
   SphereGeometry,
@@ -10,6 +11,7 @@ import {
 } from 'three'
 import {
   RailGraph,
+  STOCK,
   setSwitch,
   stepTrains,
   switchLocked,
@@ -169,14 +171,20 @@ class Table {
         const pose = stock.poses[i]
         car.pose(pose.front, pose.rear, stock.distance)
         car.setSpeed(train.speed)
-        car.setLights(train.lights, train.direction, i === cars.length - 1)
+        car.setLights(train.lights, train.direction, i === cars.length - 1, i === 0)
+        car.setControls(train, dt)
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
       }
       if (train.vehicles[0] === 'diesel')
         this.weather.engine(cars[0].body, dt, train.speed, train.throttle)
       if (train.id === id)
-        subject = { train, pose: stock.poses[0], eye: cars[0].eye.getWorldPosition(v()) }
+        subject = {
+          train,
+          pose: stock.poses[0],
+          tail: stock.poses.at(-1),
+          eye: cars[0].eye.getWorldPosition(v()),
+        }
     }
     for (const { lamp, node } of this.signals) {
       const color = switchLocked(this.graph, this.layout.trains, node)
@@ -212,6 +220,7 @@ export class Railway {
   readonly overlays = new Group()
   private table!: Table
   private lamp = new SpotLight(0xffdc9d, 0, 59, 0.36, 0.65, 1.55)
+  private deskLight = new PointLight(0xffcc90, 0, 1.82, 1.8)
   private ray = new Raycaster()
   private loadId = 0
   private seconds = 0
@@ -232,7 +241,7 @@ export class Railway {
     this.film = film
     this.maps = maps
     this.sky = new Sky(this.scene, maps, film.renderer)
-    this.scene.add(this.overlays, this.lamp, this.lamp.target)
+    this.scene.add(this.overlays, this.lamp, this.lamp.target, this.deskLight)
     document.addEventListener('visibilitychange', () => {
       this.previous = 0
       if (this.audio.enabled) void this.audio.set(false)
@@ -381,9 +390,17 @@ export class Railway {
       const t = frame(pose.position, pose.tangent)
       const sign = train.direction
       const under = smooth(2, 6, this.field.at(t.origin.x, t.origin.z) - t.origin.y)
-      this.lamp.position.copy(at(t, 0, 2.48, sign * (train.vehicles[0] === 'electric' ? 6.05 : 5.08)))
-      this.lamp.target.position.copy(at(t, 0, 0.5, sign * 25))
-      this.lamp.intensity = train.lights ? 25 + max(under, this.sky.night) * 177 : 0
+      const first = sign < 0 && target.tail ? target.tail : pose
+      const front = first === pose ? t : frame(first.position, first.tangent)
+      const cover = smooth(2, 6, this.field.at(front.origin.x, front.origin.z) - front.origin.y)
+      this.lamp.position.copy(at(front, 0, 2.48, sign * (STOCK[first.vehicle].length * 0.5 + 0.08)))
+      this.lamp.target.position.copy(at(front, 0, 0.5, sign * 25))
+      this.lamp.intensity = train.lights ? 25 + max(cover, this.sky.night) * 177 : 0
+      this.deskLight.position
+        .copy(target.eye)
+        .addScaledVector(t.up, 0.18)
+        .addScaledVector(t.ahead, 0.22)
+      this.deskLight.intensity = this.rig.inCab ? 0.12 + 0.48 * max(under, this.sky.night) : 0
       if (this.audio.enabled) {
         const listener = this.camera.position
         const offset = t.origin.clone().sub(listener)
@@ -403,6 +420,7 @@ export class Railway {
       }
     } else {
       this.lamp.intensity = 0
+      this.deskLight.intensity = 0
       this.audio.update({
         speed: 0,
         distance: 180,

@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { Point, Vehicle } from '../rail/types.ts'
+import type { Point, Train, Vehicle } from '../rail/types.ts'
 
 type Pivot = { position: Point; tangent: Point }
 const loader = new GLTFLoader()
@@ -93,6 +93,73 @@ function face(object: Object3D, tangent: Point) {
   object.quaternion.setFromRotationMatrix(basis.makeBasis(axis, up, right))
 }
 
+const jewels = {
+  R: 0xff270a,
+  '0': 0xff9d0e,
+  V: 0x2bef78,
+  BAT: 0x40dba2,
+  LAMP: 0xffb839,
+  P: 0xff270c,
+} as const
+
+type Controls = Pick<Train, 'direction' | 'speed' | 'throttle' | 'brake' | 'lights'>
+
+/** The drawing planes in the Blender model put each moving part on a local axis. */
+class CabPanel {
+  private brake: Object3D
+  private air: Object3D
+  private parking: Object3D
+  private lighting: Object3D
+  private lamps: Record<string, MeshStandardMaterial> = {}
+  private pressure?: number
+  constructor(body: Object3D) {
+    this.brake = requireNode(body, 'BrakeGauge_Instruments')
+    this.air = requireNode(body, 'AirGauge_Instruments')
+    this.parking = requireNode(body, 'ToggleP_Alloy')
+    this.lighting = requireNode(body, 'ToggleL_Alloy')
+    for (const [key, tint] of Object.entries(jewels)) {
+      const bulb = requireNode(body, `Pilot${key}_PilotLights`) as Mesh
+      const paint = (bulb.material as MeshStandardMaterial).clone()
+      paint.emissive.setHex(tint)
+      // A frosted dome is thickest at the rim. Let the centre glow through.
+      paint.onBeforeCompile = (program) => {
+        program.fragmentShader = program.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           totalEmissiveRadiance *= .063 + 1.16*pow(max(0.,dot(normal,normalize(vViewPosition))),3.4);`,
+        )
+      }
+      paint.emissiveIntensity = 0
+      bulb.material = paint
+      this.lamps[key] = paint
+    }
+  }
+  update(train: Controls, dt: number) {
+    const { direction, brake, lights, throttle, speed } = train
+    const slowing = speed * direction < -0.02
+    const demand = brake ? 1 : slowing ? 0.71 : 0
+    // Indicate service effort with a short fill/release lag. The running model
+    // controls braking independently of this visual pressure approximation.
+    const old = this.pressure ?? demand
+    this.pressure = demand + (old - demand) * Math.exp(-dt * (demand > old ? 4.6 : 2.8))
+    const angle = (bars: number) => Math.PI * (0.75 - bars * 0.25)
+    this.brake.rotation.z = angle(4.75 * this.pressure)
+    this.air.rotation.z = angle(5.36 - 0.91 * this.pressure)
+    this.parking.rotation.x = brake ? -0.99 : 0.99
+    this.lighting.rotation.x = lights ? -0.99 : 0.99
+    const idle = brake || throttle === 0
+    this.lamps.R.emissiveIntensity = !idle && direction === -1 ? 2.2 : 0
+    this.lamps['0'].emissiveIntensity = idle ? 1.6 : 0
+    this.lamps.V.emissiveIntensity = !idle && direction === 1 ? 1.65 : 0
+    this.lamps.BAT.emissiveIntensity = 0.45
+    this.lamps.LAMP.emissiveIntensity = lights ? 1.3 : 0
+    this.lamps.P.emissiveIntensity = brake ? 2.2 : 0
+  }
+  dispose() {
+    for (const paint of Object.values(this.lamps)) paint.dispose()
+  }
+}
+
 export class VehicleModel {
   readonly root: Group
   readonly body: Object3D
@@ -107,6 +174,7 @@ export class VehicleModel {
   private readonly glow?: SpriteMaterial
   private readonly release: () => void
   private readonly powered: boolean
+  private readonly panel?: CabPanel
   private disposed = false
 
   constructor(kind: Vehicle, source: Group, release: () => void = () => {}) {
@@ -148,6 +216,7 @@ export class VehicleModel {
       }
     })
     if (this.powered) {
+      this.panel = new CabPanel(this.body)
       for (const end of ['Front', 'Rear']) {
         const lights = ['L', 'R', 'T'].map((suffix) => {
           const lamp = requireNode(this.body, `${end}Lamp${suffix}`)
@@ -183,6 +252,10 @@ export class VehicleModel {
     this.needle.rotation.z = Math.PI * (0.75 - 1.5 * fraction)
   }
 
+  setControls(train: Controls, dt: number) {
+    this.panel?.update(train, dt)
+  }
+
   /** Select a stable seating arrangement by carriage index. */
   setPassengers(index: number) {
     for (const group of this.passengers) {
@@ -194,16 +267,17 @@ export class VehicleModel {
     this.finishes.get('Enamel')?.color.set(color)
   }
 
-  setLights(enabled: boolean, direction: 1 | -1 = 1, tail = false) {
+  setLights(enabled: boolean, direction: 1 | -1 = 1, tail = this.powered, lead = this.powered) {
     for (const end of ['Front', 'Rear']) {
-      const head = end === (direction === 1 ? 'Front' : 'Rear')
-      const active = enabled && (this.powered ? head : tail && end === 'Rear')
+      const outside = end === 'Front' ? lead : tail
+      const head = direction === 1 ? end === 'Front' : end === 'Rear'
+      const active = enabled && outside && (head || !lead || !tail)
       const lamps = this.finishes.get(`${end}Lights`)
       if (lamps) {
-        lamps.emissive.setHex(this.powered ? 0xffdda0 : 0xff1809)
-        lamps.emissiveIntensity = active ? (this.powered ? 5.5 : 2.9) : 0
+        lamps.emissive.setHex(head ? 0xffdda0 : 0xff1809)
+        lamps.emissiveIntensity = active ? (head ? 5.5 : 2.9) : 0
       }
-      for (const sprite of this.flares.get(end) ?? []) sprite.visible = active
+      for (const sprite of this.flares.get(end) ?? []) sprite.visible = active && head
     }
   }
 
@@ -231,6 +305,7 @@ export class VehicleModel {
     if (this.disposed) return
     this.disposed = true
     this.root.removeFromParent()
+    this.panel?.dispose()
     this.glow?.map?.dispose()
     this.glow?.dispose()
     for (const material of this.finishes.values()) material.dispose()

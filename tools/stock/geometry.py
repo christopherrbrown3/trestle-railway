@@ -25,6 +25,7 @@ FINISH = {
     "Chassis": ("ffffff", 0.48, 0.43, 1),
     "Glass": ("ffffff", 0.145, 0.3, 0.41),
     "Instruments": ("ffffff", 0.48, 0.04, 1),
+    "PilotLights": ("ffffff", 0.23, 0.08, 1),
     "DialGlass": ("ffffff", 0.088, 0.61, 0.29),
     "Interior": ("ffffff", 0.61, 0, 1),
     "CeilingLights": ("ffffff", 0.27, 0.15, 1),

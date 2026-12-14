@@ -99,8 +99,9 @@ def gauge(x,y,r,speedometer=False,front=False,brake=False):
                 panel((0,-r*0.611,0.004),(r*0.744,r*0.189),RUBBER)
                 frame((0,-r*0.611,0.005),(r*0.744,r*0.189),r*0.014,ALLOY,"Alloy",r=0)
                 legend("10614",0,-r*0.611,0.006,r*0.103)
-        if speedometer and front:
-            with local_part("Speedometer",(0,0,0.008),"Body"):
+        if front:
+            name = "Speedometer" if speedometer else "BrakeGauge" if brake else "AirGauge"
+            with local_part(name,(0,0,0.008),"Body"):
                 needle(r)
         else:
             a = -1.344 if brake else 0.564
@@ -113,6 +114,23 @@ def gauge(x,y,r,speedometer=False,front=False,brake=False):
             # The convex crystal catches a soft reflection as the cab turns.
             revolve((0,0,0),[(0.014,r*0.934),(0.017,r*0.752),(0.019,r*0.387),
                              (0.0194,r*0.14)],"768789","DialGlass",n)
+
+
+def pilot(x, y, row, column, front):
+    """Recessed jewel, nickel trim, dark inner seal and a domed cover."""
+    label = (("R","0","V"),("BAT","LAMP","P"))[row][column]
+    tint = (("a32d18","eb9a24","19884d"),("32695f","cf8724","ad311c"))[row][column]
+    revolve((x,y,0),[(0,0.036),(0.007,0.036),(0.012,0.032),(0.012,0.026)],
+            "87816f","Alloy",20,False)
+    revolve((x,y,0.011),[(0,0.027),(0.004,0.026),(0.004,0.023)],
+            "292520","Satin",20,False)
+    if front:
+        with local_part("Pilot"+label,(x,y,0.012),"Body"):
+            revolve((0,0,0),[(0,0.023),(0.005,0.022),(0.009,0.019),
+                 (0.012,0.014),(0.014,0.008),(0.0145,0.003)],tint,"PilotLights",24)
+        legend(label,x,y-0.051,0.001,0.013)
+    else:
+        disk((x,y,0.014),0.023,tint,"Satin",14)
 
 
 def panel_controls(front):
@@ -130,22 +148,22 @@ def panel_controls(front):
             legend(label,x,0.119,0.0013,0.012)
     for j in range(3):
         for i in range(2):
-            x,y = -0.589+j*0.104,0.071-i*0.121
-            revolve((x,y,0),[(0,0.036),(0.008,0.035),(0.012,0.029)],
-                    "69695c","Alloy",14)
-            revolve((x,y,0.012),[(0,0.025),(0.009,0.022),(0.013,0.014)],
-                    ("b93a1f","d79a35","418160")[(j+i)%3],"Instruments",16)
-            if front:
-                label = (("R","0","V"),("BAT","SAND","P"))[i][j]
-                legend(label,x,y-0.051,0.001,0.013)
+            pilot(-0.589+j*0.104,0.071-i*0.121,i,j,front)
     for j,label in enumerate(("P","S","L")):
         x = 0.477+j*0.073
         revolve((x,0.024,0),[(0,0.028),(0.007,0.027),(0.011,0.024)],
                 NICKEL,"Alloy",12)
-        direction = 1 if j!=1 else -1
-        rod((x,0.024,0.012),(x,0.024+0.059*direction,0.042),0.009,NICKEL,n=9)
-        rod((x,0.024+0.029*direction,0.029),(x,0.024+0.068*direction,0.046),
-            0.014,"27201b",n=10)
+        if front and j!=1:
+            with local_part("Toggle"+label,(x,0.024,0.012),"Body"):
+                revolve((0,0,0),[(0,0.009),(0.05,0.009)],NICKEL,"Alloy",10)
+                revolve((0,0,0),[(0.032,0.012),(0.035,0.014),(0.074,0.014),(0.077,0.01)],
+                        "3b2b20","Alloy",12)
+                disk((0,0,0.0775),0.006,NICKEL,"Alloy",12)
+        else:
+            direction = 1 if j!=1 else -1
+            rod((x,0.024,0.012),(x,0.024+0.059*direction,0.042),0.009,NICKEL,n=9)
+            rod((x,0.024+0.029*direction,0.029),(x,0.024+0.068*direction,0.046),
+                0.014,"27201b",n=10)
         panel((x,-0.084,0.002),(0.057,0.035),BLACK)
         if front:
             legend(label,x,-0.084,0.003,0.019)
