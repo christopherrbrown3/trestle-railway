@@ -1,0 +1,529 @@
+/* Builder: a brass and spruce workbench below the scene, and a drawn plan on top of it. */
+
+#editor-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  --ok: #f6d391;
+  --bad: #ff734f;
+  --select: #fff3cf;
+  --ghost: rgba(250, 246, 230, 0.75);
+  --raise: #f6d391;
+  --lower: #9fd0e6;
+  --flatten: #cfe3b8;
+}
+#editor-overlay .band {
+  stroke-opacity: 0.32;
+}
+#editor-overlay .rail {
+  stroke-width: 2.6;
+  stroke-dasharray: 8 5;
+  filter: drop-shadow(0 1px 1px rgba(4, 12, 9, 0.7));
+}
+#editor-overlay .line {
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 1px rgba(4, 12, 9, 0.6));
+}
+#editor-overlay .line.dashed {
+  stroke-width: 1.3;
+  stroke-dasharray: 4 4;
+  stroke-opacity: 0.8;
+}
+#editor-overlay .area {
+  stroke-width: 2;
+  fill-opacity: 0.2;
+  filter: drop-shadow(0 1px 1px rgba(4, 12, 9, 0.6));
+}
+#editor-overlay .dot {
+  stroke-width: 2.4;
+  fill: #10211e;
+  fill-opacity: 0.6;
+}
+#editor-overlay .dot.diamond,
+#editor-overlay path.dot {
+  fill-opacity: 0.85;
+}
+#editor-overlay .pulse {
+  animation: ed-pulse 1.3s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes ed-pulse {
+  50% {
+    transform: scale(1.45);
+    stroke-opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #editor-overlay .pulse {
+    animation: none;
+  }
+}
+#editor-overlay .ok {
+  stroke: var(--ok);
+  fill: var(--ok);
+}
+#editor-overlay .bad {
+  stroke: var(--bad);
+  fill: var(--bad);
+}
+#editor-overlay .select {
+  stroke: var(--select);
+  fill: var(--select);
+}
+#editor-overlay .ghost {
+  stroke: var(--ghost);
+  fill: var(--ghost);
+}
+#editor-overlay .raise {
+  stroke: var(--raise);
+}
+#editor-overlay .lower {
+  stroke: var(--lower);
+}
+#editor-overlay .flatten {
+  stroke: var(--flatten);
+}
+#editor-overlay :is(.band, .line, .rail) {
+  fill: none;
+}
+#editor-overlay .dot:is(.ok, .bad, .select, .ghost) {
+  fill: #10211e;
+}
+
+#editor-chip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  margin: 0;
+  translate: -50% calc(-100% - 18px);
+  padding: 5px 11px;
+  border-radius: 8px;
+  max-width: min(320px, 80vw);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  text-align: center;
+  width: max-content;
+  color: #13271f;
+  background: var(--brass);
+  box-shadow:
+    0 2px 8px rgba(4, 12, 9, 0.45),
+    inset 0 1px rgba(255, 255, 255, 0.5);
+}
+#editor-chip[data-tone="bad"] {
+  background: #ffd9cc;
+  color: #6c1606;
+}
+#editor-chip[data-tone="ghost"] {
+  background: rgba(16, 33, 30, 0.93);
+  color: var(--paper);
+  border: 1px solid var(--rim);
+}
+
+/* The workbench sits where the train controller sits while operating. */
+#workshop {
+  position: fixed;
+  left: var(--left);
+  right: var(--right);
+  bottom: var(--bottom);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+#workshop > * {
+  pointer-events: auto;
+}
+.ed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+}
+.ed-history,
+.ed-tools {
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  gap: 3px;
+  height: 56px;
+}
+.ed-tools {
+  border-radius: 18px;
+  padding: 6px;
+}
+.ed-tools button {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 66px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  line-height: 1.1;
+}
+.ed-tools button[aria-pressed="true"] {
+  background: var(--brass);
+  color: #13271f;
+  box-shadow:
+    0 1px 5px #06161280,
+    inset 0 1px rgba(255, 255, 255, 0.53),
+    inset 0 -2px rgba(128, 70, 25, 0.22);
+}
+.ed-history button {
+  min-width: 44px;
+  padding: 0;
+}
+.ed-done {
+  height: 56px;
+  padding: 0 20px 0 16px;
+  border-radius: 18px;
+  font-weight: 760;
+  background-color: var(--brass);
+  background-image: none;
+  color: #13271f;
+  border-color: rgba(255, 244, 214, 0.6);
+}
+.ed-done svg {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  button.ed-done:not(:disabled):hover {
+    background-color: var(--light);
+  }
+}
+
+.ed-tray {
+  display: grid;
+  gap: 8px;
+  width: fit-content;
+  max-width: min(900px, 100%);
+  padding: 10px 12px;
+  border-radius: 16px;
+  max-height: 42dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  transition: opacity 0.16s;
+}
+.ed-tray:empty {
+  display: none;
+}
+.ed-tray h3 {
+  margin: 0;
+}
+.ed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ed-seg,
+.ed-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--rail);
+  box-shadow: inset 0 2px 4px #0003;
+}
+.ed-seg button,
+.ed-step button {
+  min-height: 38px;
+  min-width: 40px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ed-step button {
+  padding: 0;
+}
+.ed-seg button[aria-pressed="true"],
+.ed-palette button[aria-pressed="true"] {
+  background-color: #486055;
+  color: #fff1ce;
+  box-shadow:
+    inset 0 1px #e9f8e451,
+    0 1px 2px #03080580;
+}
+.ed-step output {
+  display: grid;
+  min-width: 78px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.ed-step small {
+  font-size: 10.5px;
+  color: var(--hint);
+  font-weight: 600;
+}
+.ed-plain {
+  min-height: 44px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.ed-danger {
+  color: #ffc3b2;
+  margin-left: auto;
+}
+.ed-note,
+.ed-hint {
+  color: var(--hint);
+  font-size: 12.5px;
+  margin: 0;
+}
+.ed-hint {
+  padding: 0 2px;
+}
+.ed-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.ed-head > div {
+  margin-right: auto;
+  min-width: 0;
+}
+.ed-head h3 {
+  font:
+    560 19px / 1.2 Fraunces,
+    Georgia,
+    serif;
+  color: var(--paper);
+  letter-spacing: -0.02em;
+}
+.ed-head p {
+  margin: 1px 0 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ed-shelf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  mask-image: linear-gradient(90deg, #000 92%, transparent);
+  padding-right: 18px;
+}
+.ed-shelf .rule {
+  flex: none;
+}
+.ed-palette {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.ed-palette button {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  font-size: 13px;
+  scroll-snap-align: start;
+}
+.ed-consist {
+  display: grid;
+  gap: 1px;
+  padding: 0 6px;
+  min-width: 0;
+}
+.ed-consist strong {
+  font-size: 14px;
+}
+.ed-consist small {
+  color: var(--hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ed-start h3 {
+  margin: 2px 2px 8px;
+}
+.ed-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.ed-preset {
+  justify-content: flex-start;
+  gap: 14px;
+  min-height: 72px;
+  padding: 10px 14px;
+  border: 1px solid var(--rim);
+  border-radius: 13px;
+  background: rgba(240, 212, 149, 0.07);
+  text-align: left;
+}
+.ed-preset svg {
+  width: 64px;
+  height: 36px;
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 2.4;
+}
+.ed-preset span {
+  display: grid;
+  gap: 2px;
+  white-space: normal;
+}
+.ed-preset strong {
+  font-size: 15px;
+}
+.ed-preset small {
+  color: var(--hint);
+  font-size: 12px;
+  font-weight: 560;
+}
+button.ed-more {
+  min-height: 40px;
+  padding: 0 11px 0 8px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+/* Notices move above the scene while the workbench fills the bottom of the screen. */
+#instruments.building ~ #notice {
+  top: calc(var(--top) + 66px);
+  bottom: auto;
+}
+
+.ed-view {
+  position: fixed;
+  right: var(--right);
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 14px;
+}
+.ed-view button {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+}
+#instruments:not(.building) .ed-view {
+  display: none;
+}
+
+#workshop[data-dragging="true"] .ed-tray {
+  opacity: 0.35;
+  pointer-events: none;
+}
+#workshop[aria-busy="true"] .ed-tools {
+  cursor: progress;
+}
+@media (max-width: 740px) {
+  #workshop {
+    gap: 7px;
+  }
+  .ed-bar {
+    gap: 6px;
+    width: 100%;
+  }
+  .ed-tools {
+    flex: 1;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 4px;
+  }
+  .ed-tools button {
+    min-width: 0;
+    flex: 1;
+    padding: 0 1px;
+    font-size: 10px;
+    letter-spacing: -0.01em;
+  }
+  .ed-history {
+    padding: 4px;
+    gap: 0;
+  }
+  .ed-history button {
+    min-width: 38px;
+  }
+  .ed-done {
+    padding: 0 12px;
+    gap: 5px;
+  }
+  /* One scrolling strip of controls keeps the board in view on a phone. */
+  .ed-tray {
+    width: 100%;
+    padding: 7px;
+    gap: 6px;
+  }
+  .ed-row,
+  .ed-shelf {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -7px;
+    padding: 0 7px;
+  }
+  .ed-row > *,
+  .ed-shelf > * {
+    flex: none;
+  }
+  .ed-danger {
+    margin-left: 0;
+  }
+  .ed-hint {
+    font-size: 12px;
+  }
+  .ed-tray:not([data-mode="select"]) .ed-hint {
+    display: none;
+  }
+  .ed-presets {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ed-preset {
+    min-height: 60px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .ed-preset svg {
+    width: 40px;
+  }
+  .ed-preset small {
+    display: none;
+  }
+  .ed-start h3 {
+    margin: 0 2px 6px;
+  }
+  .ed-view {
+    top: calc(var(--top) + 64px);
+    translate: 0;
+    grid-auto-flow: column;
+  }
+}
+@media (max-width: 430px) {
+  .ed-done span {
+    display: none;
+  }
+  .ed-done {
+    width: 52px;
+    padding: 0;
+  }
+  .ed-step output {
+    min-width: 62px;
+  }
+  .ed-seg button {
+    padding: 0 9px;
+  }
+}

@@ -26,9 +26,9 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 
 | Asset | Length | Pivot spacing | GLB | Visible mesh triangles |
 | --- | ---: | ---: | ---: | ---: |
-| electric.glb | 12 m | 6.6 m | 1.97 MiB | 37,308 |
+| electric.glb | 12 m | 6.6 m | 2.06 MiB | 39,544 |
 | coach.glb | 15 m | 10 m | 1.36 MiB | 19,893 or 19,953 |
-| diesel.glb | 10 m | 5.4 m | 1.44 MiB | 28,198 |
+| diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
 
@@ -44,15 +44,16 @@ models.forEach((model, index) => {
   const { front, rear } = poses[index]
   model.pose(front, rear, signedTravelMetres)
   model.setSpeed(train.speed)
-  model.setLights(train.lights, train.direction, index === models.length - 1)
+  model.setControls(train, elapsedSeconds)
+  model.setLights(train.lights, train.direction, index === models.length - 1, index === 0)
   model.setInterior(0.16 + 0.8 * sky.night)
 })
 ```
 
 - Accumulate signed travel in metres. Both pivot tangents point toward the nose even while reversing. The body follows the chord and each bogie follows its own tangent. Axle height supplies the rolling radius.
 - Call `setColor(train.color)` on a livery change and `setPassengers(index)` when forming the consist. Default enamel is `#b72724` for the passenger set and `#19466a` on the diesel. On the wagons, repainting changes the plaques and flatbed stakes while preserving wood and lettering.
-- The locomotive shows three warm lamps at the selected end. The last coach or wagon's rear markers use the tail flag. Lamp halos and cabin light are visual effects. Any projected beam belongs to the scene renderer.
-- Use `model.eye.getWorldPosition(target)` after posing. No. 614 uses a local eye at (4.287, 2.726, 0.48). The capture looks toward local (8.787, 2.03, 0.31) with a 60° vertical field of view. The speedometer reads absolute speed up to 90 km/h. Pressure gauges and odometer markings are decorative.
+- Only the outer ends of a consist carry running lights. A driving end shows white, a trailing vehicle red. When a train pushes its cars, the renderer moves the projected light to the outermost car. Single locomotives use the selected headlamps.
+- Use `model.eye.getWorldPosition(target)` after posing. No. 614 uses a local eye at (4.287, 2.726, 0.48). The capture looks toward local (8.787, 2.03, 0.31) with a 60° vertical field of view. The speedometer reads absolute speed up to 90 km/h. The brake demand drives the two pressure gauges with a fill and release delay. The gauges approximate the effort for the driver. No pneumatic system is simulated. The odometer, centre toggle and wipers remain fixed.
 - For No. 241 the corresponding local eye and target are (1.66, 2.972, 0.48) and (6.16, 2.276, 0.31). The exhaust outlet is at (−0.406, 3.62, 0). Wipers and fans are fixed, as are the wagon door and cargo.
 - Call `model.dispose()` when removing a car. It detaches the root and frees the shared geometry and textures once the last instance is gone.
 
@@ -60,6 +61,12 @@ models.forEach((model, index) => {
 
 The sheet combines 1440 × 900 headless Chrome 158 captures on an Apple M2 MacBook Air, with the project's WebGL 2 Studio renderer. A local harness loaded the Lichtensee graph, forest, terrain, viaduct, catenary and actual stock. The locomotive starts at 60 m on the viaduct. The main view looks from body coordinates (18.44, 6.767, 13.088) toward (−1.634, 2.235, 0) with a 25° vertical field of view. The sky settings are 0.19 and 1.45. The harness omits the app controls and village. A separate 1366 × 850 Playwright WebKit capture checked the same crossing. Native Safari and physical mobile devices remain untested here.
 
-The freight sheet uses the same Chrome, hardware and Studio scene with the contact wire disabled. The 1104 × 690 exterior views and 1440 × 900 cab view show the three freight assets on Lichtensee. The main shot looks from (14.95, 5.68, 11.063) toward (−0.722, 2.154, 0) at 25°. The total new GLB payload is 4,094,736 bytes. This harness does not cover Wintertal layout integration.
+The freight sheet uses the same Chrome, hardware and Studio scene with the contact wire disabled. The 1104 × 690 exterior views and 1440 × 900 cab view show the three freight assets on Lichtensee. The main shot looks from (14.95, 5.68, 11.063) toward (−0.722, 2.154, 0) at 25°. The total new GLB payload is 4,160,164 bytes. This harness does not cover Wintertal layout integration.
 
 The stock tests parse the shipped GLBs in Node, replacing only PNG decoding. Browser inspection covers decoded textures and reflections. The pantographs, wipers and figures are fixed. Couplers use the rail engine's nominal spacing without moving drawgear.
+
+## Working instrument panel
+
+![The active electric cab at night](gallery/cab-night.jpg)
+
+The six domed indicator lenses are separate Blender parts. R, 0 and V respond to the reverser and power. BAT shows supply, LAMP follows the light switch and P shows a held brake. A small warm source in the cab picks out the brass rims and switches. A Playwright WebKit 27.2 capture on an M2 at 1366 × 850 shows the development renderer at full night with the lamps on. The earlier review sheets above show the original instrument panel.
