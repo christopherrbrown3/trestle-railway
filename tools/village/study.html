@@ -12,6 +12,7 @@ import { lichtensee } from '/src/world/lichtensee.ts'
 // A flat fitting board. Use the production layout's seeds and horizontal positions
 // with the field 51 cm below the rail. Terrain, track and train are separate builds.
 const args = new URLSearchParams(location.search)
+const winter = args.has('winter')
 const study = args.get('view') ?? 'proof'
 const platform = new Set(['platform', 'station', 'bench', 'luggage', 'traveler', 'lamp'])
 const pieces = lichtensee()
@@ -43,9 +44,10 @@ sun.shadow.bias = -0.00012
 sun.shadow.normalBias = 0.018
 scene.add(sky, sun, sun.target)
 const load = new T.TextureLoader()
-const [alps, grass] = await Promise.all(
-  ['alps', 'grass'].map((name) => load.loadAsync('/materials/' + name + '.jpg')),
-)
+const [alps, grass] = await Promise.all([
+  load.loadAsync('/materials/alps.jpg'),
+  load.loadAsync(winter ? '/village/lime.webp' : '/materials/grass.jpg'),
+])
 alps.colorSpace = grass.colorSpace = T.SRGBColorSpace
 alps.mapping = T.EquirectangularReflectionMapping
 scene.environment = alps
@@ -58,7 +60,7 @@ const lawn = new T.Mesh(
   new T.PlaneGeometry(500, 500),
   new T.MeshStandardMaterial({
     map: grass,
-    color: 0xc7c69c,
+    color: winter ? 0xecf5ff : 0xc7c69c,
     roughness: 1,
   }),
 )
@@ -66,7 +68,7 @@ lawn.rotation.x = -Math.PI / 2
 lawn.position.y = -0.51
 lawn.receiveShadow = true
 scene.add(lawn)
-const village = createVillage(pieces)
+const village = createVillage(pieces, winter)
 scene.add(village.root)
 await village.ready
 
@@ -90,7 +92,12 @@ function render(view, left = 0, top = 0, w = innerWidth, h = innerHeight) {
   camera.lookAt(tx, ty, tz)
   scene.environmentIntensity = 0.65 * (1 - 0.86 * night)
   scene.backgroundIntensity = 0.84 * (1 - 0.96 * night)
-  scene.fog = new T.FogExp2(new T.Color(0x96a18d).lerp(new T.Color(0x122128), night), 0.0048)
+  scene.fog = new T.FogExp2(new T.Color(winter ? 0xb9d2ec : 0x96a18d).lerp(new T.Color(0x122128), night), 0.0048)
+  if (winter) {
+    sky.color.setHex(0xc2d9ff)
+    sky.groundColor.setHex(0xadc6dc)
+    sun.color.setHex(night > 0.5 ? 0x86b3ff : 0xffdbad)
+  }
   sky.intensity = 1.23 * (1 - 0.86 * night)
   sun.intensity = 3.49 * (1 - 0.95 * night)
   sun.target.position.set(tx, ty, tz)
