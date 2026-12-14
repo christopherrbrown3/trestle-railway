@@ -1090,3 +1090,49 @@ footer {
     font-size: 8px;
   }
 }
+
+/* Touch screens: every control the hand reaches is at least 44 px where the layout allows. */
+@media (pointer: coarse) {
+  #top > * {
+    height: 52px;
+  }
+  .modes,
+  .utils {
+    padding: 3px;
+  }
+  .cap button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .modes button,
+  .utils button,
+  .choices button,
+  #modal button {
+    min-height: 44px;
+  }
+  #modal input[type="range"] {
+    height: 44px;
+  }
+}
+@media (pointer: coarse) and (min-width: 611px) {
+  .utils button {
+    min-width: 44px;
+  }
+  .reverser button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+/* A phone keeps its two-row controller, with taller rows for the reverser and pedals. */
+@media (pointer: coarse) and (max-width: 610px) {
+  #desk {
+    grid-template-rows: 44px 42px;
+  }
+  .reverser button {
+    min-height: 38px;
+  }
+  #desk .pedal {
+    height: 42px;
+    min-height: 42px;
+  }
+}

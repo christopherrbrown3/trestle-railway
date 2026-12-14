@@ -43,6 +43,23 @@ export function saveBlob(data: Blob, name: string) {
   a.remove()
   window.setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
+type Span = { top: number; bottom: number }
+/**
+ * The tallest a popover may grow from its trigger. It stays clear of the upper strip (opening
+ * upwards) or the lower controls (opening downwards) when that still leaves 180 px to scroll a
+ * list. On a shorter screen it may cover them, as it always could.
+ */
+export function popoverHeight(up: boolean, trigger: Span, edges: readonly Span[], height: number) {
+  const room = up
+    ? trigger.top - 14 - Math.max(0, ...edges.map((box) => box.bottom + 8))
+    : Math.min(height, ...edges.map((box) => box.top - 8)) - trigger.bottom - 14
+  const fallback = (up ? trigger.top : height - trigger.bottom) - 28
+  return Math.max(120, room >= 180 ? Math.min(room, fallback) : fallback)
+}
+/** The same names as the time-of-day control on the upper strip. */
+export function lightName(time: number) {
+  return ['Daylight', 'Golden hour', 'Night'][Math.min(2, Math.max(0, Math.round(time)))]
+}
 export class Panels {
   readonly pop = el('#popover')
   readonly dialog = el<HTMLDialogElement>('#modal')
@@ -112,7 +129,10 @@ export class Panels {
     const up = r.y > innerHeight / 2
     this.pop.style.bottom = up ? `${innerHeight - r.top + 14}px` : 'auto'
     this.pop.style.top = up ? 'auto' : `${r.bottom + 14}px`
-    this.pop.style.maxHeight = `${Math.max(120, (up ? r.top : innerHeight - r.bottom) - 28)}px`
+    const edges = [...document.querySelectorAll(up ? '#top' : '#desk, .ed-bar, #ride .corner')]
+      .map((e) => e.getBoundingClientRect())
+      .filter((box) => box.height > 0)
+    this.pop.style.maxHeight = `${popoverHeight(up, r, edges, innerHeight)}px`
     if (trigger.matches(':focus-visible')) this.pop.querySelector('button')?.focus()
   }
   open(title: string, body: string, wide = false) {
@@ -120,7 +140,8 @@ export class Panels {
     this.notify.hidden = true
     if (!this.dialog.open && document.activeElement instanceof HTMLElement)
       this.previous = document.activeElement
-    this.dialog.className = wide ? 'wide' : ''
+    // Toggle only the width. The dialog keeps its spruce casing.
+    this.dialog.classList.toggle('wide', wide)
     this.dialog.innerHTML = `<div class="split cap"><h2 id="dialog-title">${safe(title)}</h2>${control('close', 'Close', X)}</div>${body}<p class="error" role="alert" hidden></p>`
     this.dialog.showModal()
     this.dialog.scrollTop = 0
