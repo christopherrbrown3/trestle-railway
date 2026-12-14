@@ -1,0 +1,515 @@
+/* Layout gallery, save sheet and consist assembly. Uses the brass and spruce tokens from style.css. */
+.collection,
+.consist {
+  --card: rgba(9, 21, 18, 0.55);
+  --paper-dim: rgba(248, 245, 233, 0.72);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.collection > h3:first-child,
+.consist > :first-child {
+  margin-top: 0;
+}
+.collection[aria-busy] {
+  cursor: progress;
+}
+.gallery {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+.layout-card {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+.layout-card > p,
+.card-foot p {
+  margin: 6px 2px 0;
+  font-size: 12.5px;
+}
+.card-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+.card-foot button {
+  min-height: 34px;
+  min-width: 34px;
+  margin: 1px -4px 0 0;
+  color: var(--hint);
+  padding: 0;
+}
+@media (hover: hover) {
+  .card-foot button:not(:disabled):hover {
+    color: #ffb7a3;
+  }
+}
+.frame {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px rgba(253, 255, 238, 0.06);
+  text-align: left;
+  isolation: isolate;
+}
+.frame :is(img, svg.plan, span.plan) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 46%, rgba(6, 15, 12, 0.82));
+  pointer-events: none;
+}
+.card-title {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  right: 12px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font:
+    560 19px / 1.15 Fraunces,
+    Georgia,
+    serif;
+  letter-spacing: -0.02em;
+  color: var(--paper);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+.frame .badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--brass);
+  color: #13271f;
+  font-size: 11px;
+  font-weight: 780;
+  letter-spacing: 0.01em;
+}
+.current .frame {
+  border-color: rgba(246, 211, 145, 0.75);
+  box-shadow:
+    0 0 0 1px rgba(246, 211, 145, 0.45),
+    0 4px 14px rgba(0, 0, 0, 0.28);
+}
+@media (hover: hover) {
+  .frame:not(:disabled):hover {
+    background: var(--card);
+  }
+  .frame:not(:disabled):hover :is(img, svg.plan) {
+    transform: scale(1.035);
+  }
+}
+.frame:focus-visible {
+  outline-offset: 3px;
+}
+.frame:disabled {
+  opacity: 1;
+}
+span.plan {
+  display: grid;
+  place-items: center;
+  color: var(--hint);
+}
+span.plan.pending {
+  background:
+    linear-gradient(100deg, transparent 30%, rgba(255, 250, 230, 0.06) 50%, transparent 70%) 0 0 /
+    200% 100%,
+    #1d3029;
+  animation: shimmer 1.4s linear infinite;
+}
+span.plan.damaged {
+  background: repeating-linear-gradient(135deg, #2c2a24 0 10px, #252520 10px 20px);
+  color: #ffb7a3;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.broken .card-foot p {
+  color: #ffb7a3;
+}
+.shelf-note {
+  margin: 4px 0 8px;
+  padding: 14px 16px;
+  border: 1px dashed var(--edge);
+  border-radius: 11px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.shelf-note.warn {
+  color: #ffb7a3;
+}
+.collection-foot,
+.save-sheet footer,
+.confirm footer,
+.consist footer {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+}
+:where(.collection-foot, .save-sheet footer, .confirm footer, .consist footer)
+  button:not(.primary, .danger) {
+  border: 1px solid var(--edge);
+  padding: 0 14px;
+}
+:where(.collection-foot) > [data-choice="import"] {
+  margin-right: auto;
+}
+.drop-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  text-align: right;
+}
+button.danger {
+  background: #b23d29;
+  color: #fff2df;
+  padding: 0 16px;
+  box-shadow:
+    0 1px 5px #06161280,
+    inset 0 1px rgba(255, 220, 200, 0.3);
+}
+@media (hover: hover) {
+  button.danger:not(:disabled):hover {
+    background-color: #c94a33;
+  }
+}
+button.loading {
+  cursor: progress;
+}
+button.loading .card-title::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.collection.confirm p {
+  font-size: 14px;
+  color: var(--paper-dim);
+}
+:where(.collection.confirm) p b {
+  color: var(--paper);
+}
+
+/* Save sheet */
+.snapshot {
+  margin: 0 0 14px;
+  position: relative;
+  aspect-ratio: 2 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  background: #1d3029;
+}
+.snapshot > :is(img, svg, span) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.snapshot figcaption {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 11.5px;
+  color: var(--paper);
+  background: rgba(7, 17, 14, 0.66);
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+.field span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brass);
+}
+.field input {
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid var(--rim);
+  background: var(--rail);
+  font-size: 16px;
+  font-weight: 600;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.field input:focus-visible {
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.save-status {
+  margin-top: 4px;
+}
+
+/* Consist assembly */
+.consist fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.consist legend {
+  padding: 0;
+  margin: 16px 0 8px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--brass);
+}
+.consist-stage {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(246, 211, 145, 0.14), transparent 60%),
+    linear-gradient(#20372f, #172b25);
+  padding: 14px 16px 10px;
+}
+.consist-rail {
+  width: max-content;
+  min-width: 100%;
+}
+.consist-art {
+  display: block;
+}
+.consist-summary {
+  margin: 7px 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.tile {
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--rail);
+  text-align: left;
+}
+.tile span {
+  display: grid;
+  line-height: 1.25;
+}
+.tile small {
+  color: var(--hint);
+  font-weight: 600;
+}
+.tile[aria-checked="true"] {
+  border-color: var(--brass);
+  background-color: rgba(246, 211, 145, 0.12);
+  box-shadow: inset 0 0 0 1px var(--brass);
+}
+.cars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--edge);
+  max-height: min(34vh, 280px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.cars li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--edge);
+  padding-right: 2px;
+}
+.cars li.empty {
+  color: var(--hint);
+  font-size: 13px;
+  padding: 0 4px;
+}
+.car-art {
+  width: 92px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+.car-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cars .car-name b {
+  display: inline-block;
+  min-width: 24px;
+  color: var(--hint);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.cars li button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  color: var(--hint);
+}
+:where(.cars) li button:not(:disabled):hover {
+  color: var(--paper);
+}
+.adders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.consist .adders button[type] {
+  min-height: 38px;
+  padding: 0 12px 0 9px;
+  gap: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 99px;
+  font-size: 13px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.swatches [role="radio"] {
+  width: 40px;
+  height: 40px;
+  min-width: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--swatch);
+  border: 2px solid rgba(255, 255, 240, 0.18);
+  box-shadow: inset 0 -3px 5px rgba(0, 0, 0, 0.28);
+}
+.swatches [role="radio"][aria-checked="true"] {
+  border-color: var(--paper);
+  box-shadow:
+    0 0 0 2px var(--brass),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.28);
+}
+@media (hover: hover) {
+  .swatches [role="radio"]:not(:disabled):hover {
+    background-color: var(--swatch);
+    transform: translateY(-1px);
+  }
+}
+.swatch-custom {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 99px;
+  border: 1px solid var(--edge);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.swatch-custom.on {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+.swatch-custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.swatch-custom:has(input:focus-visible) {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+@media (max-width: 610px) {
+  .gallery {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+  .card-title {
+    font-size: 16px;
+    left: 9px;
+    bottom: 7px;
+  }
+  .layout-card > p {
+    display: none;
+  }
+  .drop-hint {
+    display: none;
+  }
+  #modal .collection-foot > [data-choice="import"] {
+    margin-right: 0;
+  }
+  .collection-foot,
+  .save-sheet footer,
+  .confirm footer,
+  .consist footer {
+    justify-content: stretch;
+  }
+  #modal :is(.collection-foot, .save-sheet footer, .confirm footer, .consist footer) button {
+    flex: 1 1 auto;
+  }
+  .car-art {
+    width: 70px;
+  }
+}
+@media (max-width: 395px) {
+  .gallery {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame :is(img, svg.plan),
+  span.plan.pending,
+  button.loading .card-title::before {
+    transition: none;
+    animation: none;
+  }
+}
