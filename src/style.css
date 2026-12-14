@@ -195,8 +195,6 @@ button:where(:not(:disabled):active) {
     0 7px 18px rgba(10, 15, 11, 0.24),
     inset 0 1px rgba(253, 255, 238, 0.115),
     inset 0 -1px rgba(1, 4, 3, 0.32);
-  backdrop-filter: blur(17px);
-  -webkit-backdrop-filter: blur(17px);
 }
 #top,
 #ride {
@@ -469,27 +467,25 @@ input[type="range"] {
   background:
     linear-gradient(90deg, var(--brass) var(--amount), #071310 var(--amount)) center / 100% 5px
     no-repeat;
-  --grip:
-    repeating-linear-gradient(to bottom, transparent 0 3px, #82271285 3px 4px, #ffbd8799 4px 5px)
-    center / 16px 15px no-repeat,
-    linear-gradient(#fc936d 0%, #f25c38 25%, #e34c27 87%, #c43b20);
-  --knurl: inset 0 1px #ffbf9a, 0 2px 0 #8c331e, 0 3px 4px #030b08c9, 0 0 0 1px #4a1c11;
+  /* A bold, plain vermilion handle with one soft shadow. */
+  --grip: #ee5631;
+  --lift: 0 2px 6px rgba(3, 11, 8, 0.5);
 }
 #power::-webkit-slider-thumb {
   appearance: none;
   width: 28px;
   height: 29px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--grip);
-  box-shadow: var(--knurl);
+  box-shadow: var(--lift);
 }
 #power::-moz-range-thumb {
   width: 28px;
   height: 29px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--grip);
-  box-shadow: var(--knurl);
+  box-shadow: var(--lift);
 }
 .reverser {
   padding: 3px;
@@ -544,6 +540,21 @@ input[type="range"] {
   background: #06140fa3;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+/* Picture settings: a panel on the left, or a low sheet on a phone, beside the live picture.
+   The follow view leads the train to the right, so its nose stays clear. */
+#modal.live {
+  position: fixed;
+  inset: calc(var(--top) + 64px) auto auto var(--left);
+  margin: 0;
+  width: min(340px, calc(100vw - var(--left) - var(--right)));
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 64px);
+  padding: 14px 18px 16px;
+}
+#modal.live::backdrop {
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 #popover {
   position: fixed;
@@ -1118,6 +1129,9 @@ footer {
   .utils button {
     min-width: 44px;
   }
+  #desk .pedal {
+    width: 44px;
+  }
   .reverser button {
     min-width: 44px;
     min-height: 44px;
@@ -1134,5 +1148,66 @@ footer {
   #desk .pedal {
     height: 42px;
     min-height: 42px;
+  }
+}
+/* Notes in the live panel stay close to their controls. */
+#modal.live > p:not(.error) {
+  margin: 4px 0 10px;
+}
+/* On a narrow phone Picture settings is a low sheet over the controller, below the train. */
+@media (max-width: 610px) {
+  #modal.live {
+    inset: auto var(--left) var(--bottom);
+    width: auto;
+    max-height: 44dvh;
+  }
+  /* Both sliders fit without scrolling: tighter spacing, and the cab hint is left out. */
+  #modal.live {
+    padding: 10px 14px 12px;
+  }
+  #modal.live .cap {
+    margin-bottom: 4px;
+  }
+  #modal.live h3 {
+    margin: 4px 0 2px;
+  }
+  #modal.live .split:not(.cap) {
+    margin-top: 6px;
+  }
+  #modal.live > p:not(.error) {
+    margin: 2px 0 4px;
+  }
+  #modal.live > p:not(.error, #quality-info) {
+    display: none;
+  }
+}
+/* On a short landscape screen the side panel uses the height under the upper strip. */
+@media (max-height: 550px) and (min-width: 611px) {
+  #modal.live {
+    top: calc(var(--top) + 54px);
+    width: min(300px, 38vw);
+    max-height: calc(100dvh - var(--top) - var(--bottom) - 54px);
+  }
+}
+/* Where a touch phone has the width, pause, pedals and utilities reach 44 px. */
+@media (pointer: coarse) and (min-width: 360px) and (max-width: 610px) {
+  #desk {
+    grid-template-columns: 44px 56px 1fr repeat(3, 44px);
+    grid-template-rows: 48px 44px;
+  }
+  .transport {
+    width: 44px;
+    height: 44px;
+  }
+  .reverser button {
+    min-height: 42px;
+  }
+  #desk .pedal {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .utils button {
+    min-width: 44px;
   }
 }
