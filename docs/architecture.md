@@ -1,6 +1,6 @@
 # Architecture and handoff
 
-Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 2 and plain DOM controls into `dist/`. All rendering, simulation, audio, editing and storage run in the browser. The production build fetches its own scripts, textures, models and fonts from the origin that serves it, which is the loopback launcher in the package. It never contacts another host. [Package](package.md) ships `dist/` with a loopback launcher.
+Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 2 and plain DOM controls into `dist/`. All rendering, simulation, audio, editing and storage run in the browser. The production build fetches its own scripts, textures, models and fonts from the origin that serves it and never contacts another host. That origin is either the public site at `https://trestle.christopherbrown.ai` or the loopback launcher in the private package. [Package and public site](package.md) covers both.
 
 ## Code map
 
@@ -17,7 +17,8 @@ Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 
 | `src/ui/` | Controller, workbench, editor, gallery and dialogs |
 | `public/` | Optimized textures, models, route covers and license notices |
 | `tools/` | Blender and asset generators |
-| `scripts/` | Asset budgets, the edit profiler, the release packager and the launcher |
+| `scripts/` | Asset budgets, the edit profiler, gallery covers, the release packager and the launcher |
+| `.github/workflows/` | Railway checks on every pull request and the manual Pages publish |
 
 Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md), [rendering edits](edits.md) and [assets](assets.md).
 
@@ -27,7 +28,7 @@ Trestle uses original fictional locomotives on metre gauge at a conceptual 1∶8
 
 Built-in and saved layouts are plain data with one schema. Nodes join straight and cubic tracks. Curves that cross at grade only connect through a junction or a diamond. A train is a signed speed and an oriented arc length, and every vehicle is evaluated along its path. Keep the graph, simulation and editor operations deterministic and free of WebGL. Keep GPU state, controls and audio out of the saved world. Repeated objects share materials and draw calls.
 
-`src/library/layout.ts` validates every layout that is imported or reopened and sets the limits for nodes, tracks, trains, vehicles, scenery and terrain work. The shelf keeps layouts in `localStorage`, which belongs to the exact origin. That is why the launcher always uses `127.0.0.1:4272`. A failed write keeps the previous copy.
+`src/library/layout.ts` validates every layout that is imported or reopened and sets the limits for nodes, tracks, trains, vehicles, scenery and terrain work. The shelf keeps layouts in `localStorage`, which belongs to the exact origin. That is why the launcher always uses `127.0.0.1:4272`. The public site keeps a separate shelf, and Export and Import move layouts between the two. A failed write keeps the previous copy.
 
 The static build is budgeted at 28 MiB in total, 6 MiB per file and 480 KiB of gzipped JavaScript. `npm run build` enforces this.
 
@@ -39,14 +40,15 @@ A new feature needs behaviour tests. A visible change needs a capture inspected 
 
 ## Maintenance
 
-Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `gh run list --limit 5`. Confirm that `git remote get-url origin` names the private `christopherrbrown3/trestle-railway` before you push. The original public starter must never receive these changes.
+Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `gh run list --limit 5`. Confirm that `git remote get-url origin` names the private `christopherrbrown3/trestle-railway` before you push. The source stays private, and the original public starter must never receive these changes.
 
 - Work in a separate worktree per task and keep scratch files under the ignored `output/`.
 - Merge `main` into a branch to update it. Do not rebase shared branches or force push.
 - Open a pull request that links its issue and records the head, checks, evidence and open risks. Auto-merge waits for review and green checks.
 - Keep this guide and [the user guide](guide.md) in step with the interface. Describe only what the current build does.
 - Record every downloaded asset with author, link, license and changes in [assets](assets.md). Never ship reference photos.
-- Package with `node scripts/release.mjs` after `npm run verify`. Releases stay private.
+- Package with `node scripts/release.mjs` after `npm run verify`. Packages and GitHub releases stay private.
+- Publish the public site only by running **Publish Trestle** by hand with the full SHA of a reviewed `main` commit that passed its checks. Roll back by running it with an earlier SHA. Never add a push or tag trigger, and never publish a branch build, sourcemaps or review files.
 
 Blender runs in isolated background mode with a factory scene. The local Blender MCP listener and the local OpenCode model were unavailable at kickoff and are not required.
 
@@ -56,4 +58,4 @@ The [private project](https://github.com/users/christopherrbrown3/projects/4) tr
 
 - **First crossing** · #1 to #5. Graphics, rail graph, the electric and coach, the gorge and arches, a complete ride.
 - **The workshop** · #6 to #9. Construction, local saving, the village, Wintertal, consists, audio and atmosphere.
-- **Private release** · #10 and #11. Independent tests, visual critique, stabilization, packaging and cleanup.
+- **Release** · #10 and #11. Independent tests, visual critique, stabilization, the private package, the public site and cleanup.
