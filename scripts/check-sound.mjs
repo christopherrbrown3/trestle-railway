@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { withRenderer } from './renderer.mjs'
 
 // A quiet page with no 3D. Every connection to the real destination is tapped into
@@ -32,7 +32,6 @@ const probePage = `<!doctype html>
   const { AudioDesk } = await import('/src/sound.ts')
   window.desk = new AudioDesk()
   document.querySelector('#wake').onclick = () => void window.desk.set(true)
-  window.wake = () => window.desk.set(true)
   window.states = () => [...tap.contexts].map((context) => context.state)
   window.sample = async (ms) => {
     const analyser = [...tap.analysers.values()][0]
@@ -88,14 +87,11 @@ async function measure(page) {
   const seen = await page.evaluate(() => window.tap.contexts.size)
   assert.equal(seen, 0, 'the soundscape must wait for a wake')
 
-  // Enabling without a user gesture is either gated by the browser or silent.
-  await page.evaluate(() => window.wake())
-  await page.waitForTimeout(500)
-  const ungated = await page.evaluate(() => window.sample(400))
-
-  // A real click is the gesture the desk waits for. The component gains stay at zero
-  // until a frame arrives, so feed one before listening.
+  // The first real click is the first call to set, exactly as a listener would do it.
+  // set flips enabled only once resume settles, and the component gains stay at zero
+  // until a frame arrives, so wait for the wake and feed one before listening.
   await page.click('#wake')
+  await page.waitForFunction(() => window.desk.enabled === true, null, { timeout: 15_000 })
   await page.evaluate((frame) => window.desk.update(frame), listening())
   await page.waitForTimeout(900)
   const awake = await page.evaluate(() => window.sample(700))
@@ -136,6 +132,28 @@ async function measure(page) {
     listening({ speed: 8, braking: true }),
   )
   assert.ok(braked.rms > cruise.rms * 1.08, 'brakes must add shoe hiss')
+
+  // The same coasting frame from far away and from under cover. The cruise reading
+  // above is the near and open reference at one speed.
+  const far = await page.evaluate(
+    async (frame) => {
+      window.desk.update(frame)
+      await new Promise((done) => setTimeout(done, 700))
+      return window.sample(600)
+    },
+    listening({ speed: 8, distance: 60 }),
+  )
+  assert.ok(far.rms < cruise.rms * 0.8, 'distance must soften the rail path')
+
+  const covered = await page.evaluate(
+    async (frame) => {
+      window.desk.update(frame)
+      await new Promise((done) => setTimeout(done, 700))
+      return window.sample(600)
+    },
+    listening({ speed: 8, underCover: 1 }),
+  )
+  assert.ok(covered.rms < cruise.rms * 0.8, 'under cover must quiet the direct rail')
 
   const electric = await page.evaluate(
     async (frame) => {
@@ -193,7 +211,30 @@ async function measure(page) {
   assert.ok(quiet.after.rms < quiet.before.rms * 0.1, 'mute must silence the soundscape')
   assert.deepEqual(quiet.states, ['suspended'], 'mute must suspend the context')
 
-  return { ungated, awake, idle, running, cruise, braked, electric, diesel, horn, quiet }
+  // Probe ungated audio last on a fresh page with bounded waits, so a browser that
+  // gates on gesture records a suspended context instead of hanging this run.
+  await page.goto(new URL('/sound.html', page.url()).href)
+  await page.waitForFunction(() => window.ready === true, null, { timeout: 30_000 })
+  await page.evaluate(() => {
+    void window.desk.set(true)
+  })
+  await page.waitForTimeout(1200)
+  const ungated = await page.evaluate(() => window.sample(400))
+
+  return {
+    ungated,
+    awake,
+    idle,
+    running,
+    cruise,
+    braked,
+    far,
+    covered,
+    electric,
+    diesel,
+    horn,
+    quiet,
+  }
 }
 
 for (const engine of ['webkit', 'chrome']) {
@@ -211,19 +252,22 @@ for (const engine of ['webkit', 'chrome']) {
   results[engine] = measured
 }
 
+mkdirSync('output', { recursive: true })
 writeFileSync('output/sound-checks.json', `${JSON.stringify(results, null, 2)}\n`)
 for (const [engine, seen] of Object.entries(results)) {
   const row = (name, value) => `${name} rms ${value.rms.toFixed(4)} hz ${value.hz.toFixed(1)}`
   console.log(engine)
-  console.log('  ungated', seen.ungated.states.join(','), row('idle-signal', seen.ungated))
   console.log('  awake  ', row('engine', seen.awake))
   console.log('  idle   ', row('engine', seen.idle))
   console.log('  running', row('speed', seen.running))
   console.log('  cruise ', row('speed 8', seen.cruise))
   console.log('  braked ', row('brake', seen.braked))
+  console.log('  far    ', row('distance 60', seen.far))
+  console.log('  covered', row('under cover', seen.covered))
   console.log('  electric', row('train', seen.electric))
   console.log('  diesel ', row('train', seen.diesel))
   console.log('  horn   ', row('electric', seen.horn.whistling), row('diesel', seen.horn.groaning))
   console.log('  muted  ', row('after', seen.quiet.after), seen.quiet.states.join(','))
+  console.log('  ungated', seen.ungated.states.join(','), row('fresh page', seen.ungated))
 }
 console.log('sound checks passed on webkit and chrome')
