@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import test from 'node:test'
 import { Box3, type Group, Mesh, type Object3D, Texture, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGE, STOCK } from '../src/rail/types.ts'
 import { VehicleModel } from '../src/stock/index.ts'
 
-const kinds = ['electric', 'coach'] as const
+const kinds = ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'] as const
 type Kind = (typeof kinds)[number]
 
 // Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
@@ -29,6 +29,9 @@ async function readModel(kind: Kind) {
 const sources: Record<Kind, Group> = {
   electric: await readModel('electric'),
   coach: await readModel('coach'),
+  diesel: await readModel('diesel'),
+  boxcar: await readModel('boxcar'),
+  flatbed: await readModel('flatbed'),
 }
 
 function node(root: Object3D, name: string) {
@@ -92,7 +95,7 @@ for (const kind of kinds) {
       model.root.traverseVisible((item) => {
         if (item instanceof Mesh) triangles += item.geometry.index.count / 3
       })
-      assert.ok(triangles < (kind === 'electric' ? 45000 : 20000))
+      assert.ok(triangles < (kind === 'electric' || kind === 'diesel' ? 45000 : 20000))
     }
     model.dispose()
   })
@@ -122,35 +125,40 @@ for (const kind of kinds) {
   })
 }
 
-test('speedometer, headlamps and paint are isolated per locomotive instance', () => {
-  const first = new VehicleModel('electric', sources.electric)
-  const second = new VehicleModel('electric', sources.electric)
-  const needle = node(first.body, 'Speedometer_Instruments')
-  const zero = needle.rotation.z
-  first.setSpeed(-12.5)
-  near(needle.rotation.z, 0)
-  near(node(second.body, 'Speedometer_Instruments').rotation.z, zero)
-  first.setSpeed(100)
-  near(needle.rotation.z, -zero)
-  const front = mesh(first.body, 'Body_FrontLights').material
-  const rear = mesh(first.body, 'Body_RearLights').material
-  first.setLights(true)
-  assert.ok(front.emissiveIntensity > 0 && rear.emissiveIntensity === 0)
-  first.setLights(true, -1)
-  assert.ok(front.emissiveIntensity === 0 && rear.emissiveIntensity > 0)
-  first.setLights(false)
-  assert.equal(rear.emissiveIntensity, 0)
-  const paint = mesh(first.body, 'Body_Enamel')
-  const original = mesh(second.body, 'Body_Enamel')
-  assert.equal(paint.geometry, original.geometry)
-  first.setColor('#123456')
-  assert.equal(paint.material.color.getHex(), 0x123456)
-  assert.equal(original.material.color.getHex(), 0xb72724)
-  assert.equal(first.eye.parent, first.body)
-  assert.ok(first.eye.position.x > 4 && first.eye.position.y > 2.5)
-  first.dispose()
-  second.dispose()
-})
+for (const [kind, color, eye] of [
+  ['electric', 0xb72724, new Vector3(4.287, 2.726, 0.48)],
+  ['diesel', 0x19466a, new Vector3(1.66, 2.972, 0.48)],
+] as const) {
+  test(`${kind} speedometer, headlamps and paint are isolated per locomotive instance`, () => {
+    const first = new VehicleModel(kind, sources[kind])
+    const second = new VehicleModel(kind, sources[kind])
+    const needle = node(first.body, 'Speedometer_Instruments')
+    const zero = needle.rotation.z
+    first.setSpeed(-12.5)
+    near(needle.rotation.z, 0)
+    near(node(second.body, 'Speedometer_Instruments').rotation.z, zero)
+    first.setSpeed(100)
+    near(needle.rotation.z, -zero)
+    const front = mesh(first.body, 'Body_FrontLights').material
+    const rear = mesh(first.body, 'Body_RearLights').material
+    first.setLights(true)
+    assert.ok(front.emissiveIntensity > 0 && rear.emissiveIntensity === 0)
+    first.setLights(true, -1)
+    assert.ok(front.emissiveIntensity === 0 && rear.emissiveIntensity > 0)
+    first.setLights(false)
+    assert.equal(rear.emissiveIntensity, 0)
+    const paint = mesh(first.body, 'Body_Enamel')
+    const original = mesh(second.body, 'Body_Enamel')
+    assert.equal(paint.geometry, original.geometry)
+    first.setColor('#123456')
+    assert.equal(paint.material.color.getHex(), 0x123456)
+    assert.equal(original.material.color.getHex(), color)
+    assert.equal(first.eye.parent, first.body)
+    near(first.eye.position.distanceTo(eye), 0)
+    first.dispose()
+    second.dispose()
+  })
+}
 
 test('coach lighting and seating vary independently, and release is idempotent', () => {
   let releases = 0
@@ -177,4 +185,48 @@ test('coach lighting and seating vary independently, and release is idempotent',
   coach.dispose()
   assert.equal(releases, 1)
   other.dispose()
+})
+
+for (const kind of ['boxcar', 'flatbed'] as const) {
+  test(`${kind} keeps wood finish when painted and shows rear markers only at the tail`, () => {
+    const model = new VehicleModel(kind, sources[kind])
+    const timber = mesh(model.body, 'Body_Larch').material
+    assert.ok(timber.map)
+    const color = timber.color.clone()
+    model.setColor('#845622')
+    assert.equal(mesh(model.body, 'Body_Enamel').material.color.getHex(), 0x845622)
+    assert.ok(timber.color.equals(color))
+    const rear = mesh(model.body, 'Body_RearLights').material
+    const front = mesh(model.body, 'Body_FrontLights').material
+    model.setLights(true, 1, false)
+    assert.equal(rear.emissiveIntensity, 0)
+    model.setLights(true, 1, true)
+    assert.equal(front.emissiveIntensity, 0)
+    assert.ok(rear.emissiveIntensity > 0)
+    model.setLights(false)
+    assert.equal(rear.emissiveIntensity, 0)
+    model.dispose()
+  })
+}
+
+test('all freight models fit the additional download budget', async () => {
+  let bytes = 0
+  for (const kind of ['diesel', 'boxcar', 'flatbed']) {
+    bytes += (await stat(new URL(`../public/stock/${kind}.glb`, import.meta.url))).size
+  }
+  assert.ok(bytes < 5.8 * 1024 * 1024)
+})
+
+test('flatbed carries a textured timber stack inside its loading gauge', () => {
+  const flatbed = sources.flatbed
+  for (const name of ['Body_Bark', 'Body_Heartwood']) {
+    const load = mesh(flatbed, name)
+    assert.ok(load.material.map)
+    const bounds = new Box3().setFromObject(load, true)
+    assert.ok(bounds.max.x < 4.9 && bounds.min.x > -4.9)
+    assert.ok(bounds.max.y < 3 && bounds.min.y > 1.24)
+    assert.ok(bounds.max.z < 1.15 && bounds.min.z > -1.15)
+    const span = bounds.getSize(new Vector3())
+    assert.ok(span.x >= 8.3 && span.y >= 1.5 && span.z >= 2)
+  }
 })
