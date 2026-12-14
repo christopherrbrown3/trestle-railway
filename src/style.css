@@ -541,9 +541,14 @@ input[type="range"] {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
+/* Keep the desk geometry for cab framing while the live picture fills the screen. */
+#app:has(> #modal.live[open]) #instruments {
+  visibility: hidden;
+}
 /* Picture settings: a panel on the left, or a low sheet on a phone, beside the live picture.
    The follow view leads the train to the right, so its nose stays clear. */
 #modal.live {
+  --case: #11221e;
   position: fixed;
   inset: calc(var(--top) + 64px) auto auto var(--left);
   margin: 0;
@@ -1124,6 +1129,11 @@ footer {
   #modal input[type="range"] {
     height: 44px;
   }
+  /* Expand the hit area evenly around the existing throttle rail. */
+  #power {
+    height: 44px;
+    bottom: -8px;
+  }
 }
 @media (pointer: coarse) and (min-width: 611px) {
   .utils button {
@@ -1161,9 +1171,11 @@ footer {
     width: auto;
     max-height: 44dvh;
   }
-  /* Both sliders fit without scrolling: tighter spacing, and the cab hint is left out. */
+}
+/* Compact screens use the header close button and keep both sliders together. */
+@media (max-width: 610px), (max-height: 550px) {
   #modal.live {
-    padding: 10px 14px 12px;
+    padding: 8px 14px 10px;
   }
   #modal.live .cap {
     margin-bottom: 4px;
@@ -1177,19 +1189,26 @@ footer {
   #modal.live > p:not(.error) {
     margin: 2px 0 4px;
   }
-  #modal.live > p:not(.error, #quality-info) {
+  #modal.live > p:not(.error, #quality-info),
+  #modal.live footer {
     display: none;
   }
 }
-/* On a short landscape screen the side panel uses the height under the upper strip. */
+/* The short landscape panel needs the full height, including the upper strip. */
 @media (max-height: 550px) and (min-width: 611px) {
   #modal.live {
-    top: calc(var(--top) + 54px);
+    top: var(--top);
     width: min(300px, 38vw);
-    max-height: calc(100dvh - var(--top) - var(--bottom) - 54px);
+    max-height: calc(100dvh - var(--top) - var(--bottom));
+  }
+  #modal.live > h3 {
+    margin-top: 0;
+  }
+  #modal.live .cap {
+    padding-bottom: 2px;
   }
 }
-/* Where a touch phone has the width, pause, pedals and utilities reach 44 px. */
+/* Where a touch phone has the width, all driving keys reach 44 px. */
 @media (pointer: coarse) and (min-width: 360px) and (max-width: 610px) {
   #desk {
     grid-template-columns: 44px 56px 1fr repeat(3, 44px);
@@ -1200,7 +1219,7 @@ footer {
     height: 44px;
   }
   .reverser button {
-    min-height: 42px;
+    min-height: 44px;
   }
   #desk .pedal {
     width: 44px;
