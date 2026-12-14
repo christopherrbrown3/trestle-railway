@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGE, STOCK } from '../src/rail/types.ts'
 import { VehicleModel } from '../src/stock/index.ts'
 
-const kinds = ['electric', 'coach', 'diesel'] as const
+const kinds = ['electric', 'coach', 'diesel', 'boxcar'] as const
 type Kind = (typeof kinds)[number]
 
 // Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
@@ -30,6 +30,7 @@ const sources: Record<Kind, Group> = {
   electric: await readModel('electric'),
   coach: await readModel('coach'),
   diesel: await readModel('diesel'),
+  boxcar: await readModel('boxcar'),
 }
 
 function node(root: Object3D, name: string) {
@@ -184,3 +185,25 @@ test('coach lighting and seating vary independently, and release is idempotent',
   assert.equal(releases, 1)
   other.dispose()
 })
+
+for (const kind of ['boxcar'] as const) {
+  test(`${kind} keeps wood finish when painted and shows rear markers only at the tail`, () => {
+    const model = new VehicleModel(kind, sources[kind])
+    const timber = mesh(model.body, 'Body_Larch').material
+    assert.ok(timber.map)
+    const color = timber.color.clone()
+    model.setColor('#845622')
+    assert.equal(mesh(model.body, 'Body_Enamel').material.color.getHex(), 0x845622)
+    assert.ok(timber.color.equals(color))
+    const rear = mesh(model.body, 'Body_RearLights').material
+    const front = mesh(model.body, 'Body_FrontLights').material
+    model.setLights(true, 1, false)
+    assert.equal(rear.emissiveIntensity, 0)
+    model.setLights(true, 1, true)
+    assert.equal(front.emissiveIntensity, 0)
+    assert.ok(rear.emissiveIntensity > 0)
+    model.setLights(false)
+    assert.equal(rear.emissiveIntensity, 0)
+    model.dispose()
+  })
+}
