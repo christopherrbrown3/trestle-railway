@@ -1,6 +1,6 @@
 # Architecture and handoff
 
-Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 2 and plain DOM controls into `dist/`. All rendering, simulation, audio, editing and storage run in the browser. The production build makes no network requests. [Package](package.md) ships `dist/` with a loopback launcher.
+Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 2 and plain DOM controls into `dist/`. All rendering, simulation, audio, editing and storage run in the browser. The production build fetches its own scripts, textures, models and fonts from the origin that serves it, which is the loopback launcher in the package. It never contacts another host. [Package](package.md) ships `dist/` with a loopback launcher.
 
 ## Code map
 

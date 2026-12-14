@@ -1,6 +1,6 @@
 # Using Trestle
 
-Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Everything runs on your own computer. Trestle makes no network requests while you play.
+Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Everything runs on your own computer. The browser loads Trestle from the small launcher on the same machine through local HTTP requests to `127.0.0.1`. Nothing goes to the internet, and the game contacts no other server while you play.
 
 ![The Alpen Express on the Lichtensee viaduct](gallery/crossing-study.jpg)
 
@@ -83,9 +83,23 @@ Build has five tools along the bottom. Press 1 to 5 to switch between them.
 2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
 3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
 4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
-5. **Trains** sets a train on the track. Choose the number of coaches behind the electric, then tap a line and drag along it to pick the spot. Select a train to turn it around, drag it along the line or remove it.
+5. **Trains** sets a train on the track. The tray names the train it will place next. Press **Change** to assemble a different one, then tap a line and drag along it to pick the spot. Select a train to edit it, turn it around, drag it along the line or remove it.
 
 Every change can be undone and redone, up to the last 100 steps. Press **Run** or **Operate** to drive. The trains wait where you left them.
+
+### Assemble a train
+
+**Change** in the Trains tool opens **New train**. **Edit** on a selected train opens **Edit train** with that train loaded. The picture at the top redraws the whole train as you work.
+
+- **Name** the train. Every train needs a name of up to 120 characters.
+- Choose the **Locomotive**. The red electric No. 614 and the blue diesel No. 241 can lead any train.
+- Add **Cars behind the locomotive**. The choices are a further electric or diesel, coach B 214, covered wagon G 412 and timber flatbed R 126. A train holds up to 40 vehicles including the locomotive.
+- Reorder the cars with the up and down arrows beside each one, or press Alt with ↑ or ↓ on a focused car. The bin removes a car. The locomotive always stays at the front.
+- Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre and slate are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
+
+Press **Add train** or **Save train** to confirm, or **Cancel** to leave everything as it was. A new design applies to the next train you place. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
+
+A layout can run up to 64 trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
 
 ### Keys while building
 
