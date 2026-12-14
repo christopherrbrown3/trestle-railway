@@ -1,6 +1,6 @@
 # Workshop interface review
 
-Review of the production interface as a user would meet it. It covered operating, building, saving and touch, and was done on 14 December 2026 on branch `ui/finish`, which builds on `fix/save-roundtrips` (#33). The design brief is [PRODUCT.md](../PRODUCT.md) and [.impeccable/surfaces/index-html.md](../.impeccable/surfaces/index-html.md). Layout, colours, branding and data contracts are unchanged.
+Review of the production interface as a user would meet it. It covered operating, building, saving and touch, and was done on 14 December 2026 on branch `ui/finish`, which builds on `fix/save-roundtrips` (#33). It was rechecked after merging main at `1ccb503` (#35). The design brief is [PRODUCT.md](../PRODUCT.md) and [.impeccable/surfaces/index-html.md](../.impeccable/surfaces/index-html.md). Layout, colours, branding and data contracts are unchanged.
 
 ## How it was checked
 
