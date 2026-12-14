@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import test from 'node:test'
 import { Box3, type Group, Mesh, type Object3D, Texture, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGE, STOCK } from '../src/rail/types.ts'
 import { VehicleModel } from '../src/stock/index.ts'
 
-const kinds = ['electric', 'coach', 'diesel', 'boxcar'] as const
+const kinds = ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'] as const
 type Kind = (typeof kinds)[number]
 
 // Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
@@ -31,6 +31,7 @@ const sources: Record<Kind, Group> = {
   coach: await readModel('coach'),
   diesel: await readModel('diesel'),
   boxcar: await readModel('boxcar'),
+  flatbed: await readModel('flatbed'),
 }
 
 function node(root: Object3D, name: string) {
@@ -186,7 +187,7 @@ test('coach lighting and seating vary independently, and release is idempotent',
   other.dispose()
 })
 
-for (const kind of ['boxcar'] as const) {
+for (const kind of ['boxcar', 'flatbed'] as const) {
   test(`${kind} keeps wood finish when painted and shows rear markers only at the tail`, () => {
     const model = new VehicleModel(kind, sources[kind])
     const timber = mesh(model.body, 'Body_Larch').material
@@ -207,3 +208,25 @@ for (const kind of ['boxcar'] as const) {
     model.dispose()
   })
 }
+
+test('all freight models fit the additional download budget', async () => {
+  let bytes = 0
+  for (const kind of ['diesel', 'boxcar', 'flatbed']) {
+    bytes += (await stat(new URL(`../public/stock/${kind}.glb`, import.meta.url))).size
+  }
+  assert.ok(bytes < 5.8 * 1024 * 1024)
+})
+
+test('flatbed carries a textured timber stack inside its loading gauge', () => {
+  const flatbed = sources.flatbed
+  for (const name of ['Body_Bark', 'Body_Heartwood']) {
+    const load = mesh(flatbed, name)
+    assert.ok(load.material.map)
+    const bounds = new Box3().setFromObject(load, true)
+    assert.ok(bounds.max.x < 4.9 && bounds.min.x > -4.9)
+    assert.ok(bounds.max.y < 3 && bounds.min.y > 1.24)
+    assert.ok(bounds.max.z < 1.15 && bounds.min.z > -1.15)
+    const span = bounds.getSize(new Vector3())
+    assert.ok(span.x >= 8.3 && span.y >= 1.5 && span.z >= 2)
+  }
+})

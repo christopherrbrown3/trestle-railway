@@ -162,7 +162,7 @@ def repeat_bogie(obj,parent=None):
 
 
 def export(kind):
-    paint = {"diesel":"19466a", "boxcar":"534338"}.get(kind,"b72724")
+    paint = {"diesel":"19466a", "boxcar":"534338", "flatbed":"455746"}.get(kind,"b72724")
     mats = {name:material(name,paint) for name in FINISH}
     image = patina()
     if kind=="coach":
@@ -216,11 +216,11 @@ def export(kind):
 
 
 def run():
-    import electric, coach, diesel, boxcar
+    import electric, coach, diesel, boxcar, flatbed
     PUBLIC.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
     models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build,
-              "boxcar":boxcar.build}
+              "boxcar":boxcar.build, "flatbed":flatbed.build}
     selected = set(ARGS) & models.keys()
     for name,construct in models.items():
         if selected and name not in selected:
