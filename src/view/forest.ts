@@ -206,16 +206,36 @@ export function forest(field: Field, maps: Maps) {
     const y = surfaceY(field, piece)
     const turn = new Quaternion().setFromAxisAngle(Y, yaw)
     if (kind === 'boulder') {
-      const f = new Color(0xfbefe0).multiplyScalar(0.87 + rng() * 1.18)
+      const f = new Color(0xfbefe0).multiplyScalar(1.24 + rng() * 0.93)
       const r = scale * (0.68 + 2.05 * rng())
-      stones[seed % 3].put(
-        v(x, y - r * (0.45 + 0.29 * smooth(0.42, 1.6, field.slope(x, z))), z),
-        r * (1 + rng() * 0.75),
-        r * (0.74 + rng() * 0.7),
-        r,
-        f,
-        turn,
-      )
+      // Embed the outcrop along the hillside normal. Dropping straight down
+      // would leave a shelf protruding from every steep bank.
+      const normal = v(
+        field.at(x - r, z) - field.at(x + r, z),
+        2 * r,
+        field.at(x, z - r) - field.at(x, z + r),
+      ).normalize()
+      turn.premultiply(new Quaternion().setFromUnitVectors(Y, normal))
+      const center = v(x, y, z).addScaledVector(normal, -r * (0.41 + 0.11 * (1 - normal.y)))
+      stones[seed % 3].put(center, r * (1 + rng() * 0.75), r * (0.78 + rng() * 0.47), r, f, turn)
+      // A few smaller fractures belong to the same editable piece.
+      if (r > 0.98 && piece.lift === 0) {
+        for (let chip = 0; chip < 3; chip++) {
+          const a = yaw + chip * 2.4 + rng() * 0.8
+          const u = x + r * cos(a),
+            w = z + r * sin(a)
+          if (field.at(u, w, field.rail) < 2.6 || field.at(u, w, field.site) > 0.1) continue
+          const s = r * (0.19 + 0.31 * rng())
+          stones[1 + (chip % 2)].put(
+            v(u, field.at(u, w), w).addScaledVector(normal, -s * 0.35),
+            s * 1.31,
+            s * 0.9,
+            s,
+            f,
+            turn,
+          )
+        }
+      }
       continue
     }
     const bush = kind === 'shrub'

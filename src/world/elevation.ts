@@ -3,7 +3,9 @@ import type { Landscape } from './types.ts'
 
 /** The water table is zero. The gorge opens into a little lake upstream. */
 export function watercourse(z: number) {
-  const center = 11 + sin(z * 0.035) * 10 + sin(z * 0.077 + 1) * 3.3
+  // The head of the lake turns behind a rocky spur before the back of the
+  // model. The stream stays open right to the edge of the board.
+  const center = 11 + sin(z * 0.035) * 10 + sin(z * 0.077 + 1) * 3.3 - 30 * smooth(-117, -151, z)
   const reach = 8.8 + 2.6 * sin(z * 0.081) + 22 * smooth(65, 8, abs(z + 23)) + 6 * smooth(99, 140, z)
   return { center, reach }
 }
@@ -50,6 +52,11 @@ export function elevation(x: number, z: number, land: Landscape) {
   h = mix(h, 25.48 + 0.2 * rough + 0.3 * wide + 10 * smooth(38, -9, z), village)
   // Don't pinch the valley closed as it passes the two bridges.
   h = min(h, mix(0, 120, smooth(-0.5, 16, bank)) + max(0, grain))
+  if (z < -106) {
+    const spur = peak(24, -145, 56, 40, 31)
+    const crook = peak(-19, -128, 42, 39, 28)
+    h += max(spur, crook) * smooth(0, 17, bank) * smooth(-106, -128, z)
+  }
   return h
 }
 
