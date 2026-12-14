@@ -3,7 +3,7 @@ import { type Quality, qualityLevels } from '../view/camera-film.ts'
 import { gestures, views } from '../view/cameras.ts'
 import type { Railway } from '../view/railway.ts'
 import { Collection } from './collection.ts'
-import { control, el, icon, Panels, safe, saveBlob } from './common.ts'
+import { control, el, icon, lightName, Panels, safe, saveBlob } from './common.ts'
 import { Desk, mount } from './desk.ts'
 import { buildHelp, Editor } from './editor.ts'
 
@@ -37,10 +37,11 @@ const help = [
 ]
 const presets = { auto: 'Auto', economy: 'Economy', fine: 'Fine', studio: 'Studio' }
 const notes = {
-  auto: 'Adapts to the current frame rate.',
-  economy: 'Lower resolution and direct rendering for slower devices.',
-  fine: 'Full lens effects at up to 2.9 megapixels.',
-  studio: 'Sharper shadows and up to 5.1 megapixels. Best for photographs.',
+  auto: 'Adapts to the current frame rate, with simpler water.',
+  economy: 'Lower resolution, direct rendering and simpler water for slower devices.',
+  fine: 'Full lens effects at up to 2.9 megapixels. Water reflects the railway where supported.',
+  studio:
+    'Sharper shadows and up to 5.1 megapixels, with live water reflections where supported. Best for photographs.',
 }
 
 export class Workbench {
@@ -122,7 +123,7 @@ export class Workbench {
  <div class="split"><h3>${icon(Aperture, 16)} Depth of field</h3><output id="blur-label"></output></div>
  <input aria-label="Depth of field" id="blur" type="range" step=".2" min="0" max="10" value="${game.rig.aperture}">
  <p>The driver’s cab keeps the track in focus. Economy mode skips lens effects.</p>
- <div class="split"><h3>Light</h3><span>Day to night</span></div><input id="hour" aria-label="Day to night" type="range" min="0" max="2" step=".01" value="${game.time}">
+ <div class="split"><h3>Light</h3><output id="hour-label" for="hour"></output></div><input id="hour" aria-label="Light, day to night" type="range" min="0" max="2" step=".01" value="${game.time}">
  <footer><button type="button" class="primary" data-action="close">Done</button></footer>`,
     )
     const blur = el<HTMLInputElement>('#blur')
@@ -132,8 +133,16 @@ export class Workbench {
     }
     onchange()
     blur.oninput = onchange
-    el<HTMLInputElement>('#hour').oninput = (e) => {
-      game.time = Number((e.target as HTMLInputElement).value)
+    const hour = el<HTMLInputElement>('#hour')
+    const showHour = () => {
+      const name = lightName(game.time)
+      el('#hour-label').textContent = name
+      hour.setAttribute('aria-valuetext', name)
+    }
+    showHour()
+    hour.oninput = () => {
+      game.time = Number(hour.value)
+      showHour()
       this.desk.sync()
     }
   }
