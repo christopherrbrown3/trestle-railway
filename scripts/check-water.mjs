@@ -15,6 +15,7 @@ await withRenderer(engine, { width: 1120, height: 700 }, async (page, version) =
     const { loadMaps } = await import('/src/view/materials.ts')
     const { initializeLayout, Railway } = await import('/src/view/railway.ts')
     const { lichtensee, emptyLayout } = await import('/src/world/lichtensee.ts')
+    const { wintertal } = await import('/src/world/wintertal.ts')
     const canvas = document.querySelector('canvas')
     const film = new Film(canvas)
     const game = new Railway(film, await loadMaps(() => {}))
@@ -74,14 +75,49 @@ await withRenderer(engine, { width: 1120, height: 700 }, async (page, version) =
         await game.replace(board, true)
         textures.push(film.renderer.info.memory.textures)
       }
+      // Sample clear ice in both basins, away from the snowy banks. At
+      // Wintertal's opening hour the sun is low and the sky is still blue.
+      game.time = 1.15
+      game.building = true
+      await game.replace(initializeLayout(wintertal()), true)
+      game.rig.build(game.field)
+      game.draw(1)
+      const patches = () => {
+        ctx.drawImage(canvas, 0, 0, sample.width, sample.height)
+        return [-128, 128].map((x) => {
+          const p = game.project(lens.position.clone().set(x, 0, -4))
+          return ctx.getImageData(p.x - 32, p.y - 32, 64, 64).data
+        })
+      }
+      const stillIce = patches()
+      const icePhoto = sample.toDataURL('image/jpeg', 0.93)
+      lake().material.uniforms.seconds.value += 30
+      film.draw(scene, lens, game.rig.focus, game.rig.blur)
+      const ice = patches().map((pixels, i) => {
+        let tint = 0,
+          squared = 0
+        const count = pixels.length / 4
+        for (let j = 0; j < pixels.length; j += 4) {
+          const blue = pixels[j + 2] - pixels[j]
+          tint += blue
+          squared += blue * blue
+        }
+        return {
+          blueMinusRed: Math.round(tint / count),
+          variation: Math.round(Math.sqrt(squared / count - (tint / count) ** 2)),
+          moving: compare(stillIce[i], pixels, 0, count),
+        }
+      })
       return {
+        ice,
+        iceReflection: lake().material.uniforms.reflected.value,
         bank,
         lakePixels,
         sizes,
         released,
         textures,
         calls: [still.calls, reflected.calls],
-        images: { shore: still.photo, reflection: reflected.photo },
+        images: { shore: still.photo, reflection: reflected.photo, ice: icePhoto },
         active: reflected.active,
       }
     } finally {
@@ -101,4 +137,10 @@ await withRenderer(engine, { width: 1120, height: 700 }, async (page, version) =
   assert.ok(report.calls[1] > report.calls[0])
   assert.equal(report.released, 3)
   assert.equal(new Set(report.textures).size, 1)
+  assert.equal(report.iceReflection, false, 'Build should skip the mirror pass')
+  for (const basin of report.ice) {
+    assert.ok(basin.blueMinusRed > 8, 'Ice should retain its blue cast under the warm sun')
+    assert.ok(basin.variation > 4, 'Snow drifts should break up the colour of the ice')
+    assert.equal(basin.moving, 0, 'Ice should stay still when only the wave clock advances')
+  }
 })
