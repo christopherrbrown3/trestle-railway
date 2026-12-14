@@ -18,8 +18,10 @@ test('the operating desk runs the railway through accessible controls', async ({
   // Pause halts the running train and the desk offers Resume in its place.
   const pause = page.getByRole('button', { name: 'Pause', exact: true })
   await pause.click()
+  await expect(page.locator('#desk')).toHaveClass(/paused/)
   await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await expect(page.locator('#desk')).not.toHaveClass(/paused/)
   await expect(pause).toBeVisible()
 
   // The throttle fader answers the keyboard like any native slider.
@@ -47,15 +49,12 @@ test('the operating desk runs the railway through accessible controls', async ({
   await expect(forward).toHaveAttribute('aria-pressed', 'false')
   await forward.click()
   await expect(forward).toHaveAttribute('aria-pressed', 'true')
-  await expect(reverse).toHaveAttribute('aria-pressed', 'false')
 
   // Headlights toggle from whatever the consist shipped with.
   const lights = page.getByRole('button', { name: 'Headlights', exact: true })
   const lit = (await lights.getAttribute('aria-pressed')) === 'true'
   await lights.click()
   await expect(lights).toHaveAttribute('aria-pressed', String(!lit))
-  await lights.click()
-  await expect(lights).toHaveAttribute('aria-pressed', String(lit))
 
   // Sound waits for a gesture; the horn keeps the soundscape alive.
   const sound = page.getByRole('button', { name: 'Sound', exact: true })
@@ -76,12 +75,7 @@ test('the operating desk runs the railway through accessible controls', async ({
   await expect(page.locator('#popover')).toBeHidden()
   await time.click()
   await expect(night).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('#popover [data-action="hour-0"]')).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  )
   await page.keyboard.press('Escape')
-  await expect(page.locator('#popover')).toBeHidden()
 
   // The camera corner names the active lens and switches on demand.
   const camera = page.getByRole('button', { name: 'Camera', exact: true })

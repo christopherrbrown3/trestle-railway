@@ -5,6 +5,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { STOCK } from '../src/rail/types.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
+import { wintertal } from '../src/world/wintertal.ts'
 
 // The asset ledger promises local files with real formats inside bounded budgets.
 // Every check discovers what ships on disk, so more stock and textures stay covered.
@@ -157,13 +158,20 @@ test('village images are complete WebPs with real dimensions inside the cap', ()
 })
 
 test('the village shelf and the workshop agree on which maps exist', () => {
-  const block = text('src/village/workshop.ts').match(/const period = \{([\s\S]*?)\n\}/)
+  const workshop = text('src/village/workshop.ts')
+  const block = workshop.match(/const period = \{([\s\S]*?)\n\}/)
   assert.ok(block, 'workshop.ts no longer declares the finish periods')
   const finishes = [...block[1].matchAll(/^\s+([a-z]+):/gm)].map((match) => match[1])
   // shadow and glow are painted from a generated falloff; metal, matt and bulb need no image.
   const painted = finishes.filter((key) => !['shadow', 'glow', 'metal', 'matt', 'bulb'].includes(key))
-  // granite, tiles and flags carry relief bump maps; rooms lights the glass atlas.
-  const required = new Set([...painted, 'rooms', 'granite-relief', 'tiles-relief', 'flags-relief'])
+  // The wrap check names the atlas maps that never tile; the bump branch names relief finishes.
+  const atlas = workshop.match(/!\[([^\]]+)\]\.includes\(name\)/)
+  assert.ok(atlas, 'workshop.ts no longer lists its atlas maps')
+  const atlases = [...atlas[1].matchAll(/'([^']+)'/g)].map((match) => match[1])
+  const bumps = workshop.match(/if \(((?:key === '[a-z-]+'(?: \|\| )?)+)\) \{\s*m\.bumpMap/)
+  assert.ok(bumps, 'workshop.ts no longer declares relief bump maps')
+  const reliefs = [...bumps[1].matchAll(/'([a-z-]+)'/g)].map((match) => match[1])
+  const required = new Set([...painted, ...atlases, ...reliefs.map((key) => `${key}-relief`)])
   const onShelf = shelf('public/village').map((name) => name.replace(/\.webp$/, ''))
   for (const name of required)
     assert.ok(onShelf.includes(name), `public/village/${name}.webp is missing`)
@@ -224,14 +232,17 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
   }
 })
 
-test('the shipped Lichtensee consist has a local model for every vehicle', () => {
-  const kinds = new Set(lichtensee().trains.flatMap((train) => train.vehicles))
-  assert.ok(kinds.size > 0, 'the shipped layout runs no trains')
-  for (const kind of kinds)
-    assert.ok(
-      shelf('public/stock').includes(`${kind}.glb`),
-      `the layout drives a ${kind} but public/stock/${kind}.glb is missing`,
-    )
+test('every shipped layout has a local model for each of its vehicles', () => {
+  const models = shelf('public/stock')
+  for (const layout of [lichtensee(), wintertal()]) {
+    const kinds = new Set(layout.trains.flatMap((train) => train.vehicles))
+    assert.ok(kinds.size > 0, `${layout.name} runs no trains`)
+    for (const kind of kinds)
+      assert.ok(
+        models.includes(`${kind}.glb`),
+        `${layout.name} drives a ${kind} but public/stock/${kind}.glb is missing`,
+      )
+  }
 })
 
 test('ui fonts are local variable WOFF2 files inside the cap', () => {
@@ -252,21 +263,31 @@ test('ui fonts are local variable WOFF2 files inside the cap', () => {
   assert.match(css, /font-family: Fraunces/)
 })
 
-test('the wordmark and the route photograph are real local files inside the cap', () => {
+test('the wordmark is a real local SVG inside the cap', () => {
   assert.match(text('index.html'), /trestle\.svg/, 'index.html no longer shows the wordmark')
   const svg = read('public/trestle.svg').toString('utf8')
   assert.match(svg, /<svg[\s>]/)
   assert.match(svg, /<\/svg>/)
   assert.ok(svg.length <= 64 * KiB, 'the wordmark has grown past the 64 KiB cap')
+})
+
+test('route photographs are real JPEGs inside the cap and the layouts panel shows one', () => {
+  for (const name of shelf('public/routes')) {
+    const path = `public/routes/${name}`
+    const bytes = read(path)
+    assert.match(name, /\.jpg$/, `${path} is not a .jpg photograph`)
+    assert.ok(isJpeg(bytes), `${path} is not a complete JPEG stream`)
+    saneSize(jpegSize(bytes), path)
+    assert.ok(
+      bytes.length <= MiB,
+      `${path} weighs ${(bytes.length / KiB).toFixed(0)} KiB, over the 1 MiB cap`,
+    )
+  }
   assert.match(
     text('src/ui/workbench.ts'),
     /routes\/lichtensee\.jpg/,
     'the layouts panel no longer shows the route photograph',
   )
-  const route = read('public/routes/lichtensee.jpg')
-  assert.ok(isJpeg(route), 'the route photograph is not a complete JPEG stream')
-  saneSize(jpegSize(route), 'public/routes/lichtensee.jpg')
-  assert.ok(route.length <= MiB, 'the route photograph is over the 1 MiB cap')
 })
 
 test('the local asset store stays inside the distribution budget', () => {
