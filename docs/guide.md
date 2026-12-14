@@ -1,0 +1,164 @@
+# Using Trestle
+
+Trestle is a model railway workshop that runs in your browser. Drive a train across a finished line, build your own layout on an empty board and keep it in the browser to reopen later. Play it online at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/) once a release is published there, or offline from the private package. Either way the game runs entirely in your browser. It loads its own files from the address you opened and contacts no other server. Your layouts stay in that browser and are never uploaded.
+
+![The Alpen Express on the Lichtensee viaduct](gallery/crossing-study.jpg)
+
+## Start
+
+Online, open `https://trestle.christopherbrown.ai/` in Safari or another current browser. Nothing needs to be installed.
+
+To play offline, open the private package and double-click **Start Trestle.command** on a Mac. Safari opens `http://127.0.0.1:4272/`. Keep the Terminal window open while you play and press Control-C in it to stop. On other systems run `node launcher.mjs` in the package folder and open the same address. The launcher needs Node.js 24 or later. [Package](package.md) explains the details and what to do if the port is busy.
+
+Trestle needs WebGL 2. Safari on an Apple silicon Mac is the main target. Automated tests also run Chromium.
+
+## The screen
+
+| Where | Control | Use |
+| --- | --- | --- |
+| Top left | Trestle and the layout name | Open the layout gallery |
+| Top centre | Operate · Build | Drive trains or change the layout |
+| Top right | Sun · speaker · eye · menu | Time of day, sound, hide the controls, more |
+| Bottom left | Camera | Choose one of five cameras |
+| Bottom centre | Controller | Pause, speed dial, throttle, direction, brake, lights, horn |
+| Bottom right | Train name | Choose a train and set the switches |
+
+The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Picture settings** and **Controls**. The last one lists every shortcut for the current mode.
+
+## Drive
+
+Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first. **Brake** holds the train until you release it or move the throttle. **Pause** freezes the whole railway.
+
+Open the train button at the bottom right to change the train you control. The same list shows every switch on the line with its current route, A or B. Tap a switch to change it. A switch under a train is locked and shows Occupied until the train has passed.
+
+Sound starts off. Turn it on with the speaker or by sounding the horn. The electric and the diesel have different horns.
+
+### Cameras
+
+| Key | Camera | What it shows |
+| --- | --- | --- |
+| 1 | Follow | A chase view that keeps the engine in sight |
+| 2 | Driver’s cab | The line ahead through the windscreen |
+| 3 | Trackside | The train passing a fixed point |
+| 4 | Overview | The whole table from above |
+| 5 | Close-up | A short miniature lens for detail |
+
+Follow, cab and trackside need a train. Overview and close-up work on an empty board. In overview or close-up, tap the ground to centre the view there.
+
+### Keys while driving
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | Throttle up or down |
+| ← → | Reverse or forward |
+| Space | Pause or resume |
+| B | Brake |
+| W · L · M | Horn, headlights, sound |
+| C | Next camera |
+| P | Save a photograph |
+| H · Esc | Hide or restore the controls |
+| ? | Show the controls |
+
+## The two routes
+
+Open the gallery from the layout name at the top left. It starts with the two finished routes and a blank board.
+
+![Lichtensee in the gallery](../public/routes/lichtensee.jpg)
+
+**Lichtensee** is a summer line in the Alps. The red electric No. 614 runs the Alpen Express with three coaches through a mountain village, over two stone viaducts and through a tunnel into the pines. It opens in daylight.
+
+![Wintertal in the gallery](../public/routes/wintertal.jpg)
+
+**Wintertal** is a snowy figure eight at dusk. The Wintertal Local, a diesel with a boxcar, a timber flatbed and a coach, crosses its own line on a five-arch viaduct, passes the chestnut market and runs through Black Fell tunnel. A second train, the Firn Shuttle, waits braked in the Firn yard. To run it, choose it from the train button, set the Yard switch towards the shuttle bay, release the brake and apply power. The [Wintertal notes](wintertal.md) describe the passing road and the timber siding.
+
+Opening a route always gives you a fresh copy. Your own changes only last if you save them as a layout of your own.
+
+## Build a layout
+
+Choose **Blank board** in the gallery. It opens an empty meadow of 320 × 224 m in Build mode. You can also press **Build** on any route to change it.
+
+On an empty board the tray offers two starters, **Oval** and **Passing loop**. Either one lays a complete circuit you can drive at once. Press **Run** to return to the trains.
+
+Build has five tools along the bottom. Press 1 to 5 to switch between them.
+
+1. **Select** inspects and moves what you tap. A track shows its length, gradient and structure. You can straighten or curve it, bend it, change it between ground, bridge and tunnel, or remove it. Drag the diamond to bend a curve, a ring to move a joint, or the line itself to move it. A joint or junction shows its height, and a junction can change route here.
+2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
+3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
+4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
+5. **Trains** sets a train on the track. The tray names the train it will place next. Press **Change** to assemble a different one, then tap a line and drag along it to pick the spot. Select a train to edit it, turn it around, drag it along the line or remove it.
+
+Every change can be undone and redone, up to the last 100 steps. Press **Run** or **Operate** to drive. The trains wait where you left them.
+
+### Assemble a train
+
+**Change** in the Trains tool opens **New train**. **Edit** on a selected train opens **Edit train** with that train loaded. The picture at the top redraws the whole train as you work.
+
+- **Name** the train. Every train needs a name of up to 120 characters.
+- Choose the **Locomotive**. The red electric No. 614 and the blue diesel No. 241 can lead any train.
+- Add **Cars behind the locomotive**. The choices are a further electric or diesel, coach B 214, covered wagon G 412 and timber flatbed R 126. A train holds up to 40 vehicles including the locomotive.
+- Reorder the cars with the up and down arrows beside each one, or press Alt with ↑ or ↓ on a focused car. The bin removes a car. The locomotive always stays at the front.
+- Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre and slate are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
+
+Press **Add train** or **Save train** to confirm, or **Cancel** to leave everything as it was. A new design applies to the next train you place. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
+
+A layout can run up to 64 trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
+
+### Keys while building
+
+| Key | Action |
+| --- | --- |
+| 1 – 5 | Select, track, scenery, terrain, trains |
+| Enter | Use the tool at the crosshair |
+| Arrows | Nudge the selection or move the view |
+| R · [ ] | Rotate, lower or raise the selection |
+| C | Curved or straight track |
+| D · Delete | Duplicate or remove the selection |
+| Right-drag · , . | Turn the view |
+| ⌘Z · ⇧⌘Z | Undo and redo |
+| Esc | Cancel, then clear the selection |
+
+## Save and reopen
+
+Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Once a layout is saved you can also **Save as copy**.
+
+Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm.
+
+If you try to open another layout or start a blank board with unsaved changes, Trestle asks whether to save first, discard the changes or keep editing. The browser also warns before you close the tab.
+
+**Export file** downloads the open layout as a `.json` file. **Import file** reads one back, or you can drop the file on the gallery. Export is the way to back up a layout or move it to another computer or browser. It is also the only way to move a layout between the website and the package. Export it from one, then import it in the other.
+
+## Photographs and picture settings
+
+**Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene or press Esc to bring them back.
+
+**Picture settings** in the menu sets the graphics quality.
+
+| Setting | Use |
+| --- | --- |
+| Auto | Adapts to the current frame rate |
+| Economy | Lower resolution without lens effects, for slower computers |
+| Fine | Full lens effects at up to 2.9 megapixels |
+| Studio | Sharper shadows at up to 5.1 megapixels, best for photographs |
+
+The same panel adjusts depth of field and moves the light anywhere between day and night. The sun button at the top gives quick daylight, golden hour and night.
+
+## Gestures
+
+| Gesture | Driving | Building |
+| --- | --- | --- |
+| Drag | Orbit, or look around in the cab | Use the active tool |
+| Pinch or scroll | Zoom | Zoom |
+| Two fingers or Shift + drag | Pan in overview or close-up | Move the view |
+| Tap | Centre the view, or restore hidden controls | Use the active tool |
+
+A second finger during a stroke cancels it, so you can move the view without leaving a mark.
+
+## Good to know
+
+- Saved layouts belong to one browser and the exact address. The website at `https://trestle.christopherbrown.ai/` and the package at `http://127.0.0.1:4272/` keep separate shelves, even in the same browser. A private window, a different port or clearing website data starts with an empty shelf. Export anything you want to keep.
+- Browsers limit local storage. If it is full, Trestle says so and keeps the previous copy of every layout. Remove or export old layouts to make room.
+- A layout file can hold up to 4,000 track pieces, 64 trains of up to 40 vehicles and 20,000 scenery pieces. Very large boards render more slowly long before those limits.
+- Falling snow stops while you build and when the system asks for reduced motion.
+- Testing so far used Playwright WebKit and Chromium on an Apple M2 Mac. Native Safari, iPad and iPhone have not yet been checked on real hardware. Touch gestures are designed in but not proven on a physical device.
+- Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
+- The website is public. The package, the source and test builds are private, so do not share them outside the project.

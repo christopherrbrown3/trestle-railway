@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   cpSync,
   mkdirSync,
@@ -207,6 +208,7 @@ test('the package holds only the launcher, readme and static build, with execute
     [
       'README.txt',
       'Start Trestle.command',
+      'app.sha256',
       'launcher.mjs',
       'app/',
       'app/assets/',
@@ -221,6 +223,7 @@ test('the package holds only the launcher, readme and static build, with execute
   assert.equal(mode('Start Trestle.command'), 0o100755)
   assert.equal(mode('launcher.mjs'), 0o100755)
   assert.equal(mode('app/index.html'), 0o100644)
+  assert.equal(mode('app.sha256'), 0o100644)
   assert.equal(statSync(join(packageDir, 'Start Trestle.command')).mode & 0o111, 0o111)
   const readme = readFileSync(join(packageDir, 'README.txt'), 'utf8')
   assert.match(readme, /127\.0\.0\.1:4272/)
@@ -229,6 +232,57 @@ test('the package holds only the launcher, readme and static build, with execute
   assert.deepEqual(
     readFileSync(join(packageDir, 'launcher.mjs')),
     readFileSync(join(repo, 'scripts', 'launcher.mjs')),
+  )
+})
+
+test('the package lists a SHA-256 for every app file', () => {
+  const lines = readFileSync(join(packageDir, 'app.sha256'), 'utf8').trimEnd().split('\n')
+  const app = readZip(archive)
+    .filter((entry) => /^[^/]+\/app\/.+[^/]$/.test(entry.name))
+    .map((entry) => ({ path: entry.name.replace(/^[^/]+\//, ''), data: entry.data }))
+    .sort((a, b) => (a.path < b.path ? -1 : 1))
+  assert.deepEqual(
+    lines,
+    app.map(({ path, data }) => `${createHash('sha256').update(data).digest('hex')}  ${path}`),
+  )
+  const check = spawnSync('shasum', ['-a', '256', '-c', 'app.sha256'], {
+    cwd: packageDir,
+    encoding: 'utf8',
+  })
+  if (check.error) return
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('the same build and head produce identical package bytes', () => {
+  const out = join(scratch, 'again')
+  const result = release(join(scratch, 'dist'), out)
+  assert.equal(result.status, 0, result.stderr)
+  const zip = readdirSync(out).find((file) => file.endsWith('.zip')) ?? ''
+  assert.ok(readFileSync(join(out, zip)).equals(archive))
+})
+
+test('runtime notices are verbatim copies of the installed licenses', () => {
+  const modules = join(repo, 'node_modules')
+  const notices = join(repo, 'public', 'notices')
+  const copies: [string, string][] = [
+    ['three.txt', 'three/LICENSE'],
+    ['lucide.txt', 'lucide/LICENSE'],
+    ['manrope.txt', '@fontsource-variable/manrope/LICENSE'],
+    ['fraunces.txt', '@fontsource-variable/fraunces/LICENSE'],
+  ]
+  for (const [notice, license] of copies)
+    assert.ok(
+      readFileSync(join(notices, notice)).equals(readFileSync(join(modules, license))),
+      notice,
+    )
+  // The build includes Vite's module preload helper, covered by the core section of its license.
+  const vite = readFileSync(join(modules, 'vite', 'LICENSE.md'), 'utf8')
+  const core = vite.slice(0, vite.indexOf('\n# Licenses of bundled dependencies'))
+  assert.match(core, /^# Vite core license\n[\s\S]*MIT License[\s\S]*SOFTWARE\.\n$/)
+  assert.equal(readFileSync(join(notices, 'vite.txt'), 'utf8'), core)
+  assert.deepEqual(
+    readdirSync(notices).sort(),
+    [...copies.map(([notice]) => notice), 'vite.txt'].sort(),
   )
 })
 
