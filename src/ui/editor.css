@@ -38,6 +38,7 @@
 #editor-overlay .area {
   stroke-width: 2;
   fill-opacity: 0.2;
+  filter: drop-shadow(0 1px 1px rgba(4, 12, 9, 0.6));
 }
 #editor-overlay .dot {
   stroke-width: 2.4;
@@ -213,7 +214,7 @@
   display: grid;
   gap: 8px;
   width: fit-content;
-  max-width: min(780px, 100%);
+  max-width: min(900px, 100%);
   padding: 10px 12px;
   border-radius: 16px;
   max-height: 42dvh;
@@ -417,7 +418,7 @@ button.ed-more {
 
 @media (max-width: 740px) {
   #workshop {
-    gap: 8px;
+    gap: 7px;
   }
   .ed-bar {
     gap: 6px;
@@ -432,8 +433,9 @@ button.ed-more {
   .ed-tools button {
     min-width: 0;
     flex: 1;
-    padding: 0 2px;
-    font-size: 10.5px;
+    padding: 0 1px;
+    font-size: 10px;
+    letter-spacing: -0.01em;
   }
   .ed-history {
     padding: 4px;
@@ -446,19 +448,54 @@ button.ed-more {
     padding: 0 12px;
     gap: 5px;
   }
+  /* One scrolling strip of controls keeps the board in view on a phone. */
   .ed-tray {
-    padding: 9px 10px;
-  }
-  .ed-row {
+    width: 100%;
+    padding: 7px;
     gap: 6px;
   }
-  .ed-view {
-    top: auto;
-    bottom: calc(var(--bottom) + 230px);
-    translate: 0;
+  .ed-row,
+  .ed-shelf {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -7px;
+    padding: 0 7px;
+  }
+  .ed-row > *,
+  .ed-shelf > * {
+    flex: none;
+  }
+  .ed-danger {
+    margin-left: 0;
+  }
+  .ed-tray:not([data-mode="select"]) .ed-hint {
+    display: none;
   }
   .ed-hint {
     font-size: 12px;
+  }
+  .ed-presets {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ed-preset {
+    min-height: 60px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .ed-preset svg {
+    width: 40px;
+  }
+  .ed-preset small {
+    display: none;
+  }
+  .ed-start h3 {
+    margin: 0 2px 6px;
+  }
+  .ed-view {
+    top: calc(var(--top) + 64px);
+    translate: 0;
+    grid-auto-flow: column;
   }
 }
 @media (max-width: 430px) {
@@ -470,9 +507,9 @@ button.ed-more {
     padding: 0;
   }
   .ed-step output {
-    min-width: 66px;
+    min-width: 62px;
   }
   .ed-seg button {
-    padding: 0 8px;
+    padding: 0 9px;
   }
 }

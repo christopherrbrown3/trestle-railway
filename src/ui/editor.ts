@@ -64,6 +64,7 @@ import {
   type Cursor,
   type Point,
   RailGraph,
+  STOCK,
   type Structure,
   trainPoses,
   type Vehicle,
@@ -99,6 +100,13 @@ const STRUCTURES: [Structure, string][] = [
   ['tunnel', 'Tunnel'],
 ]
 const PALETTE: Kind[] = [...objects]
+const PLURAL: Record<Vehicle, string> = {
+  electric: 'electrics',
+  diesel: 'diesels',
+  coach: 'coaches',
+  boxcar: 'boxcars',
+  flatbed: 'flatbeds',
+}
 export const buildHelp = [
   ['1 – 5', 'Select, track, scenery, terrain, trains'],
   ['Drag · tap tap', 'Lay track with a live preview'],
@@ -246,6 +254,7 @@ export class Editor {
     const { game } = this
     game.rig.build(game.field)
     this.render()
+    this.desk.sync()
   }
   /** A different layout was opened. Its history starts empty. */
   loaded(build: boolean) {
@@ -954,12 +963,27 @@ export class Editor {
   private trainMarks(graph: RailGraph, id: string, layout: Layout, tone: Tone): Mark[] {
     const train = layout.trains.find((t) => t.id === id)
     if (!train) return []
-    return trainPoses(graph, train).map((pose) => ({
-      kind: 'band' as const,
-      points: [pose.front.position, pose.rear.position].map((p) => ({ ...p, y: p.y + 2 })),
-      width: 3.4,
-      tone,
-    }))
+    // One outline per vehicle, over the body at roof height, so a consist reads car by car.
+    return trainPoses(graph, train).map((pose): Mark => {
+      const f = pose.front.position,
+        r = pose.rear.position
+      const len = Math.max(0.01, hypot(f.x - r.x, f.z - r.z))
+      const ux = (f.x - r.x) / len,
+        uz = (f.z - r.z) / len
+      const half = STOCK[pose.vehicle].length / 2 - 0.35
+      const c = pose.position
+      const y = c.y + 3.2
+      const corner = (a: number, b: number) => ({
+        x: c.x + ux * a - uz * b,
+        y,
+        z: c.z + uz * a + ux * b,
+      })
+      return {
+        kind: 'area',
+        points: [corner(half, 1.6), corner(half, -1.6), corner(-half, -1.6), corner(-half, 1.6)],
+        tone,
+      }
+    })
   }
 
   /** A wire box on the ground, the height of the real model, so placement reads in any view. */
@@ -1400,7 +1424,7 @@ ${control('ed-piece-copy', 'Duplicate', Copy, 'Copy', 'class="ed-plain"')}${remo
     const train = trainOf(game.layout, sel.id)
     const counts = new Map<string, number>()
     for (const v of train.vehicles) counts.set(v, (counts.get(v) ?? 0) + 1)
-    const summary = [...counts].map(([v, n]) => `${n} ${v}${n > 1 ? 's' : ''}`).join(', ')
+    const summary = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v as Vehicle] : v}`).join(', ')
     return `${head(train.name, `${summary} · ${trainLength(train.vehicles)} m`)}<div class="ed-row">${control('ed-train-turn', 'Turn around', RotateCw, 'Turn around', 'class="ed-plain"')}${remove}</div><p class="ed-hint">Drag the train along the track to move it.</p>`
   }
 }
