@@ -257,10 +257,13 @@ export function forest(field: Field, maps: Maps) {
     normalScale: new Vector2(0.84, 0.84),
   })
   for (let i = 0; i < stones.length; i++) stones[i].mount(root, rocky, true, rockGeometry(i))
-  if (field.layout.land !== 'plain') grass(field, root, sprites)
   return root
 }
-function grass(field: Field, root: Group, maps: ReturnType<typeof canopyTextures>) {
+/** Verge plantings follow the grade. Scenery edits leave their buffers intact. */
+export function grass(field: Field, root: Group) {
+  if (field.layout.land === 'plain') return
+  sprites ??= canopyTextures()
+  const maps = sprites
   const rng = random(717)
   const grass = new Batch()
   const blade = new Surface()

@@ -14,3 +14,5 @@ The following downloadable maps by ambientCG are [CC0](https://docs.ambientcg.co
 The environment source for `alps.jpg` is the tonemapped panorama [Alps Field, Poly Haven](https://polyhaven.com/a/alps_field), distributed under [CC0](https://polyhaven.com/license). The packaged size is 3072 × 1536. The distribution contains the asset only. The asset host is contacted exclusively when regenerating files.
 
 Use `bash tools/materials.sh` from a clean checkout to reproduce the packaging. A new upstream revision or OS JPEG encoder may change the resulting bytes. Compare the images before changing the shipped files.
+
+The [download checksums](../tools/materials.sha256) record the original archives and panorama. After regeneration, run `shasum -a 256 -c tools/materials.sha256` to check for upstream changes.

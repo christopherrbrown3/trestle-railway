@@ -1,4 +1,4 @@
-import { Group, type Mesh } from 'three'
+import { Group } from 'three'
 import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
@@ -46,6 +46,10 @@ export const villageFootprints = {
   fence: { width: 4, depth: 0.4, height: 1.2 },
 } as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
 
+// Retain only occupied blocks. Neighbourhoods unchanged across overlapping
+// loads share their buffers, while each village keeps its own night controls.
+type Block = { batch: ReturnType<Workshop['finish']>; users: number }
+const built = new Map<string, Block>()
 export function createVillage(placements: readonly VillagePlacement[], winter = false) {
   const root = new Group()
   root.name = winter ? 'Wintertal' : 'Lichtensee'
@@ -62,12 +66,21 @@ export function createVillage(placements: readonly VillagePlacement[], winter = 
     }
     block.push(p)
   }
+  const occupied = new Map<string, Block>()
   for (const block of blocks.values()) {
-    for (const { kind, x, y, z, yaw = 0, seed = 1, scale = 1 } of block) {
-      b.reseed(seed)
-      b.at(x, y, z, yaw, () => models[kind](b), 0, 0, scale)
+    const key = JSON.stringify([winter, block])
+    let entry = built.get(key)
+    if (!entry) {
+      for (const { kind, x, y, z, yaw = 0, seed = 1, scale = 1 } of block) {
+        b.reseed(seed)
+        b.at(x, y, z, yaw, () => models[kind](b), 0, 0, scale)
+      }
+      entry = { batch: b.finish(), users: 0 }
+      built.set(key, entry)
     }
-    b.flush(root, paints)
+    entry.users++
+    occupied.set(key, entry)
+    b.mount(root, paints, entry.batch)
   }
   return {
     root,
@@ -75,7 +88,13 @@ export function createVillage(placements: readonly VillagePlacement[], winter = 
     setNight: (blend: number) => paints.setNight(blend),
     dispose() {
       root.removeFromParent()
-      for (const mesh of root.children) (mesh as Mesh).geometry.dispose()
+      for (const [key, entry] of occupied) {
+        if (--entry.users === 0) {
+          built.delete(key)
+          for (const geo of entry.batch.values()) geo.dispose()
+        }
+      }
+      occupied.clear()
       root.clear()
       paints.dispose()
     },
