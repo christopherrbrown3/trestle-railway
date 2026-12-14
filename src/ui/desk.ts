@@ -1,0 +1,293 @@
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  CircleStop,
+  EyeOff,
+  Focus,
+  GitBranch,
+  Menu,
+  Moon,
+  Orbit,
+  Pause,
+  Play,
+  Route,
+  Sun,
+  Sunset,
+  TrainFront,
+  TrainFrontTunnel,
+  TrainTrack,
+  Video,
+  Volume2,
+  VolumeX,
+  Whistle,
+} from 'lucide'
+import { switchLocked } from '../rail/index.ts'
+import { type View, viewNames, views } from '../view/cameras.ts'
+import type { Railway } from '../view/railway.ts'
+import { clamp } from '../world/math.ts'
+import { control, el, icon, type Panels, pressed, safe } from './common.ts'
+
+const lens = { follow: Video, cab: TrainFrontTunnel, trackside: Route, overview: Orbit, macro: Focus }
+const light = [Sun, Sunset, Moon]
+const hours = ['Daylight', 'Golden hour', 'Night']
+const ticks = Array.from(
+  { length: 31 },
+  (_, i) =>
+    `<path transform="rotate(${(i - 15) * 8} 40 40)" d="M40 5v${i % 5 === 0 ? 7 : 3}" stroke="${i > 26 ? '#fa7552' : '#e7d9b6'}" stroke-width="${i % 5 === 0 ? 1.65 : 0.85}"/>`,
+).join('')
+const scale = Array.from(
+  { length: 21 },
+  (_, i) => `<i style="height:${i % 5 === 0 ? 8 : 4}px"></i>`,
+).join('')
+const headlight = `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5c0-2 10-1 10 7s-10 9-10 7c-2-3-2-11 0-14ZM6.5 6H2m4 4H1m5 4H1m5.5 4H2"/></svg>`
+
+export function mount() {
+  el('#app').innerHTML = `<div id="instruments">
+  <header id="top">
+    <button class="casing brand" data-action="layouts" title="Layouts" aria-label="Layouts">
+     <img alt="" width="34" height="27" src="./trestle.svg"><strong>Trestle</strong><i class="rule"></i><span id="world"></span>${icon(ChevronDown, 16)}
+    </button>
+    <div class="casing modes" hidden role="group" aria-label="Mode">
+    ${control('drive', 'Operate', TrainFront, 'Operate')}${control('build', 'Build', TrainTrack, 'Build')}</div>
+    <div class="casing utils">
+     ${control('time', 'Time of day', Sun)}${control('sound', 'Sound', VolumeX)}${control('hide', 'Hide controls', EyeOff)}<i class="rule"></i>${control('menu', 'Menu', Menu)}
+    </div>
+  </header>
+  <div id="ride">
+   <button type="button" class="casing corner" data-action="cameras" title="Camera" aria-label="Camera" aria-haspopup="true"></button>
+   <section id="desk" class="casing" aria-label="Train controller">
+    ${control('pause', 'Pause', Pause, '', 'class="transport"')}
+    <div class="dial" title="Speed">
+     <svg viewBox="0 0 80 80" aria-hidden="true">${ticks}<path id="needle" fill="#ff764c" d="M38 24 40 5 42 24Z"/></svg>
+     <span><output id="speed" aria-label="Speed" aria-live="off">0</output><small>km/h</small></span>
+    </div>
+    <div class="fader">
+     <label for="power">Throttle <span id="setting"></span></label>
+     <div class="detents" aria-hidden="true">${scale}</div>
+     <input id="power" type="range" min="0" max="100" step="1" value="0">
+    </div>
+    <div class="reverser" role="group" aria-label="Direction">
+     ${control('reverse', 'Reverse', ChevronLeft)}${control('forward', 'Forward', ChevronRight)}
+    </div>
+    <i class="rule"></i>
+    ${control('brake', 'Brake', CircleStop, 'Brake', 'class="pedal"')}
+    <button type="button" class="pedal" data-action="lights" title="Headlights" aria-label="Headlights">${headlight}<span>Lights</span></button>
+    ${control('horn', 'Horn', Whistle, 'Horn', 'class="pedal"')}
+   </section>
+   <button type="button" class="casing corner" data-action="dispatch" aria-label="Trains and switches" title="Trains and switches">${icon(GitBranch)}<span id="locomotive"></span>${icon(ChevronUp, 16)}</button>
+  </div>
+  <div id="workshop" hidden></div>
+ </div>
+ <div id="popover" class="casing" hidden></div>
+ <dialog id="modal" class="casing" aria-labelledby="dialog-title"></dialog>
+ <div id="notice" class="casing" role="status" hidden></div>`
+}
+export class Desk {
+  readonly game: Railway
+  readonly panels: Panels
+  readonly fader = el<HTMLInputElement>('#power')
+  private speed = el('#speed')
+  private needle = el('#needle')
+  private last = -1
+  private muted = true
+  private lever = el('#setting')
+  private cam = el('[data-action=cameras]')
+  private hidden = false
+  private pointsAt = 0
+  constructor(game: Railway, panels: Panels) {
+    this.game = game
+    this.panels = panels
+    this.fader.oninput = () => this.power(Number(this.fader.value))
+    this.sync()
+  }
+  sync() {
+    const { game } = this
+    const { train, view, building } = game
+    el('#ride').hidden = building
+    el('#workshop').hidden = !building
+    el('#instruments').classList.toggle('building', building)
+    pressed('drive', !building)
+    pressed('build', building)
+    el('#world').textContent = game.layout.name
+    el('#locomotive').textContent = train?.name ?? 'No train'
+    this.cam.innerHTML = `${icon(lens[view])}<span>${viewNames[view]}</span>${icon(ChevronUp, 16)}`
+    el('[data-action=time]').innerHTML = icon(light[Math.round(game.time)])
+    const pause = el('[data-action=pause]')
+    pause.innerHTML = icon(game.paused ? Play : Pause, 21)
+    pause.title = game.paused ? 'Resume' : 'Pause'
+    el('#desk').classList.toggle('paused', game.paused)
+    pause.setAttribute('aria-label', pause.title)
+    this.fader.disabled = !train
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#desk button'))
+      btn.disabled = !train
+    this.fader.value = String(Math.round((train?.throttle ?? 0) * 100))
+    this.throttle()
+    pressed('forward', train?.direction === 1)
+    pressed('reverse', train?.direction === -1)
+    pressed('brake', !!train?.brake)
+    pressed('lights', !!train?.lights)
+    this.syncSound()
+    this.frame()
+  }
+  private throttle() {
+    this.lever.textContent = `${this.fader.value}%`
+    this.fader.style.setProperty('--amount', `${this.fader.value}%`)
+  }
+  private syncSound() {
+    const enabled = this.game.audio.enabled
+    this.muted = !enabled
+    pressed('sound', enabled)
+    el('[data-action=sound]').innerHTML = icon(enabled ? Volume2 : VolumeX)
+  }
+  frame() {
+    const { game } = this
+    if (this.muted === game.audio.enabled) this.syncSound()
+    if (game.building || this.hidden) return
+    const n = Math.abs(game.train?.speed ?? 0) * 3.6
+    if (this.last !== Math.round(n * 10)) {
+      this.last = Math.round(n * 10)
+      this.speed.textContent = String(Math.round(n))
+      this.needle.style.transform = `rotate(${clamp(n / 90, 0, 1) * 240 - 120}deg)`
+    }
+    if (!this.panels.pop.hidden && game.clock > this.pointsAt) {
+      this.pointsAt = game.clock + 0.2
+      for (const row of this.panels.pop.querySelectorAll<HTMLButtonElement>('[data-point]')) {
+        const id = game.layout.network.nodes[Number(row.dataset.point)].id
+        const locked = switchLocked(game.graph, game.layout.trains, id)
+        row.disabled = locked
+        el('small', row).textContent = locked ? 'Occupied' : this.line(id)
+      }
+    }
+  }
+  private line(id: string) {
+    const graph = this.game.graph
+    const index = graph.branches(id).indexOf(graph.selected(id) ?? '')
+    return `Route ${String.fromCharCode(65 + index)}`
+  }
+  power(percent: number) {
+    const train = this.game.train
+    if (!train) return
+    train.throttle = clamp(percent, 0, 100) / 100
+    this.fader.value = String(Math.round(train.throttle * 100))
+    if (train.brake) {
+      train.brake = false
+      pressed('brake', false)
+    }
+    this.throttle()
+  }
+  hide() {
+    this.hidden = !this.hidden
+    this.panels.dismiss()
+    el('#instruments').hidden = this.hidden
+    el('#notice').hidden = true
+  }
+  reveal() {
+    if (!this.hidden) return false
+    this.hide()
+    return true
+  }
+  private list(trigger: HTMLElement) {
+    const { trains, network } = this.game.layout
+    const trainsList = trains
+      .map(
+        (t, i) =>
+          `<button type="button" class="row" data-action="train-${i}" aria-pressed="${t.id === this.game.active}">${icon(TrainFront)}<span>${safe(t.name)}</span><small>${t.vehicles.length} units</small></button>`,
+      )
+      .join('')
+    const branchList = network.nodes
+      .map(({ id }, i) => {
+        if (this.game.graph.branches(id).length < 2) return ''
+        const name = id.replaceAll('-', ' ')
+        return `<button type="button" class="row" data-point="${i}" data-action="point-${i}">${icon(GitBranch)}<span>${safe(name[0].toUpperCase() + name.slice(1))}</span><small>${this.line(id)}</small></button>`
+      })
+      .join('')
+    this.panels.show(
+      trigger,
+      'Trains',
+      `${trainsList || '<p>Add a train in Build to start running.</p>'}${branchList ? `<h3>Switches</h3>${branchList}<p>Tap a switch to change its route. An occupied switch locks until the train passes.</p>` : ''}`,
+    )
+  }
+  choose(view: View) {
+    if (!this.game.train && !['macro', 'overview'].includes(view)) return
+    this.game.setView(view)
+    this.panels.dismiss()
+    this.sync()
+  }
+  async action(action: string, trigger?: HTMLElement) {
+    const { game, panels } = this
+    const { train } = game
+    const index = Number(action.split('-')[1])
+    if (action === 'hide') this.hide()
+    else if (action === 'sound') {
+      await game.audio.set(!game.audio.enabled)
+      this.syncSound()
+    } else if (action === 'time' && trigger) {
+      panels.show(
+        trigger,
+        'Time of day',
+        hours
+          .map((h, i) =>
+            control(
+              `hour-${i}`,
+              h,
+              light[i],
+              h,
+              `class="row" aria-pressed="${Math.round(game.time) === i}"`,
+            ),
+          )
+          .join(''),
+      )
+    } else if (action.startsWith('hour-')) {
+      game.time = [0.15, 1, 2][index]
+      panels.dismiss()
+    } else if (action === 'cameras' && trigger) {
+      panels.show(
+        trigger,
+        'Camera',
+        views
+          .map(
+            (v, i) =>
+              `<button type="button" class="row" data-action="view-${i}" aria-pressed="${game.view === v}" ${!train && i < 3 ? 'disabled' : ''}>${icon(lens[v])}<span>${viewNames[v]}</span><kbd>${i + 1}</kbd></button>`,
+          )
+          .join(''),
+      )
+    } else if (action.startsWith('view-')) return this.choose(views[index])
+    else if (action === 'dispatch' && trigger) return this.list(trigger)
+    else if (action.startsWith('point-')) {
+      if (!game.switch(game.layout.network.nodes[index].id))
+        panels.toast('Wait for the train to clear the switch.')
+      this.pointsAt = 0
+    } else if (action.startsWith('train-')) {
+      game.active = game.layout.trains[index].id
+      panels.dismiss()
+      game.setView('follow')
+    } else if (train && !game.building) {
+      switch (action) {
+        case 'pause':
+          game.paused = !game.paused
+          break
+        case 'reverse':
+        case 'forward':
+          train.direction = action === 'reverse' ? -1 : 1
+          if (train.speed * train.direction < 0) panels.toast('Braking before changing direction.')
+          break
+        case 'brake':
+          train.brake = !train.brake
+          break
+        case 'lights':
+          train.lights = !train.lights
+          break
+        case 'horn':
+          await game.audio.horn(train.vehicles[0] === 'diesel')
+          break
+        case 'up':
+          return this.power(train.throttle * 100 + 5)
+        case 'down':
+          return this.power(train.throttle * 100 - 5)
+      }
+    }
+    this.sync()
+  }
+}

@@ -209,7 +209,7 @@ export function forest(field: Field, maps: Maps) {
       const f = new Color(0xfbefe0).multiplyScalar(0.87 + rng() * 1.18)
       const r = scale * (0.68 + 2.05 * rng())
       stones[seed % 3].put(
-        v(x, y - r * 0.43, z),
+        v(x, y - r * (0.45 + 0.29 * smooth(0.42, 1.6, field.slope(x, z))), z),
         r * (1 + rng() * 0.75),
         r * (0.74 + rng() * 0.7),
         r,

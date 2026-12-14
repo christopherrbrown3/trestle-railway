@@ -1,0 +1,372 @@
+import { PerspectiveCamera, type Vector3 } from 'three'
+import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
+import type { Field } from '../world/field.ts'
+import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
+import { asV, v, Y } from './parts.ts'
+import { Sight } from './sight.ts'
+
+export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
+export type View = (typeof views)[number]
+export const viewNames = {
+  follow: 'Follow',
+  cab: 'Driver’s cab',
+  trackside: 'Trackside',
+  overview: 'Overview',
+  macro: 'Close-up',
+}
+export type Target = { train: Train; pose: VehiclePose; eye: Vector3 }
+type Trackside = { position: Vector3; last: number; passed: boolean }
+const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
+function look(offset: number, tilt: number, distance: number) {
+  const along = distance * cos(tilt)
+  return v(along * sin(offset), distance * sin(tilt), along * cos(offset))
+}
+/** Moves a single physical lens. No camera is attached to a fixed scene path. */
+export class Cameras {
+  readonly camera = new PerspectiveCamera(34, 1, 0.22, 1550)
+  readonly subject = v()
+  readonly focusAt = v()
+  private position = v()
+  private wanted = v()
+  private initialized = false
+  private aim = v()
+  private bearing = 0.6
+  private elevation = 0.295
+  private distance = 55
+  private fov = 34
+  private head = 0
+  private pitch = -0.235
+  private cabFov = 61
+  private post?: Trackside
+  private lastView: View = 'follow'
+  private transition = 0
+  private from = v()
+  private fromAim = v()
+  private fromFov = 34
+  private sight?: Sight
+  inCab = false
+  private slope = 0
+  private priorTangent = v(1)
+  private lastTarget = v()
+  private distanceToTrain = 50
+  private lookAhead = 0
+  view: View = 'follow'
+  focus = 45
+  aperture = 5.4
+  blur = 5.4
+  focusOverride = 0
+  get range() {
+    return this.distance
+  }
+  get radius() {
+    return this.camera.position.distanceTo(this.subject)
+  }
+  get free() {
+    return this.view === 'overview' || this.view === 'macro'
+  }
+  private frame(field: Field) {
+    const { width, depth } = field.layout
+    const vertical = this.camera.aspect < 0.87
+    const span = vertical ? depth : width,
+      along = vertical ? width : depth
+    return max((span / max(0.32, this.camera.aspect)) * 1.4, along * 1.56)
+  }
+  reset(field: Field, hasTrain: boolean) {
+    this.initialized = false
+    this.set(hasTrain ? 'follow' : 'overview', field, true)
+  }
+  set(next: View, field: Field, instant = false) {
+    this.post = undefined
+    this.lastView = this.view
+    this.view = next
+    this.from.copy(this.camera.position)
+    this.fromAim.copy(this.subject)
+    this.fromFov = this.camera.fov
+    this.transition =
+      instant || !this.initialized || next === 'cab' || this.lastView === 'cab' ? 0 : 0.88
+    this.focusOverride = 0
+    this.slope = 0
+    this.lookAhead = 0
+    if (next === 'overview') {
+      this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0.058
+      this.elevation = 1.02
+      this.distance = this.frame(field)
+      this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
+    } else if (next === 'macro') {
+      this.bearing = 0.52
+      this.elevation = 0.22
+      this.distance = 21
+      this.focusAt.copy(this.lastTarget)
+      if (!field.layout.trains.length) this.focusAt.set(0, field.at(0, 0) + 1, 0)
+    } else if (next === 'follow') {
+      this.distance = 55
+      this.bearing = 0.6
+      this.elevation = 0.295
+    } else if (next === 'cab') {
+      this.head = 0
+      this.pitch = -0.235
+      this.cabFov = 61
+    }
+  }
+  build(field: Field) {
+    this.set('overview', field)
+    this.elevation = 1.46
+    this.bearing = this.camera.aspect < 0.87 ? PI * 0.5 : 0
+    this.distance = this.frame(field) * 0.98
+  }
+  center(point: Vector3, range?: number) {
+    this.focusAt.copy(point)
+    if (range) this.distance = range
+  }
+  turn(dx: number, dy: number) {
+    if (this.view === 'cab') {
+      this.head = clamp(this.head - dx * 0.0032, -1.46, 1.46)
+      this.pitch = clamp(this.pitch + dy * 0.0032, -0.73, 0.39)
+    } else if (this.view === 'trackside') {
+      this.post = undefined
+      this.bearing = dx > 0 ? 1 : -1
+    } else {
+      this.bearing -= dx * 0.006
+      this.elevation = clamp(this.elevation + dy * 0.005, 0.008, 1.56)
+    }
+  }
+  pan(dx: number, dy: number, screenHeight: number) {
+    if (!this.free) return
+    const ratio = (2 * this.distance * Math.tan((this.fov * PI) / 360)) / max(1, screenHeight)
+    const c = cos(this.bearing),
+      s = sin(this.bearing)
+    this.focusAt.x -= (c * dx + s * dy) * ratio
+    this.focusAt.z -= (c * dy - s * dx) * ratio
+  }
+  zoom(factor: number) {
+    if (this.view === 'cab') {
+      this.cabFov = clamp(this.cabFov * factor, 38, 83)
+      return
+    }
+    if (this.view === 'trackside') {
+      this.lookAhead = clamp(this.lookAhead + Math.log(factor) * 35, -20, 29)
+      return
+    }
+    this.distance = clamp(
+      this.distance * factor,
+      this.view === 'follow' ? 8 : 3,
+      this.free ? 2400 : 170,
+    )
+  }
+  private lineside(target: Target, graph: RailGraph, field: Field, engine: Vector3) {
+    const { train } = target
+    const away = !!this.post?.passed && this.post.last > 38
+    if (!this.post || away) {
+      const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
+      const point = graph.offset(train.cursor, forecast)
+      const { position, tangent } = graph.sample(point)
+      const sign = this.bearing < 0 ? -1 : 1
+      const place = asV(position).addScaledVector(asV(tangent).cross(Y).normalize(), sign * 10.3)
+      const tunnel =
+        field.layout.network.tracks.find((t) => t.id === point.track)?.structure === 'tunnel'
+      if (tunnel) {
+        place.copy(asV(position)).addScaledVector(asV(tangent).cross(Y).normalize(), 2.52 * sign)
+        place.y += 1.37
+      } else {
+        const ground = field.at(place.x, place.z)
+        place.y = max(place.y + 1.38, ground + 2.1)
+        if (ground < position.y - 5) place.y = position.y - 2.3
+      }
+      this.post = { position: place, last: Infinity, passed: false }
+    }
+    const r = engine.distanceTo(this.post.position)
+    this.post.passed ||= r > this.post.last + 0.0001
+    this.post.last = r
+    this.wanted.copy(this.post.position)
+    this.aim.copy(engine)
+    this.fov = clamp(24 + 310 / (8 + r) + this.lookAhead, 18, 79)
+  }
+  update(dt: number, field: Field, graph: RailGraph, target?: Target) {
+    const { camera, view } = this
+    const portrait = smooth(1.2, 0.43, camera.aspect)
+    const now = target ? asV(target.pose.position).addScaledVector(Y, 1.85) : this.focusAt
+    this.lastTarget.copy(now)
+    let near = 0.24
+    let focalPlane = 0
+    if (this.sight?.field !== field) this.sight = new Sight(field)
+    const under =
+      target &&
+      view === 'follow' &&
+      [-5, 0, 7].some((d) => {
+        const cur = graph.offset(target.train.cursor, d)
+        return graph.span(cur.track).track.structure === 'tunnel'
+      })
+    const cab = !!target && (view === 'cab' || !!under)
+    if (cab !== this.inCab) {
+      this.transition = 0
+      this.slope = 0
+    }
+    this.inCab = cab
+    if (target && cab) {
+      const axis = asV(target.pose.tangent)
+        .normalize()
+        .applyAxisAngle(Y, under ? 0 : this.head)
+      const side = axis.clone().cross(Y).normalize()
+      axis.applyAxisAngle(
+        side,
+        (under ? -0.235 : this.pitch) - (target.pose.vehicle === 'diesel' ? 0.045 : 0),
+      )
+      this.wanted.copy(target.eye)
+      this.aim.copy(this.wanted).addScaledVector(axis, 25)
+      this.fov = (under ? 61 : this.cabFov) + portrait * 26
+      near = 0.042
+    } else if (target && view === 'trackside') {
+      this.lineside(target, graph, field, now)
+    } else if (target && view === 'follow') {
+      const along = asV(target.pose.tangent)
+      if (!this.initialized || this.priorTangent.dot(along) < -0.5) this.priorTangent.copy(along)
+      this.priorTangent.lerp(along, smoothStep(3.6, dt)).normalize()
+      const dir = this.priorTangent
+      const side = dir.clone().cross(Y).normalize()
+      const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
+      this.aim
+        .copy(now)
+        .addScaledVector(dir, -center)
+        .addScaledVector(Y, -this.distance * 0.038)
+      // Sweep to the valley side of the alpine circuit before the mountain wall.
+      const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
+      const offset = look(
+        this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
+        this.elevation,
+        this.distance,
+      )
+      this.wanted
+        .copy(this.aim)
+        .addScaledVector(dir, offset.x)
+        .addScaledVector(Y, offset.y)
+        .addScaledVector(side, offset.z)
+      this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
+      this.fov = 34 + portrait * 10
+      this.distanceToTrain = this.wanted.distanceTo(now)
+      focalPlane = this.distanceToTrain
+    } else {
+      const { width, depth } = field.layout
+      const center = this.focusAt
+      center.x = clamp(center.x, -width * 0.57, width * 0.57)
+      center.z = clamp(center.z, -depth * 0.57, depth * 0.57)
+      if (view === 'overview')
+        center.y = mix(
+          center.y,
+          field.at(center.x, center.z) + 1,
+          smoothStep(4, dt) * smooth(220, 55, this.distance),
+        )
+      this.aim.copy(center)
+      this.wanted.copy(center).add(look(this.bearing, this.elevation, this.distance))
+      this.wanted.y = max(this.wanted.y, field.at(this.wanted.x, this.wanted.z) + 0.92)
+      this.fov = view === 'macro' ? 32 + portrait * 21 : 46
+      near = clamp(this.distance * 0.0027, 0.065, 2)
+    }
+    if (this.transition > 0) {
+      this.transition = max(0, this.transition - dt)
+      const u = 1 - smooth(0, 0.88, this.transition)
+      this.position.lerpVectors(this.from, this.wanted, u)
+      this.subject.lerpVectors(this.fromAim, this.aim, u)
+      this.position.y += sin(PI * u) * min(30, this.from.distanceTo(this.wanted) * 0.12)
+      camera.fov = mix(this.fromFov, this.fov, u)
+    } else {
+      this.position.copy(this.wanted)
+      this.subject.copy(this.aim)
+      camera.fov = this.fov
+    }
+    camera.near = near
+    camera.far = max(1550, this.position.distanceTo(this.subject) + 950)
+    camera.position.copy(this.position)
+    camera.up.copy(Y)
+    camera.lookAt(this.subject)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    this.focus =
+      this.focusOverride || (this.transition === 0 && focalPlane > 0 ? focalPlane : this.radius)
+    this.blur = cab
+      ? 0
+      : view === 'overview'
+        ? min(0.8, this.aperture)
+        : view === 'macro'
+          ? this.aperture * 1.35
+          : this.aperture
+    this.initialized = true
+  }
+}
+
+type GestureHooks = {
+  tap: (x: number, y: number) => void
+  move: (x: number, y: number) => void
+  begin?: (x: number, y: number) => boolean
+  end?: () => void
+  panMode: () => boolean
+}
+/** Pointer events give touch, pen and mouse the same tap threshold and two-finger navigation. */
+export function gestures(canvas: HTMLCanvasElement, rig: Cameras, hooks: GestureHooks) {
+  type Spot = { x: number; y: number }
+  const held = new Map<number, Spot>()
+  let start: Spot | undefined
+  let painting = false
+  let dragging = false
+  let pan = false
+  const pos = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      if (e.shiftKey && rig.free) rig.pan(-e.deltaX, -e.deltaY, canvas.clientHeight)
+      else rig.zoom(Math.exp(clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.00185), -0.63, 0.63)))
+    },
+    { passive: false },
+  )
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    held.set(e.pointerId, pos(e))
+    start = pos(e)
+    pan = e.shiftKey || e.button !== 0 || hooks.panMode()
+    if (held.size > 1) {
+      dragging = true
+      if (painting) hooks.end?.()
+      painting = false
+      return
+    }
+    painting = hooks.begin?.(e.clientX, e.clientY) ?? false
+    dragging = painting
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = held.get(e.pointerId)
+    if (!prev) {
+      hooks.move(e.clientX, e.clientY)
+      return
+    }
+    const { x, y } = pos(e)
+    const dx = x - prev.x,
+      dy = y - prev.y
+    held.set(e.pointerId, { x, y })
+    if (start && hypot(x - start.x, y - start.y) > 5) dragging = true
+    if (!dragging) return
+    if (held.size > 1) {
+      const other = [...held].find(([id]) => id !== e.pointerId)?.[1]
+      if (!other) return
+      const before = hypot(prev.x - other.x, prev.y - other.y),
+        after = hypot(x - other.x, y - other.y)
+      if (before > 15 && after > 15) rig.zoom(before / after)
+      rig.pan(dx / 2, dy / 2, canvas.clientHeight)
+    } else if (painting) hooks.move(x, y)
+    else if (pan && rig.free) rig.pan(dx, dy, canvas.clientHeight)
+    else rig.turn(dx, dy)
+  })
+  const release = (e: PointerEvent) => {
+    if (!held.delete(e.pointerId)) return
+    if (painting) hooks.end?.()
+    if (!dragging && e.type === 'pointerup' && e.button === 0) hooks.tap(e.clientX, e.clientY)
+    if (!held.size) {
+      dragging = false
+      painting = false
+      start = undefined
+    }
+  }
+  canvas.addEventListener('pointerup', release)
+  canvas.addEventListener('pointercancel', release)
+  canvas.addEventListener('lostpointercapture', release)
+}

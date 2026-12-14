@@ -201,10 +201,10 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
         for (let j = 1; j <= 8; j++) {
           const t = sample(((i + j / 8) * length) / spans)
           const y = 5.86 + 0.28 * cos((j / 4) * PI)
-          wires.bar(at(prev, 0, 5), at(t, 0, 5), 0.022, 0x413d31)
+          wires.bar(at(prev, 0, 5), at(t, 0, 5), 0.031, 0x5e5949)
           if (!tunnel) {
-            wires.bar(at(prev, 0, prevY), at(t, 0, y), 0.017, 0x39352d)
-            if (j % 2 === 0) wires.bar(at(t, 0, y), at(t, 0, 5), 0.014, 0x413a2e)
+            wires.bar(at(prev, 0, prevY), at(t, 0, y), 0.026, 0x524e45)
+            if (j % 2 === 0) wires.bar(at(t, 0, y), at(t, 0, 5), 0.02, 0x5f594c)
           }
           prev = t
           prevY = y
