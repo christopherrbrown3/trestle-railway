@@ -541,10 +541,11 @@ input[type="range"] {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
-/* Picture settings: a side panel, or a low sheet on a phone, beside the live picture. */
+/* Picture settings: a panel on the left, or a low sheet on a phone, beside the live picture.
+   The follow view leads the train to the right, so its nose stays clear. */
 #modal.live {
   position: fixed;
-  inset: calc(var(--top) + 64px) var(--right) auto auto;
+  inset: calc(var(--top) + 64px) auto auto var(--left);
   margin: 0;
   width: min(340px, calc(100vw - var(--left) - var(--right)));
   max-height: calc(100dvh - var(--top) - var(--bottom) - 64px);
@@ -1159,6 +1160,25 @@ footer {
     inset: auto var(--left) var(--bottom);
     width: auto;
     max-height: 44dvh;
+  }
+  /* Both sliders fit without scrolling: tighter spacing, and the cab hint is left out. */
+  #modal.live {
+    padding: 10px 14px 12px;
+  }
+  #modal.live .cap {
+    margin-bottom: 4px;
+  }
+  #modal.live h3 {
+    margin: 4px 0 2px;
+  }
+  #modal.live .split:not(.cap) {
+    margin-top: 6px;
+  }
+  #modal.live > p:not(.error) {
+    margin: 2px 0 4px;
+  }
+  #modal.live > p:not(.error, #quality-info) {
+    display: none;
   }
 }
 /* On a short landscape screen the side panel uses the height under the upper strip. */
