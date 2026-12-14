@@ -78,7 +78,7 @@ test('a moving train reopens with the same route and keeps running identically',
   assert.deepEqual(copy.trains, plain(layout).trains)
 })
 
-test('every rolling stock type and several trains can be saved', () => {
+test('every rolling stock type and several trains can be saved behind a locomotive', () => {
   const vehicles = Object.keys(STOCK) as Vehicle[]
   const layout = emptyLayout('Yard')
   layout.network = {
@@ -89,24 +89,19 @@ test('every rolling stock type and several trains can be saved', () => {
     tracks: [{ id: 'main', a: 'w', b: 'e', structure: 'ground' }],
     switches: {},
   }
-  let s = 10
-  layout.trains = vehicles.map((v, i) => {
-    s += STOCK[v].length / 2
-    const train = {
-      id: `t${i}`,
-      name: v,
-      vehicles: [v],
-      color: '#123abc',
-      cursor: { track: 'main', s, dir: 1 as const },
-      speed: 0,
-      throttle: 0,
-      direction: 1 as const,
-      brake: true,
-      lights: false,
-    }
-    s += STOCK[v].length / 2 + 2
-    return train
-  })
+  // The cursor is the centre of the leading locomotive; each consist trails behind it.
+  layout.trains = vehicles.map((v, i) => ({
+    id: `t${i}`,
+    name: v,
+    vehicles: ['diesel', v],
+    color: '#123abc',
+    cursor: { track: 'main', s: 30 + 30 * i, dir: 1 as const },
+    speed: 0,
+    throttle: 0,
+    direction: 1 as const,
+    brake: true,
+    lights: false,
+  }))
   layout.trains.push({
     ...layout.trains[0],
     id: 'mixed',
@@ -114,6 +109,14 @@ test('every rolling stock type and several trains can be saved', () => {
     vehicles,
   })
   assert.deepEqual(parseLayout(encodeLayout(layout)), layout)
+  // A wagon or coach cannot lead: the rail contract places a train by its locomotive.
+  for (const lead of ['coach', 'boxcar', 'flatbed'] as const) {
+    layout.trains[0].vehicles = [lead, 'diesel']
+    assert.throws(
+      () => encodeLayout(layout),
+      /trains\[0\]\.vehicles\[0\] must be a locomotive \(electric or diesel\)/,
+    )
+  }
 })
 
 test('several thousand user pieces, brushes and lanes are accepted within the limits', () => {

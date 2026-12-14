@@ -7,6 +7,7 @@ import { encodeLayout, History, parseLayout, Shelf } from './library/index.ts'
 
 parseLayout(json: string): Layout          // strict import, throws LayoutError
 encodeLayout(layout: Layout): string       // compact export, throws LayoutError if unreadable
+assertRenderBudget(layout: Layout): void   // check an edit before applying it, throws LayoutError
 
 const history = new History({ limit?: 100, maxChars?: 32 * 2 ** 20 })
 history.push(previous)                     // before each edit, clears redo
@@ -30,15 +31,31 @@ A file is the `Layout` object from `src/world/types.ts` as JSON, with `version: 
 
 ## Validation
 
-Validation runs on import, before every save and on every open.
+Validation runs on import, before every save and on every open. It checks shape first, then the render budget, and only then builds track geometry and places trains.
 
 - **Shape.** Every object has exactly its known fields, so a misspelling is reported, not ignored. Text must be non-blank, without control characters, IDs up to 128 and names up to 120 characters. Numbers must be finite.
 - **Size and depth.** At most 8 MB of text and 8 levels of nesting, checked before `JSON.parse`. Counts: 4,000 nodes and tracks, 64 trains of 40 vehicles, 20,000 pieces, 10,000 brush strokes, 500 lanes and 20,000 lane points. Brushes and lanes together may touch about 60 million one metre grid cells.
-- **Bounds.** Width and depth are whole metres from 16 to 1,024. Nodes, pieces, strokes and lane points lie on the board. Curve control points may lie up to one board width beyond it. Heights run from −200 to 1,000 m. Piece scale is 0.05 to 8, lift ±100 m, yaw ±1,000 rad.
+- **Bounds.** Width and depth are whole metres from 16 to 1,024. Nodes, pieces, strokes and lane points lie on the board. Curve control points may lie up to half a board beyond each edge. Heights run from −200 to 1,000 m. Piece scale is 0.05 to 8, lift ±100 m, yaw ±1,000 rad.
 - **Geometry.** Every track is built as a `Span`, so short or invalid tracks are named. The whole network then builds a `RailGraph`, catching unsplit loops and overcrowded nodes. A switch must name an existing node and a track at that node. Duplicate node, track, train and piece IDs are refused, and `__proto__` cannot become a prototype.
-- **Trains.** Vehicles must be in `STOCK`. Speed is within the fastest vehicle limit, throttle 0 to 1, colour `#rrggbb`. Each consist must fit on the actual track along its saved route and may not overlap another train.
+- **Trains.** Vehicles must be in `STOCK`, and the first must be a locomotive (`electric` or `diesel`), because the rail contract places a train by the centre of its leading locomotive. Speed is within the fastest vehicle limit, throttle 0 to 1, colour `#rrggbb`. Each consist must fit on the actual track along its saved route and may not overlap another train.
 
 The shipped Lichtensee, including the roughly 2,000 plants from `plantValley`, encodes to 300 kB in 8 ms and parses in 4 ms on Node 26 on an Apple M2 laptop. A synthetic 20,000 piece board is 3 MB and parses in 26 ms.
+
+## Render budget
+
+`assertRenderBudget(layout)` bounds the geometry a board can generate. `parseLayout` and `encodeLayout` call it, and the editor should call it on the proposed layout before applying a direct edit. It runs on plain data, allocates one node index and stops at the first entry over a limit, naming it. The planted Lichtensee checks in 0.3 ms and 20,000 trees in 1.5 ms on Node 26.12 on an Apple M2.
+
+| Budget (`RENDER_BUDGET`) | Limit | Lichtensee |
+| --- | --- | --- |
+| Buildings and props, in station equivalents | 80 | about 7 |
+| Vehicles across all trains | 64 | 4 |
+| Track in weighted metres | 8,000 | 1,725 (1,092 m actual) |
+
+- **Buildings.** `PIECE_COST` weights come from the vertices the village generator emits for one of each kind. A station is about 54,000 vertices and counts 1. A church or inn counts 0.55, a chalet 0.32, a shed 0.145, the van 0.12, a traveller 0.035, a lamp or platform 0.02, and a bench, luggage or fence 0.011. Trees, shrubs and boulders are instanced and count only toward the 20,000 piece limit. So a board holds 80 stations, about 250 chalets or about 7,200 fences, while 20,000 stations stop at the 81st.
+- **Vehicles.** 64 across all trains, with at most 40 in one consist.
+- **Track.** `STRUCTURE_COST` charges ground track 1×, tunnels 2× for lining and portals, and bridges 4× for arches, piers and voussoirs. Length is estimated without building a span as the mean of chord and control polygon, within 3.4% of the exact length on every Lichtensee curve. A looping curve is charged for its full length. Thousands of kilometre-long bridges stop at the third.
+
+The weights are measured judgements. Change them together with the tests in `test/library-budget.test.ts`.
 
 ## Saving
 

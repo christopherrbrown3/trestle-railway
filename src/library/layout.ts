@@ -51,8 +51,43 @@ export const LIMITS = {
 const LANDS: readonly Landscape[] = ['alpine', 'plain', 'winter']
 const STRUCTURES: readonly Structure[] = ['ground', 'bridge', 'tunnel']
 const VEHICLES = Object.keys(STOCK) as Vehicle[]
+const LOCOMOTIVES: readonly Vehicle[] = ['electric', 'diesel']
 const TOP_SPEED = Math.max(...Object.values(STOCK).map((v) => v.maxSpeed))
 const SEED = 2 ** 32
+
+/**
+ * Cumulative rendering work for one board. Weights come from the vertex counts
+ * the village generator emits for one of each kind (a station is about 54,000
+ * vertices). Trees, shrubs and boulders are instanced and only count toward
+ * LIMITS.pieces. Track length is weighted by the structure generated under it.
+ */
+export const RENDER_BUDGET = {
+  /** Station equivalents of generated buildings and props. */
+  buildings: 80,
+  /** Vehicles across every train. */
+  vehicles: 64,
+  /** Metres of track after structure weighting. */
+  track: 8000,
+} as const
+
+/** Station equivalents per piece. Unlisted kinds are instanced and free here. */
+export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
+  station: 1,
+  church: 0.55,
+  inn: 0.55,
+  chalet: 0.32,
+  shed: 0.145,
+  van: 0.12,
+  traveler: 0.035,
+  lamp: 0.02,
+  platform: 0.02,
+  bench: 0.011,
+  luggage: 0.011,
+  fence: 0.011,
+}
+
+/** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
+export const STRUCTURE_COST: Readonly<Record<Structure, number>> = { ground: 1, tunnel: 2, bridge: 4 }
 
 /** A layout file or object that cannot be used. The message is written for people. */
 export class LayoutError extends Error {
@@ -162,7 +197,10 @@ function rangeMessage(error: unknown): string {
   throw error
 }
 
-function network(value: unknown, path: string, board: Board): { network: Network; graph: RailGraph } {
+type Nodes = Map<string, RailNode>
+
+/** Shape and references only. Geometry is built after the render budget passes. */
+function network(value: unknown, path: string, board: Board): { network: Network; byId: Nodes } {
   const raw = record(value, path, ['nodes', 'tracks', 'switches'])
   const nodes: RailNode[] = []
   const byId = new Map<string, RailNode>()
@@ -184,13 +222,12 @@ function network(value: unknown, path: string, board: Board): { network: Network
     if (byTrack.has(id)) fail(`${at}.id`, `repeats the ID ${shown(id)}.`)
     const ends = (['a', 'b'] as const).map((key) => {
       const ref = text(t[key], `${at}.${key}`, LIMITS.id)
-      const node = byId.get(ref)
-      if (!node) fail(`${at}.${key}`, `refers to a missing node ${shown(ref)}.`)
-      return { ref, node }
+      if (!byId.has(ref)) fail(`${at}.${key}`, `refers to a missing node ${shown(ref)}.`)
+      return ref
     })
     if (Object.hasOwn(t, 'c1') !== Object.hasOwn(t, 'c2'))
       fail(at, 'needs both control points c1 and c2 for a curve, or neither for a straight.')
-    const [a, b] = ends.map((end) => end.ref)
+    const [a, b] = ends
     const curve = Object.hasOwn(t, 'c1')
       ? { c1: point(t.c1, `${at}.c1`, board, 2), c2: point(t.c2, `${at}.c2`, board, 2) }
       : {}
@@ -200,11 +237,6 @@ function network(value: unknown, path: string, board: Board): { network: Network
       b,
       ...curve,
       structure: choice(t.structure, `${at}.structure`, STRUCTURES),
-    }
-    try {
-      new Span(track, ends[0].node, ends[1].node)
-    } catch (error) {
-      fail(at, `cannot be laid: ${rangeMessage(error)}`)
     }
     tracks.push(track)
     byTrack.set(id, track)
@@ -226,18 +258,29 @@ function network(value: unknown, path: string, board: Board): { network: Network
       configurable: true,
     })
   }
-  const result = { nodes, tracks, switches }
+  return { network: { nodes, tracks, switches }, byId }
+}
+
+function railGraph(net: Network, byId: Nodes, path: string): RailGraph {
+  net.tracks.forEach((track, i) => {
+    try {
+      new Span(track, byId.get(track.a) as RailNode, byId.get(track.b) as RailNode)
+    } catch (error) {
+      fail(`${path}.tracks[${i}]`, `cannot be laid: ${rangeMessage(error)}`)
+    }
+  })
   try {
-    return { network: result, graph: new RailGraph(result) }
+    return new RailGraph(net)
   } catch (error) {
     fail(path, `is not a working track plan: ${rangeMessage(error)}`)
   }
 }
 
-function trains(value: unknown, path: string, graph: RailGraph): Train[] {
+function trains(value: unknown, path: string, net: Network): Train[] {
   const result: Train[] = []
   const ids = new Set<string>()
-  const trackCount = graph.network.tracks.length
+  const trackIds = new Set(net.tracks.map((t) => t.id))
+  const trackCount = net.tracks.length
   list(value, path, LIMITS.trains).forEach((entry, i) => {
     const at = `${path}[${i}]`
     const t = record(
@@ -262,16 +305,20 @@ function trains(value: unknown, path: string, graph: RailGraph): Train[] {
     const vehicles = list(t.vehicles, `${at}.vehicles`, LIMITS.vehicles, 1).map((v, j) =>
       choice(v, `${at}.vehicles[${j}]`, VEHICLES),
     )
+    if (!LOCOMOTIVES.includes(vehicles[0]))
+      fail(
+        `${at}.vehicles[0]`,
+        `must be a locomotive (${LOCOMOTIVES.join(' or ')}), not ${shown(vehicles[0])}. A train is placed by its leading locomotive.`,
+      )
     const color = t.color
     if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color))
       fail(`${at}.color`, `must be a colour like "#b72724", not ${shown(color)}.`)
     const c = record(t.cursor, `${at}.cursor`, ['track', 's', 'dir'])
     const track = text(c.track, `${at}.cursor.track`, LIMITS.id)
-    if (!graph.network.tracks.some((k) => k.id === track))
-      fail(`${at}.cursor.track`, `refers to a missing track ${shown(track)}.`)
+    if (!trackIds.has(track)) fail(`${at}.cursor.track`, `refers to a missing track ${shown(track)}.`)
     const cursor: Cursor = {
       track,
-      s: number(c.s, `${at}.cursor.s`, 0, graph.length(track)),
+      s: number(c.s, `${at}.cursor.s`, 0, Number.MAX_VALUE),
       dir: sign(c.dir, `${at}.cursor.dir`),
     }
     const train: Train = {
@@ -294,17 +341,24 @@ function trains(value: unknown, path: string, graph: RailGraph): Train[] {
         )
       train.route = { behind: side('behind'), ahead: side('ahead') }
     }
+    result.push(train)
+  })
+  return result
+}
+
+function placeTrains(trains: Train[], path: string, graph: RailGraph) {
+  trains.forEach((train, i) => {
+    const at = `${path}[${i}]`
+    number(train.cursor.s, `${at}.cursor.s`, 0, graph.length(train.cursor.track))
     try {
       occupancy(graph, train)
     } catch (error) {
       fail(at, `does not fit on the track: ${rangeMessage(error)}`)
     }
-    result.push(train)
   })
-  result.forEach((train, i) => {
-    if (!canPlaceTrain(graph, train, result)) fail(`${path}[${i}]`, 'overlaps another train.')
+  trains.forEach((train, i) => {
+    if (!canPlaceTrain(graph, train, trains)) fail(`${path}[${i}]`, 'overlaps another train.')
   })
-  return result
 }
 
 function pieces(value: unknown, path: string, board: Board): Placement[] {
@@ -430,7 +484,7 @@ export function validateLayout(value: unknown): Layout {
     depth: number(raw.depth, 'layout.depth', min, max, true),
   }
   const budget = { cells: 0 }
-  const { network: net, graph } = network(raw.network, 'layout.network', board)
+  const { network: net, byId } = network(raw.network, 'layout.network', board)
   const layout: Layout = {
     version: FORMAT,
     name: text(raw.name, 'layout.name', LIMITS.name),
@@ -439,11 +493,14 @@ export function validateLayout(value: unknown): Layout {
     width: board.width,
     depth: board.depth,
     network: net,
-    trains: trains(raw.trains, 'layout.trains', graph),
+    trains: trains(raw.trains, 'layout.trains', net),
     pieces: pieces(raw.pieces, 'layout.pieces', board),
     strokes: strokes(raw.strokes, 'layout.strokes', board, budget),
   }
   if (Object.hasOwn(raw, 'lanes')) layout.lanes = lanes(raw.lanes, 'layout.lanes', board, budget)
+  // Count rendering work before building any track geometry or placing trains.
+  renderBudget(layout, byId)
+  placeTrains(layout.trains, 'layout.trains', railGraph(net, byId, 'layout.network'))
   return layout
 }
 
@@ -477,4 +534,83 @@ export function encodeLayout(layout: Layout): string {
   if (typeof json !== 'string') fail('', 'The layout cannot be written as JSON.')
   parseLayout(json)
   return json
+}
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+/**
+ * Arc length without building a span: the mean of chord and control polygon
+ * (Gravesen) is within a few percent for track-like cubics.
+ */
+function estimateLength(track: Track, a: Point, b: Point) {
+  const chord = distance(a, b)
+  if (!track.c1 || !track.c2) return chord
+  return (chord + distance(a, track.c1) + distance(track.c1, track.c2) + distance(track.c2, b)) / 2
+}
+
+const amount = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+
+function renderBudget(layout: Layout, nodes: { get(id: string): Point | undefined }) {
+  const { trains, pieces, network } = layout
+  if (!Array.isArray(trains) || !Array.isArray(pieces) || !Array.isArray(network?.tracks))
+    fail('layout', 'is not a complete layout.')
+  if (trains.length > LIMITS.trains)
+    fail('layout.trains', `has ${trains.length} entries; the limit is ${LIMITS.trains}.`)
+  let vehicles = 0
+  for (let i = 0; i < trains.length; i++) {
+    vehicles += trains[i].vehicles.length
+    if (vehicles > RENDER_BUDGET.vehicles)
+      fail(
+        `layout.trains[${i}].vehicles`,
+        `brings the layout to ${vehicles} vehicles; the limit across all trains is ${RENDER_BUDGET.vehicles}.`,
+      )
+  }
+  if (pieces.length > LIMITS.pieces)
+    fail('layout.pieces', `has ${pieces.length} entries; the limit is ${LIMITS.pieces}.`)
+  let buildings = 0
+  for (let i = 0; i < pieces.length; i++) {
+    const kind = pieces[i].kind
+    buildings += Object.hasOwn(PIECE_COST, kind) ? (PIECE_COST[kind] as number) : 0
+    // Allow for rounding in the weights before declaring the board full.
+    if (buildings > RENDER_BUDGET.buildings + 1e-9)
+      fail(
+        `layout.pieces[${i}]`,
+        `brings buildings and props to ${amount(buildings)} station equivalents; the limit is ${RENDER_BUDGET.buildings}. Trees, shrubs and boulders do not count.`,
+      )
+  }
+  const tracks = network.tracks
+  if (tracks.length > LIMITS.tracks)
+    fail('layout.network.tracks', `has ${tracks.length} entries; the limit is ${LIMITS.tracks}.`)
+  let metres = 0
+  for (let i = 0; i < tracks.length; i++) {
+    const track = tracks[i]
+    const a = nodes.get(track.a)
+    const b = nodes.get(track.b)
+    if (!a || !b) fail(`layout.network.tracks[${i}]`, 'refers to a missing node.')
+    const length = estimateLength(track, a, b)
+    if (!Number.isFinite(length)) fail(`layout.network.tracks[${i}]`, 'has invalid coordinates.')
+    metres += length * (STRUCTURE_COST[track.structure] ?? 1)
+    if (metres > RENDER_BUDGET.track)
+      fail(
+        `layout.network.tracks[${i}]`,
+        `brings track to ${Math.round(metres)} weighted metres; the limit is ${RENDER_BUDGET.track} (bridges count ${STRUCTURE_COST.bridge}×, tunnels ${STRUCTURE_COST.tunnel}×).`,
+      )
+  }
+}
+
+/**
+ * Throws LayoutError when a layout would generate more geometry than one board
+ * allows. Call it before applying an edit; it allocates one node index and
+ * stops at the first entry over the limit.
+ */
+export function assertRenderBudget(layout: Layout): void {
+  const nodes = layout?.network?.nodes
+  if (!Array.isArray(nodes)) fail('layout', 'is not a complete layout.')
+  if (nodes.length > LIMITS.nodes)
+    fail('layout.network.nodes', `has ${nodes.length} entries; the limit is ${LIMITS.nodes}.`)
+  const index = new Map<string, Point>()
+  for (const node of nodes) index.set(node.id, node)
+  renderBudget(layout, index)
 }
