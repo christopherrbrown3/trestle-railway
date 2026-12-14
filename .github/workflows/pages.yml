@@ -1,0 +1,93 @@
+name: Publish Trestle
+# Manual only. Publishes the production build of one reviewed main revision to GitHub Pages.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full 40-character commit SHA on main to publish
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm the revision
+        env:
+          REVISION: ${{ inputs.revision }}
+          REF: ${{ github.ref }}
+          PROTECTED: ${{ github.ref_protected }}
+        shell: bash
+        run: |
+          test "$REF" = refs/heads/main || { echo "::error::Run from main"; exit 1; }
+          test "$PROTECTED" = true || { echo "::error::main must be protected"; exit 1; }
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give one full lowercase commit SHA"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the revision from main
+        env:
+          REVISION: ${{ inputs.revision }}
+        shell: bash
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git merge-base --is-ancestor "$REVISION" origin/main || {
+            echo "::error::$REVISION is not on main"; exit 1; }
+          git checkout --detach "$REVISION"
+          test "$(git rev-parse HEAD)" = "$REVISION" || {
+            echo "::error::Checked out $(git rev-parse HEAD), not $REVISION"; exit 1; }
+          git log -1 --format='Publishing %H %s'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run verify
+      - name: Check the production build
+        run: |
+          # The package rules refuse dotfiles, symbolic links, source maps and unknown types.
+          node --input-type=module -e "
+            const { collectBuild } = await import('./scripts/release.mjs')
+            console.log(collectBuild('dist').length + ' files')"
+          if grep -rlE 'sourceMappingURL|@vite/client|/@fs/|import\.meta\.hot|trestle:\{' dist; then
+            echo "::error::dist contains development code"; exit 1
+          fi
+          if find dist -name '.*' -o -name '*.map' -o -name '*.ts' | grep .; then
+            echo "::error::dist contains repository files"; exit 1
+          fi
+      - name: Record checksums
+        run: |
+          {
+            echo "### $(git rev-parse HEAD)"
+            echo '```'
+            (cd dist && find . -type f | sort | sed 's|^\./||' | xargs shasum -a 256)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+          retention-days: 7
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
