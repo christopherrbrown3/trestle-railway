@@ -92,9 +92,9 @@ await withRenderer('chrome', { width, height }, async (page, version) => {
         const { RailGraph, stepTrains } = await import('/src/rail/index.ts')
         const { AudioDesk } = await import('/src/sound.ts')
         const { v } = await import('/src/view/parts.ts')
-        const [{ default: serif }, { default: sans }] = await Promise.all([
+        const [{ default: display }, { default: sans }] = await Promise.all([
           import(
-            '/node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2?url'
+            '/node_modules/@fontsource-variable/oswald/files/oswald-latin-wght-normal.woff2?url'
           ),
           import(
             '/node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
@@ -104,10 +104,12 @@ await withRenderer('chrome', { width, height }, async (page, version) => {
         logo.src = '/trestle.svg'
         await logo.decode()
         for (const [family, file] of [
-          ['Fraunces', serif],
+          ['Oswald', display],
           ['Manrope', sans],
         ]) {
-          const face = new FontFace(family, `url(${file})`, { weight: '200 800' })
+          const face = new FontFace(family, `url(${file})`, {
+            weight: family === 'Oswald' ? '200 700' : '200 800',
+          })
           document.fonts.add(await face.load())
         }
         const canvas = document.querySelector('canvas')
@@ -124,7 +126,7 @@ await withRenderer('chrome', { width, height }, async (page, version) => {
           title.fillRect(0, 0, 1920, 1080)
           title.shadowColor = 'rgba(0,0,0,.22)'
           title.shadowBlur = 6
-          title.font = '600 156px Fraunces'
+          title.font = '600 156px Oswald'
           const x = 960 - (title.measureText('Trestle').width + 202) / 2
           title.drawImage(logo, x, 430, 169, 133)
           title.fillStyle = '#f8f5e9'

@@ -16,11 +16,14 @@ import { request } from 'node:http'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 
 // The launcher ships as plain JavaScript, so load it without a declaration file.
 const launcherModule: string = '../scripts/launcher.mjs'
-const { parseArgs, safeSegments } = (await import(launcherModule)) as {
+const { mainModule, nodeGuard, parseArgs, safeSegments } = (await import(launcherModule)) as {
+  mainModule: (moduleUrl?: string, argv1?: string) => boolean
+  nodeGuard: (version?: string) => string | null
   parseArgs: (argv: string[]) => { port: number; open: boolean }
   safeSegments: (target: string) => string[] | null
 }
@@ -268,7 +271,7 @@ test('runtime notices are verbatim copies of the installed licenses', () => {
     ['three.txt', 'three/LICENSE'],
     ['lucide.txt', 'lucide/LICENSE'],
     ['manrope.txt', '@fontsource-variable/manrope/LICENSE'],
-    ['fraunces.txt', '@fontsource-variable/fraunces/LICENSE'],
+    ['oswald.txt', '@fontsource-variable/oswald/LICENSE'],
   ]
   for (const [notice, license] of copies)
     assert.ok(
@@ -407,4 +410,50 @@ test('Start Trestle.command runs the bundled launcher and stops cleanly on Contr
   assert.equal((await get(port, '/', { Host: `127.0.0.1:${port}` })).status, 200)
   assert.equal(await stop(child, exited), 0)
   assert.match(output(), /Trestle stopped/)
+})
+
+test('the launcher serves from a folder with spaces and non-ASCII text', async () => {
+  const placed = join(scratch, 'Café Päcké 日本')
+  mkdirSync(placed, { recursive: true })
+  extract(readZip(archive), placed)
+  const dir = join(placed, readdirSync(placed)[0])
+  const { child, ready, exited } = launch(
+    ['--port', '0', '--no-open'],
+    [process.execPath, join(dir, 'launcher.mjs')],
+  )
+  const port = await ready
+  try {
+    assert.equal((await get(port, '/', { Host: `127.0.0.1:${port}` })).status, 200)
+  } finally {
+    assert.equal(await stop(child, exited), 0)
+  }
+})
+
+test('an old engine is stopped friendly and a symlinked entry still counts', () => {
+  assert.match(nodeGuard('20.11.0') ?? 'silent', /needs Node\.js 24 or later/)
+  assert.match(nodeGuard('22.17.0') ?? 'silent', /This is Node\.js 22\.17\.0/)
+  assert.equal(nodeGuard('24.13.0'), null)
+  const link = join(scratch, 'Café 日本 entry.mjs')
+  symlinkSync(join(packageDir, 'launcher.mjs'), link)
+  const url = pathToFileURL(join(packageDir, 'launcher.mjs')).href
+  assert.equal(mainModule(url, link), true)
+  assert.equal(mainModule(url, join(packageDir, 'README.txt')), false)
+  assert.equal(mainModule(url, ''), false)
+})
+
+test('a faked old engine prints the stop and never serves', () => {
+  const url = pathToFileURL(join(packageDir, 'launcher.mjs')).href
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `Object.defineProperty(process.versions, 'node', { value: '20.11.0' })
+await import(${JSON.stringify(url)})`,
+    ],
+    { cwd: repo, encoding: 'utf8' },
+  )
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /needs Node\.js 24 or later/)
+  assert.doesNotMatch(`${result.stdout}${result.stderr}`, /running at/)
 })

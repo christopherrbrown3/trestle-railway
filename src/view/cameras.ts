@@ -32,7 +32,7 @@ export class Cameras {
   private aim = v()
   private bearing = 0.6
   private elevation = 0.295
-  private distance = 55
+  private distance = 44
   private fov = 34
   private head = 0
   private pitch = -0.235
@@ -108,7 +108,7 @@ export class Cameras {
       this.focusAt.copy(this.lastTarget)
       if (!field.layout.trains.length) this.focusAt.set(0, field.at(0, 0) + 1, 0)
     } else if (next === 'follow') {
-      this.distance = 55
+      this.distance = 44
       this.bearing = 0.6
       this.elevation = 0.295
     } else if (next === 'cab') {
@@ -257,7 +257,7 @@ export class Cameras {
         .addScaledVector(side, offset.z)
       if (this.sight?.field !== field) this.sight = new Sight(field)
       this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
-      this.fov = 34 + portrait * 10
+      this.fov = 34 + portrait * 15
       this.distanceToTrain = this.wanted.distanceTo(now)
       focalPlane = this.distanceToTrain
     } else {

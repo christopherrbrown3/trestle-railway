@@ -27,7 +27,7 @@ function git(...args) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim()
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -159,6 +159,9 @@ that address and keep this folder anywhere you like. If the port is busy, Trestl
 says so without touching the other program. Options: node launcher.mjs --help
 
 To check the app files, run in this folder:  shasum -a 256 -c app.sha256
+Windows PowerShell checks the same list:
+  Get-Content app.sha256 | ForEach-Object { $want, $path = $_.Split('  ')
+    if ((Get-FileHash -Algorithm SHA256 $path).Hash -ne $want.ToUpper()) { "MISMATCH $path" } }
 Third-party licenses are in app/notices/. Private: do not redistribute.
 `
 }
@@ -169,7 +172,10 @@ function main() {
   const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
   const files = collectBuild(dist)
   const commit = git('rev-parse', '--short=10', 'HEAD') || 'unknown'
-  const dirty = git('status', '--porcelain', '--untracked-files=no') !== ''
+  const status = git('status', '--porcelain', '--untracked-files=no')
+  // Only a clean reading claims an unmodified package, so a failing status marks the name
+  // modified while a folder with no git metadata keeps the plain unknown label.
+  const dirty = status === null ? commit !== 'unknown' : status !== ''
   const label = `${commit}${dirty ? '-modified' : ''}`
   const epoch = Number(process.env.SOURCE_DATE_EPOCH || git('log', '-1', '--format=%ct') || 0)
   const date = epoch ? new Date(epoch * 1000) : new Date()

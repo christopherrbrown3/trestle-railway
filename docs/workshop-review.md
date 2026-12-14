@@ -4,6 +4,8 @@ Review of the production interface as a user would meet it. It covered operating
 
 ## How it was checked
 
+This section describes the original run on 14 December 2026. That run used the earlier probe scripts and served the build on port 4286. Their captures and logs are under the ignored `output/ui/` of the workspace that ran them. The maintained versions are now [`scripts/survey.mjs`](../scripts/survey.mjs) and [`scripts/roundtrip.mjs`](../scripts/roundtrip.mjs) (see [Rerunning](#rerunning)).
+
 - **Build.** `npm run build` output served by `vite preview` on 127.0.0.1. There are no test hooks, so state was read from exported files, browser storage and the visible interface.
 - **Machine.** Apple M2 MacBook Air, 16 GB, macOS 27.0.
 - **Browsers.** Headless Playwright WebKit 27.2 for layout. Headless Google Chrome 158 with Metal ANGLE for the keyboard path, round trips and touch. No software WebGL was used.
@@ -26,7 +28,7 @@ The keyboard path in Chrome stops at all 26 controls in a logical order, each wi
 
 ## Round trips and play on the production build
 
-All 25 checks in the round-trip flow (`output/ui/roundtrip/log.txt`) pass:
+All 25 checks in the original round-trip run passed (its `output/ui/roundtrip/log.txt`):
 
 - **Blank board.** A circuit, a train and a pine. Saved, then saved as a copy. Undo and redo keep the copy's name, and the save sheet after undo offers "Round trip copy" (`save-after-undo.png`). The shelf keeps both layouts.
 - **Reload.** After a reload, the reopened copy matches what was saved.
@@ -45,17 +47,36 @@ All 25 checks in the round-trip flow (`output/ui/roundtrip/log.txt`) pass:
 
 ## Known limitations
 
-- On 844 × 390 the controller covers the lower half of the cab gauges, and on 1366 × 850 it trims their lower edge. Fixing this means changing the cab camera's framing, which is renderer work outside this change. Hide controls (H) shows the whole panel.
+- **Fixed in 025e3cb.** In the original run, on 844 × 390 the controller covered the lower half of the cab gauges, and on 1366 × 850 it trimmed their lower edge. The desk now measures the controller's bottom clearance as it resizes, rotates or hides. The cab camera widens its lens and tilts down to fit the windscreen that is still visible above it. `test/camera.test.ts` covers this.
 - On the narrowest phones, the utilities (36 × 44), pause (41 × 41), pedals (42 × 42), Build tools (40 × 44) and Build history (38 × 44) stay slightly under 44 px wide. At 390 px there is no width to spare without changing the layout.
 - On a short landscape phone, long popovers scroll instead of covering the controls. The menu shows four of five rows before it scrolls.
-- Seen in Build, but outside this change: from the top-down view, Wintertal's frozen lakes read as flat tan patches.
+- **Fixed in 48a12b1.** In the original run, Wintertal's frozen lakes read as flat tan patches from the top-down Build view. The ice is now lit blue by the sky, with drifted snow over its shallows. The water probe in `scripts/check-water.mjs` checks both frozen basins.
 - Nothing here was tested on a physical phone, a physical iPad or native Safari.
 
 ## Rerunning
 
-Both scripts are kept in ignored `output/ui/` with every capture, report and exported file.
+The scripts in `scripts/` run against any static production build. They read state only through the interface, exported files and browser storage, as the original run did. Use them from the repository root after `npm ci`.
 
 1. Run `npm run build`.
-2. Run `npx vite preview --host 127.0.0.1 --port 4286 --strictPort`.
-3. Run `node output/ui/survey.mjs webkit <label>` (or `chrome <label> desktop`).
-4. Run `node output/ui/roundtrip.mjs`.
+2. Run `npx vite preview --host 127.0.0.1 --port 4275 --strictPort`. Any static server for `dist/` works too.
+3. Run `node scripts/survey.mjs [webkit|chrome|chromium] [label] [viewport ...]`.
+   - The browser is `webkit` by default.
+   - The label is `run` by default. It names the output folder.
+   - Viewports: `desktop`, `phone`, `phone-land`, `ipad` and `ipad-land`. All five run by default.
+   - Example: `node scripts/survey.mjs chrome after desktop`.
+   - Results go to `output/ui/<label>/`: one capture per state and `report.json`.
+4. Run `node scripts/roundtrip.mjs [chrome|chromium]`.
+   - The browser is `chrome` by default.
+   - Results go to `output/ui/roundtrip/`: captures, every exported layout and `log.txt`.
+   - Running it again overwrites that folder's files.
+
+The browsers:
+
+- `chrome` is the installed Google Chrome. On macOS it uses Metal ANGLE, as the original run did.
+- `chromium` and `webkit` are Playwright's own builds. Install them with `npx playwright install chromium webkit`.
+
+The touch checks in the round trip use Chrome DevTools touch events, so that script runs only in Chromium-based browsers.
+
+Set `TRESTLE_URL` to check another address, for example `TRESTLE_URL=http://127.0.0.1:4286/ node scripts/roundtrip.mjs`.
+
+Both scripts exit with code 2 for a bad argument, an unreachable address or a browser that won't start. They exit with code 1 when a check or viewport fails. Each records its browser version, platform and address with its results.

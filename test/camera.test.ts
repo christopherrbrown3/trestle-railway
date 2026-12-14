@@ -2,10 +2,53 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { Cameras } from '../src/view/cameras.ts'
-import { asV, v } from '../src/view/parts.ts'
+import { asV, v, Y } from '../src/view/parts.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
+import { random } from '../src/world/math.ts'
 import { wintertal } from '../src/world/wintertal.ts'
+
+test('the opening viaduct ride keeps conifer tips off the nose and side lettering', () => {
+  const layout = lichtensee()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  plantValley(layout, field)
+  const trees = layout.pieces
+    .filter((p) => p.kind === 'pine' || p.kind === 'larch')
+    .map((p) => ({
+      ...p,
+      top: field.at(p.x, p.z) + p.lift + (0.8 + random(p.seed)() * 0.44) * p.scale * 10.4,
+    }))
+  for (const aspect of [390 / 844, 820 / 1180, 1366 / 850]) {
+    const rig = new Cameras()
+    rig.camera.aspect = aspect
+    rig.reset(field, true)
+    const train = structuredClone(layout.trains[0])
+    for (let d = 0; d <= 48; d++) {
+      if (d) stepTrains(graph, [train], 1 / train.speed)
+      const pose = trainPoses(graph, train)[0]
+      rig.update(d ? 1 / train.speed : 0, field, graph, { train, pose, eye: v() })
+      const along = asV(pose.tangent)
+      const right = along.clone().cross(Y)
+      for (const [x, z] of [
+        [0, 1.45],
+        [5.6, 0],
+        [-4.8, 1.4],
+      ]) {
+        const mark = asV(pose.position).addScaledVector(along, x).addScaledVector(right, z)
+        mark.y += 1.8
+        const ray = rig.camera.position.clone().sub(mark)
+        for (const p of trees) {
+          const dx = p.x - mark.x,
+            dz = p.z - mark.z
+          const u = (dx * ray.x + dz * ray.z) / (ray.x * ray.x + ray.z * ray.z)
+          if (u <= 0 || u >= 1 || Math.hypot(dx - u * ray.x, dz - u * ray.z) >= p.scale) continue
+          assert.ok(mark.y + u * ray.y >= p.top, `${p.id} crosses the locomotive at ${d} m`)
+        }
+      }
+    }
+  }
+})
 
 test('both cab lenses show the speedometer above the desk and reset when hidden', () => {
   for (const make of [lichtensee, wintertal]) {

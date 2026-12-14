@@ -103,6 +103,10 @@ const STRUCTURES: [Structure, string][] = [
   ['tunnel', 'Tunnel'],
 ]
 const PALETTE: Kind[] = [...objects]
+function shelfEdges(strip: Element) {
+  strip.classList.toggle('more-left', strip.scrollLeft > 1)
+  strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+}
 const PLURAL: Record<Vehicle, string> = {
   electric: 'electrics',
   diesel: 'diesels',
@@ -160,6 +164,10 @@ export class Editor {
   private structure: Structure = 'ground'
   private level = 0
   private kind: Kind = 'pine'
+  private shelfOffset = 0
+  private shelfSize = new ResizeObserver((entries) => {
+    for (const entry of entries) shelfEdges(entry.target)
+  })
   private yaw?: number
   private brush: BrushKind = 'raise'
   private size: Size = 'medium'
@@ -710,8 +718,7 @@ export class Editor {
     }
     if (this.tool === 'scenery' && verb === 'rot') {
       this.yaw = normal((this.yaw ?? 0) + (sign * PI) / 12)
-      this.dirty = true
-      return
+      return this.render()
     }
     if (this.tool === 'track' && verb !== 'rot') return this.action(`ed-level-${verb}`)
   }
@@ -1134,7 +1141,10 @@ export class Editor {
       marks,
       label: {
         at: { x: g.x, y: g.y, z: g.z },
-        text: tone === 'flatten' ? `Level ${metres(level)}` : `${BRUSHES[this.brush]} · ${radius} m`,
+        text:
+          tone === 'flatten'
+            ? `Level ${metres(level)}`
+            : `${BRUSHES[this.brush]} · ${radius} m · Height ${metres(game.field.at(g.x, g.z))}`,
         tone: 'ghost',
       },
     }
@@ -1329,9 +1339,32 @@ export class Editor {
     for (const button of this.root.querySelectorAll<HTMLElement>('.ed-tools [data-action]'))
       button.setAttribute('aria-pressed', String(button.dataset.action === `ed-tool-${this.tool}`))
     this.syncBar()
-    this.tray.innerHTML = this.selection ? this.inspector(this.selection) : this.options()
-    this.tray.dataset.mode = this.selection ? 'inspect' : this.tool
+    const mode = this.selection ? 'inspect' : this.tool
+    const shelf = this.tray.querySelector<HTMLElement>('.ed-shelf')
+    if (shelf && mode === 'scenery') {
+      // Keep the live strip, including its scroll position and keyboard focus.
+      for (const button of shelf.querySelectorAll('button'))
+        button.setAttribute('aria-pressed', String(button.dataset.action === `ed-kind-${this.kind}`))
+      el('.ed-facing .ed-note', this.tray).textContent = this.facing()
+    } else {
+      if (shelf) {
+        this.shelfOffset = shelf.scrollLeft
+        this.shelfSize.unobserve(shelf)
+      }
+      this.tray.innerHTML = this.selection ? this.inspector(this.selection) : this.options()
+      this.tray.dataset.mode = mode
+      if (mode === 'scenery') {
+        const strip = el('.ed-shelf', this.tray)
+        strip.scrollLeft = this.shelfOffset
+        strip.onscroll = () => shelfEdges(strip)
+        this.shelfSize.observe(strip)
+      }
+    }
     this.dirty = true
+  }
+
+  private facing() {
+    return this.yaw === undefined ? 'Automatic facing' : `${Math.round((this.yaw * 180) / PI)}°`
   }
 
   private choice(action: string, label: string, on: boolean, shape?: IconNode) {
@@ -1394,10 +1427,14 @@ export class Editor {
             `<div class="ed-palette" role="group" aria-label="${group}">${PALETTE.filter(
               (k) => SCENERY[k].group === group,
             )
-              .map((k) => this.choice(`ed-kind-${k}`, SCENERY[k].label, k === this.kind))
+              .map(
+                (k) =>
+                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${PALETTE.indexOf(k)}"><span>${safe(SCENERY[k].label)}</span></button>`,
+              )
               .join('')}</div>`,
         )
-        return `<div class="ed-shelf">${groups.join('<i class="rule"></i>')}</div><div class="ed-row">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note">${this.yaw === undefined ? 'Automatic facing' : `${Math.round((this.yaw * 180) / PI)}°`}</span></div>${hint}`
+        return `<div class="ed-shelf" style="--plates:${PALETTE.length}">${groups.join('<i class="rule"></i>')}</div>
+<div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
       }
       case 'terrain':
         return `<div class="ed-row"><div class="ed-seg" role="group" aria-label="Brush">${Object.entries(
