@@ -35,7 +35,7 @@ export class Cameras {
   private distance = 55
   private fov = 34
   private head = 0
-  private pitch = -0.105
+  private pitch = -0.235
   private cabFov = 61
   private post?: Trackside
   private lastView: View = 'follow'
@@ -104,7 +104,7 @@ export class Cameras {
       this.elevation = 0.295
     } else if (next === 'cab') {
       this.head = 0
-      this.pitch = -0.105
+      this.pitch = -0.235
       this.cabFov = 61
     }
   }
@@ -209,7 +209,7 @@ export class Cameras {
       const side = axis.clone().cross(Y).normalize()
       axis.applyAxisAngle(
         side,
-        (under ? -0.105 : this.pitch) - (target.pose.vehicle === 'diesel' ? 0.045 : 0),
+        (under ? -0.235 : this.pitch) - (target.pose.vehicle === 'diesel' ? 0.045 : 0),
       )
       this.wanted.copy(target.eye)
       this.aim.copy(this.wanted).addScaledVector(axis, 25)
