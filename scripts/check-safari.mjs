@@ -1,0 +1,314 @@
+// Check a production build in an ordinary Safari tab, without Remote Automation.
+// A temporary loopback origin adds a driver to the HTML only. Bundles are served unchanged.
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createTrestleServer, HOST } from './launcher.mjs'
+
+// A blank control on this same temporary origin distinguishes browser add-ons
+// from resources introduced by the game. No URLs from the profile are saved.
+function baseline() {
+  setTimeout(() => {
+    const origins = performance
+      .getEntriesByType('resource')
+      .filter((e) => /^https?:/.test(e.name) && new URL(e.name).origin !== location.origin)
+      .map((e) => new URL(e.name).origin)
+    sessionStorage.setItem('control', JSON.stringify([...new Set(origins)]))
+    location.replace(location.pathname)
+  }, 2500)
+}
+
+async function probe() {
+  const $ = (query) => document.querySelector(query)
+  const start = performance.now()
+  const name = `Lake loop ${location.pathname.slice(1, 8)}`
+  const errors = []
+  const checks = []
+  window.addEventListener('error', (e) => errors.push(e.message || 'Resource failed'))
+  window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)))
+  const send = async (key, body) => {
+    const res = await fetch(`${location.pathname}/${key}`, { method: 'POST', body })
+    if (!res.ok) throw Error(`Could not save ${key}`)
+  }
+  const log = async (message) => send('log', message)
+  const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const frame = () => new Promise(requestAnimationFrame)
+  const check = (test, item) => {
+    if (!test) throw Error(`Failed ${item}`)
+    checks.push(item)
+  }
+  const until = async (fn, label) => {
+    const begin = performance.now()
+    while (!fn()) {
+      if (performance.now() - begin > 45000) throw Error(`Waiting for ${label}`)
+      await after(40)
+    }
+  }
+  const press = async (selector) => {
+    await until(() => $(selector)?.getClientRects().length && !$(selector).disabled, selector)
+    $(selector).click()
+    await frame()
+  }
+  const control = (action) => press(`[data-action="${action}"]`)
+  const canvas = () => $('#railway')
+  const stats = async () => {
+    for (let i = 0; i < 35; i++) await frame()
+    const intervals = []
+    let prev = await frame()
+    for (let i = 0; i < 150; i++) {
+      const now = await frame()
+      intervals.push(now - prev)
+      prev = now
+    }
+    intervals.sort((a, b) => a - b)
+    const mean = intervals.reduce((s, n) => s + n, 0) / intervals.length
+    return {
+      pixels: [canvas().width, canvas().height],
+      visible: document.visibilityState,
+      fps: Number((1000 / mean).toFixed(1)),
+      medianMs: intervals[74],
+      p95Ms: intervals[142],
+      longestMs: intervals.at(-1),
+    }
+  }
+  const capture = async (key) => {
+    await frame()
+    await frame()
+    const jpeg = canvas().toDataURL('image/jpeg', 0.91)
+    check(jpeg.length > 12000, `nonempty canvas ${key}`)
+    await send(key, jpeg.split(',')[1])
+    return jpeg
+  }
+  let savedId
+  const controlOrigins = JSON.parse(sessionStorage.getItem('control') || '[]')
+  const external = () =>
+    performance
+      .getEntriesByType('resource')
+      .filter((e) => /^https?:/.test(e.name) && new URL(e.name).origin !== location.origin)
+      .map((e) => new URL(e.name).origin)
+  function network(result) {
+    const remote = external()
+    result.controlOrigins = controlOrigins.length
+    result.extraOrigins = [
+      ...new Set(remote.filter((origin) => !controlOrigins.includes(origin))),
+    ].length
+    result.matchesControl = remote.filter((origin) => controlOrigins.includes(origin)).length
+    check(result.extraOrigins === 0, 'no additional remote origins')
+  }
+  try {
+    const returning = sessionStorage.getItem(name) === 'saved'
+    const result = {
+      userAgent: navigator.userAgent,
+      window: [innerWidth, innerHeight],
+      dpr: devicePixelRatio,
+      returning,
+      checks,
+      errors,
+    }
+    await log(`Loading ${returning ? 'saved loop' : 'Lichtensee'}`)
+    await until(() => canvas()?.dataset.ready === 'true', 'startup')
+    result.firstFrameMs = Math.round(performance.now() - start)
+    result.resourcesMs = Math.round(
+      Math.max(
+        0,
+        ...performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.startsWith(`${location.origin}/`))
+          .map((e) => e.responseEnd),
+      ),
+    )
+    await log(`Ready after ${result.firstFrameMs}ms, resources by ${result.resourcesMs}ms`)
+    await until(() => $('#loading').hidden, 'reveal')
+    check(!('trestle' in window), 'no test hook')
+    check(canvas().dataset.renderer === 'webgl2', 'WebGL 2')
+    check($('#world').textContent === 'Lichtensee', 'Lichtensee loaded')
+    if (!returning) {
+      result.summer = await stats()
+      const first = await capture('viaduct')
+      const speed = () => Number($('#speed').textContent)
+      const power = $('#power')
+      const initial = speed()
+      power.value = '68'
+      power.dispatchEvent(new Event('input', { bubbles: true }))
+      await until(() => speed() >= initial + 2, 'acceleration')
+      await control('pause')
+      check($('#desk').classList.contains('paused'), 'pause')
+      const held = speed()
+      await after(400)
+      check(held === speed(), 'paused speed holds')
+      await control('pause')
+      check(first !== (await capture('running')), 'moving scene')
+      await control('cameras')
+      await control('view-1')
+      await control('time')
+      await control('hour-1')
+      await after(1550)
+      await capture('driver')
+      await log('Building a passing loop')
+      await control('layouts')
+      await press('[data-choice=blank]')
+      await control('ed-preset-passing')
+      await control('ed-undo')
+      await control('ed-redo')
+      await until(() => !$('[data-action=ed-undo]').disabled, 'redo')
+      check(!$('#workshop').hidden, 'editing the preset')
+      await capture('circuit')
+      await control('menu')
+      await control('save')
+      await until(() => $('input[name=name]'), 'save form')
+      $('input[name=name]').value = name
+      await press('#modal [type=submit]')
+      await until(() => $('#world').textContent === name && !$('#modal').open, 'saved name')
+      check(
+        Object.keys(localStorage).some(
+          (k) => k.startsWith('trestle.layout.') && localStorage.getItem(k).includes(name),
+        ),
+        'layout persisted',
+      )
+      check(!errors.length, 'no runtime errors before reload')
+      network(result)
+      await send('before', JSON.stringify(result))
+      sessionStorage.setItem(name, 'saved')
+      location.reload()
+      return
+    }
+    await control('layouts')
+    const entry = () =>
+      Array.from(document.querySelectorAll('[data-choice=open]')).find((b) =>
+        b.textContent.includes(name),
+      )
+    await until(entry, 'saved card')
+    savedId = entry().dataset.id
+    entry().click()
+    await until(() => $('#world').textContent === name && !$('#modal').open, 'reopen')
+    check(!$('#power').disabled, 'train restored')
+    await control('dispatch')
+    check(document.querySelectorAll('[data-point]').length === 2, 'two switches restored')
+    await control('dismiss')
+    if ($('#desk').classList.contains('paused')) await control('pause')
+    $('#power').value = '56'
+    $('#power').dispatchEvent(new Event('input', { bubbles: true }))
+    await until(() => Number($('#speed').textContent) > 0, 'reopened loop runs')
+    await capture('reopened')
+    await control('layouts')
+    await press('[data-id=wintertal]')
+    await until(() => $('#world').textContent === 'Wintertal' && !$('#modal').open, 'Wintertal')
+    if ($('#desk').classList.contains('paused')) await control('pause')
+    result.winter = await stats()
+    await capture('winter')
+    await control('cameras')
+    await control('view-1')
+    await control('time')
+    await control('hour-2')
+    await after(1680)
+    await capture('night')
+    await control('layouts')
+    const remove = Array.from(document.querySelectorAll('[data-choice=remove]')).find(
+      (b) => b.dataset.id === savedId,
+    )
+    if (!remove) throw Error('Missing test card')
+    remove.click()
+    await press('#modal .danger[data-choice=remove]')
+    await until(() => !entry(), 'test layout removed')
+    check(!localStorage.getItem(`trestle.layout.${savedId}`), 'test layout cleaned up')
+    sessionStorage.removeItem(name)
+    check(!errors.length, 'no runtime errors after reload')
+    network(result)
+    sessionStorage.removeItem('control')
+    await send('after', JSON.stringify(result))
+    document.title = 'Trestle checks passed'
+    await send('done', 'OK')
+  } catch (e) {
+    await send(
+      'error',
+      JSON.stringify({
+        message: String(e),
+        trace: e.stack,
+        errors,
+        checks,
+        controlCount: controlOrigins.length,
+        unknownCount: external().filter((origin) => !controlOrigins.includes(origin)).length,
+        ui: document.body.textContent.slice(0, 700),
+      }),
+    )
+  }
+}
+
+const root = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || 'dist'
+const emulated = process.argv.includes('--webkit')
+const dir = `output/${emulated ? 'webkit-rehearsal' : 'native-safari'}`
+await mkdir(dir, { recursive: true })
+const html = await readFile(join(root, 'index.html'), 'utf8')
+const server = await createTrestleServer(root)
+const path = `/${randomUUID()}`
+const [serve] = server.listeners('request')
+server.removeListener('request', serve)
+let url
+const { promise, resolve, reject } = Promise.withResolvers()
+server.on('request', async (req, res) => {
+  const refuse = () => {
+    res.writeHead(400)
+    res.end()
+  }
+  if (req.headers.host !== url.host) return refuse()
+  if (req.url === `${path}?baseline` && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' })
+    return res.end(
+      `<!doctype html><title>Trestle · Browser check</title><script>(${baseline.toString()})()</script><p>Checking the browser before Trestle loads…</p>`,
+    )
+  }
+  if (req.url === path && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' })
+    return res.end(html.replace('<head>', `<head><script>(${probe.toString()})()</script>`))
+  }
+  if (req.method !== 'POST') return serve(req, res)
+  if (req.headers.origin !== url.origin || !req.url.startsWith(`${path}/`)) return refuse()
+  const key = req.url.slice(path.length + 1)
+  if (
+    !/^(before|after|done|error|log|viaduct|running|driver|circuit|reopened|winter|night)$/.test(key)
+  )
+    return refuse()
+  try {
+    let body = ''
+    for await (const chunk of req) {
+      body += chunk
+      if (body.length > 6000000) return refuse()
+    }
+    if (['error', 'before', 'after'].includes(key)) {
+      await writeFile(`${dir}/${key}.json`, `${JSON.stringify(JSON.parse(body), null, 2)}\n`)
+      console.log(key, body)
+    } else if (['log', 'done'].includes(key)) console.log(body)
+    else {
+      await writeFile(`${dir}/${key}.jpg`, Buffer.from(body, 'base64'))
+      console.log(key, body.length)
+    }
+    res.end('OK')
+    if (key === 'done') resolve()
+    if (key === 'error') reject(Error('Browser checks failed'))
+  } catch (e) {
+    res.end()
+    reject(e)
+  }
+})
+server.listen(0, HOST)
+await once(server, 'listening')
+url = new URL(`http://${HOST}:${server.address().port}${path}?baseline`)
+const timer = setTimeout(() => reject(Error('No complete report from browser')), 180000)
+let browser
+try {
+  console.log(url.href)
+  if (emulated) {
+    const { webkit } = await import('playwright')
+    browser = await webkit.launch()
+    const page = await browser.newPage({ viewport: { width: 1366, height: 850 } })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(url.href)
+  }
+  await promise
+} finally {
+  clearTimeout(timer)
+  await browser?.close()
+  server.close()
+  server.closeAllConnections()
+}
