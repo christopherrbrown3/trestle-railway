@@ -1,15 +1,21 @@
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   Color,
   DoubleSide,
   Float32BufferAttribute,
+  Frustum,
   Group,
   type Material,
+  Matrix4,
   type MeshStandardMaterial,
   ShaderMaterial,
+  UniformsLib,
+  UniformsUtils,
   Vector3,
 } from 'three'
+import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
 import { abs, clamp, max, min, noise } from '../world/math.ts'
 import type { Maps } from './materials.ts'
@@ -106,10 +112,12 @@ export function topography(field: Field, maps: Maps) {
     masks = new Float32Array(n * 3)
   const faces: number[] = []
   const waterIndices: number[] = []
+  const reaches: Box3[] = []
   const waterPositions = new Float32Array(n * 3)
   const depths = new Float32Array(n)
   for (let j = 0; j <= d; j++) {
     const z = j - d / 2
+    const reach = new Box3()
     for (let i = 0; i <= w; i++) {
       const x = i - w / 2
       const idx = j * stride + i
@@ -144,8 +152,16 @@ export function topography(field: Field, maps: Maps) {
           if ((i + j) % 2) faces.push(a, b, c, c, e, a)
           else faces.push(a, b, e, e, b, c)
         }
-        if (min(y, heights[b], heights[c], heights[e]) < 0.3) waterIndices.push(a, b, e, e, b, c)
+        if (min(y, heights[b], heights[c], heights[e]) < 0.3) {
+          waterIndices.push(a, b, e, e, b, c)
+          reach.min.set(min(reach.min.x, x), 0, z)
+          reach.max.set(x + 1, 0, z + 1)
+        }
       }
+    }
+    if (!reach.isEmpty()) {
+      if (j % 10 === 0 || !reaches.length) reaches.push(reach)
+      else reaches[reaches.length - 1].union(reach)
     }
   }
   const mesh = new BufferGeometry()
@@ -156,13 +172,13 @@ export function topography(field: Field, maps: Maps) {
   mesh.setIndex(faces)
   mesh.computeVertexNormals()
   const surface = addMesh(group, mesh, soil(maps, winter))
-  const waterMat = water(maps, winter)
-  if (waterIndices.length) {
+  const waterMat = waterIndices.length ? water(maps, winter) : undefined
+  if (waterMat) {
     const liquid = new BufferGeometry()
     liquid.setAttribute('position', new Float32BufferAttribute(waterPositions, 3))
     liquid.setAttribute('bottom', new Float32BufferAttribute(depths, 1))
     liquid.setIndex(waterIndices)
-    addMesh(group, liquid, waterMat, false)
+    mountLake(group, liquid, waterMat, reaches)
   }
   benchwork(group, field, maps)
   // The cut surface can outlive many changes of planting. Repaint just its
@@ -178,10 +194,57 @@ export function topography(field: Field, maps: Maps) {
   return { group, waterMat, surface, shade }
 }
 
-/** Four rippling normal fields break the alpine environment reflection into small glints. */
+/** Use the lake itself as the clipping plane. The dry vertices in the indexed
+ * grid cover the whole table, so test just the wet reaches before a second pass. */
+function mountLake(group: Group, geometry: BufferGeometry, mat: ShaderMaterial, reaches: Box3[]) {
+  // Reflector takes local +Z as the normal. Keep the water table at world Y=0.
+  geometry.rotateX(Math.PI / 2)
+  const lake = new Reflector(geometry, { textureWidth: 1, textureHeight: 1, multisample: 0 })
+  lake.rotation.x = -Math.PI / 2
+  const target = lake.getRenderTarget()
+  const basic = lake.material as ShaderMaterial
+  const u = mat.uniforms
+  u.textureMatrix = basic.uniforms.textureMatrix
+  basic.dispose()
+  lake.material = mat
+  mat.addEventListener('dispose', () => target.dispose())
+  lake.receiveShadow = true
+  const frustum = new Frustum()
+  const clip = new Matrix4()
+  const reflected = lake.onBeforeRender
+  lake.onBeforeRender = (...args) => {
+    const [renderer, , camera] = args
+    u.mirror.value = null
+    u.reflected.value = false
+    const width = u.resolution.value
+    if (!width || camera.position.y < 0.1 || !renderer.extensions.has('EXT_color_buffer_float'))
+      return
+    frustum.setFromProjectionMatrix(
+      clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    if (!reaches.some((reach) => frustum.intersectsBox(reach))) return
+    const size = renderer.domElement
+    const ratio = size.width / size.height
+    target.setSize(
+      max(1, Math.round(width * min(1, ratio))),
+      max(1, Math.round(width / max(1, ratio))),
+    )
+    reflected.apply(lake, args)
+    u.mirror.value = target.texture
+    u.reflected.value = true
+  }
+  group.add(lake)
+}
+
+/** Ripples interrupt reflections and patches of windblown snow collect on the ice. */
 function water(maps: Maps, winter: boolean) {
   const m = new ShaderMaterial({
+    lights: true,
     uniforms: {
+      ...UniformsUtils.clone(UniformsLib.lights),
+      resolution: { value: 0 },
+      reflected: { value: false },
+      mirror: { value: null },
       seconds: { value: 0 },
       sun: { value: new Vector3(0.52, 0.71, 0.48).normalize() },
       env: { value: maps.alps },
@@ -190,23 +253,56 @@ function water(maps: Maps, winter: boolean) {
       ice: { value: winter ? 0.7 : 0 },
     },
     vertexShader: `
+   #include <common>
+   #include <shadowmap_pars_vertex>
    attribute float bottom;
    varying float bed;
    varying vec3 anchor;
+   uniform mat4 textureMatrix;
+   varying vec4 reflectionCoord;
    void main(){
     bed=bottom;
-    anchor=position;
-    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    vec4 worldPosition=modelMatrix*vec4(position,1.);
+    anchor=worldPosition.xyz;
+    vec4 mvPosition=viewMatrix*worldPosition;
+    gl_Position=projectionMatrix*mvPosition;
+    reflectionCoord=textureMatrix*vec4(position,1.);
+    vec3 transformedNormal=normalMatrix*vec3(0.,0.,1.);
+    #include <shadowmap_vertex>
    }`,
     fragmentShader: `
    #include <common>
+   #include <bsdfs>
+   #include <lights_pars_begin>
+   #include <shadowmap_pars_fragment>
+   #include <shadowmask_pars_fragment>
    uniform float seconds,ice;
-   uniform sampler2D normalTex,env;
+   uniform sampler2D normalTex,env,mirror;
+   uniform bool reflected;
+   varying vec4 reflectionCoord;
    uniform vec3 sun,light;
    varying float bed;
    varying vec3 anchor;
+   // Split the lake into irregular plates. Only the thin boundary between
+   // neighbouring crystals catches light, softening into snow at the edge.
+   float fracture(vec2 p){
+    vec2 cell=floor(p), here=fract(p);
+    vec2 nearest=vec2(9.);
+    for(int i=-1;i<=1;i++){
+     for(int j=-1;j<=1;j++){
+      vec2 offset=vec2(float(i),float(j));
+      vec3 seed=fract((cell+offset).xyx*vec3(.1031,.11369,.13787));
+      seed+=dot(seed,seed.yzx+19.19);
+      vec2 point=fract((seed.xx+seed.yz)*seed.zy);
+      vec2 delta=offset+.14+point*.72-here;
+      float dist=dot(delta,delta);
+      nearest=vec2(min(nearest.x,dist),max(nearest.x,min(nearest.y,dist)));
+     }
+    }
+    return nearest.y-nearest.x;
+   }
    void main(){
-    float t=seconds*(1.-ice);
+    float t=ice>0. ? 0. : seconds;
     vec2 uv=anchor.xz;
     vec3 a=texture2D(normalTex,uv*vec2(.025,.061)-vec2(.019,.034)*t).rgb;
     vec3 b=texture2D(normalTex,uv.yx*vec2(.121,.077)-vec2(.021,-.014)*t).rgb;
@@ -214,24 +310,37 @@ function water(maps: Maps, winter: boolean) {
     vec3 n=normalize(vec3(ripple.x,1.,ripple.y));
     vec3 viewDir=normalize(cameraPosition-anchor);
     vec3 ray=reflect(-viewDir,n);
-    vec3 gloss=texture2D(env,equirectUv(ray)).rgb;
-    float fresnel=pow(1.-max(0.,dot(n,viewDir)),3.);
+    vec2 panorama=equirectUv(ray);
+    panorama.x=fract(panorama.x+.18);
+    vec3 gloss=texture2D(env,panorama).rgb*light;
+    float fresnel=pow(clamp(1.-dot(n,viewDir),0.,1.),3.);
+    if(reflected){
+      vec2 st=reflectionCoord.xy/reflectionCoord.w;
+      vec2 rim=min(st,1.-st);
+      float blend=smoothstep(.0,.045,min(rim.x,rim.y));
+      vec2 distortion=ripple*vec2(.12,.29)*(1.-ice);
+      gloss=mix(gloss,texture2D(mirror,st+distortion).rgb,blend);
+    }
+    float lit=getShadowMask();
+    vec3 daylight=light*mix(vec3(.43,.55,.69),vec3(1.),lit);
     float foam=smoothstep(-.63,0.,bed+a.x*.38-.12);
     vec3 stream=mix(vec3(.069,.208,.152),vec3(.013,.078,.068),smoothstep(.05,4.6,-bed+ripple.x*3.));
-    vec3 c=mix(stream,gloss,.047+.71*fresnel);
-    c=mix(c,vec3(.34,.49,.44),foam*pow(b.x,2.));
-    c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,5.5,4.);
+    vec3 c=mix(stream*daylight,gloss,.065+.82*fresnel);
+    c=mix(c,vec3(.34,.49,.44)*daylight,foam*pow(b.x,2.));
+    c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,5.5,4.)*light*lit;
     if(ice>.0){
       vec2 drift=texture2D(normalTex,uv*.023).xy-.5;
-      float mottling=.5+.5*sin(dot(uv,vec2(.127,.222))+drift.y*3.1+b.x);
+      vec2 wind=texture2D(normalTex,mat2(.009,.013,-.006,.023)*uv+drift*.055).xy;
+      float mottling=smoothstep(.28,.77,wind.r*.88+drift.y*.37+b.x*.12);
       float frost=smoothstep(-3.8,-.13,bed+drift.x*1.6)*.48+.26*mottling;
       vec3 deep=mix(vec3(.065,.19,.223),vec3(.44,.64,.70),.25+.54*frost);
-      float fissure=abs(sin(.45*uv.x-.19*uv.y+drift.x*1.05+cos(.48*uv.y)));
-      float cut=1.-smoothstep(.0,.047+fwidth(fissure),fissure);
-      vec3 surface=mix(deep,vec3(.84,.94,.98),clamp(frost*frost+cut*.19+.15*foam,0.,1.));
-      c=mix(c,mix(surface,gloss,.13+.36*fresnel),.89);
+      float fissure=fracture(uv*vec2(.071,.089)+drift*.063+wind*.093);
+      float width=.004+fwidth(fissure);
+      float cut=(1.-smoothstep(.0,width,fissure))*(.004/width)*smoothstep(.21,.56,wind.g);
+      vec3 surface=mix(deep,vec3(.84,.94,.98),clamp(frost*frost+cut*.61+.15*foam,0.,1.));
+      c=mix(c,mix(surface*daylight,gloss,.13+.36*fresnel),.89);
     }
-    gl_FragColor=vec4(c*light,1.);
+    gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`,
