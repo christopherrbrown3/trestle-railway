@@ -18,10 +18,11 @@ Trestle-<version>/
   README.txt              short instructions
   Start Trestle.command   macOS double-click, mode 0755
   launcher.mjs            Node.js 24+ standard library only, mode 0755
+  app.sha256              SHA-256 of every file under app/
   app/                    dist/, including notices/ with third-party licenses
 ```
 
-The ZIP stores Unix modes, so Archive Utility, `ditto` and `unzip` keep the execute bits. Timestamps come from the commit, so the same head and build produce the same bytes.
+The ZIP stores Unix modes, so Archive Utility, `ditto` and `unzip` keep the execute bits. Timestamps come from the commit, so the same head and build produce the same bytes. `app.sha256` lists each app file in sorted order. Run `shasum -a 256 -c app.sha256` in the unzipped folder to check the files. A test rebuilds the package and compares the bytes.
 
 ## Launch
 
@@ -37,7 +38,7 @@ The launcher serves `app/` at `http://127.0.0.1:4272/`. Browser storage belongs 
 - Accepts only a `Host` of `127.0.0.1:<port>` (421 otherwise), which defeats DNS rebinding. Refuses an `Origin` other than its own and a `Sec-Fetch-Site` other than `same-origin` or `none` (403).
 - `GET` and `HEAD` only (405).
 - Serves regular files with a known type under `app/`. No directory listings. Traversal, encoded separators, backslashes, colons, control characters, dotfiles, empty segments and symbolic links all return 404.
-- Sends `nosniff`, `no-referrer`, same-origin opener and resource policies, and denies framing. Hashed assets are immutable; everything else revalidates.
+- Sends `nosniff`, `no-referrer`, same-origin opener and resource policies, and denies framing. Hashed assets are immutable and everything else revalidates.
 
 ## Verification
 
