@@ -1,5 +1,5 @@
-import type { Point } from '../rail/index.ts'
 import type { Screen } from '../editor/pick.ts'
+import type { Point } from '../rail/index.ts'
 
 export type Tone = 'ok' | 'bad' | 'select' | 'ghost' | 'raise' | 'lower' | 'flatten'
 export type Mark =
@@ -85,7 +85,7 @@ export class Overlay {
     }
     if (m.kind === 'band') {
       const mid = m.points[Math.floor(m.points.length / 2)]
-      const width = Math.max(3, Math.min(60, view.scale(mid) * m.width))
+      const width = Math.max(9, Math.min(60, view.scale(mid) * m.width))
       return this.runs(m.points, view)
         .map(
           (pts) =>

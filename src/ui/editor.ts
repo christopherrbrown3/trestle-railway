@@ -12,9 +12,9 @@ import {
   RotateCcw,
   RotateCw,
   Spline,
-  Trash2,
   TrainFront,
   TrainTrack,
+  Trash2,
   TreePine,
   Undo2,
   X,
@@ -23,10 +23,10 @@ import { Vector3 } from 'three'
 import {
   addRail,
   moveRailNode,
+  previewRail,
   type RailOptions,
   type RailSpot,
   type RailTemplate,
-  previewRail,
   removeRail,
   reshapeRail,
   setRailStructure,
@@ -36,6 +36,7 @@ import { PRESETS, startCircuit } from '../editor/presets.ts'
 import {
   changePiece,
   duplicatePiece,
+  faceTrack,
   footprint,
   isTree,
   type NewPiece,
@@ -47,12 +48,26 @@ import {
   restingLift,
   SCENERY,
   siteProblem,
-  faceTrack,
 } from '../editor/scenery.ts'
 import { Session } from '../editor/session.ts'
 import { BRUSHES, type Brush as BrushKind, SIZES, type Size, sculpt } from '../editor/terrain.ts'
-import { moveTrain, placeTrain, removeTrain, STARTER, trainLength, trainOf, turnTrain } from '../editor/trains.ts'
-import { type Cursor, type Point, RailGraph, type Structure, trainPoses, type Vehicle } from '../rail/index.ts'
+import {
+  moveTrain,
+  placeTrain,
+  removeTrain,
+  STARTER,
+  trainLength,
+  trainOf,
+  turnTrain,
+} from '../editor/trains.ts'
+import {
+  type Cursor,
+  type Point,
+  RailGraph,
+  type Structure,
+  trainPoses,
+  type Vehicle,
+} from '../rail/index.ts'
 import type { Railway } from '../view/railway.ts'
 import { surfaceY } from '../world/field.ts'
 import { abs, clamp, cos, hypot, PI, sin } from '../world/math.ts'
@@ -73,7 +88,7 @@ const TOOLS: [Tool, string, IconNode][] = [
 const HINTS: Record<Tool, string> = {
   select: 'Tap track, scenery or a train to inspect it. Drag a selection to move it.',
   track:
-    'Drag to lay track, or tap the start and then the end. Start on a line for a junction; cross a line at the same height for a diamond.',
+    'Drag to lay track, or tap both ends. Start on a line for a junction; cross one for a diamond.',
   scenery: 'Tap or drag to place. Stations and platforms turn to face the nearest line.',
   terrain: 'Drag across the ground. Flatten levels to the height where you start.',
   trains: 'Tap a line to set a train down. Drag along the track to choose the spot.',
@@ -159,7 +174,8 @@ export class Editor {
         return game.layout
       },
       async apply(layout: Layout) {
-        if (!(await game.replace(layout))) throw new Error('Another layout opened while this edit was drawn.')
+        if (!(await game.replace(layout)))
+          throw new Error('Another layout opened while this edit was drawn.')
       },
     })
     this.session.onChange = () => this.syncBar()
@@ -209,11 +225,10 @@ export class Editor {
     const { game } = this
     if (game.building) return
     game.building = true
-    game.rig.build(game.field)
-    this.panels.dismiss()
     if (!game.layout.network.tracks.length && this.tool === 'select') this.tool = 'track'
-    this.render()
+    this.panels.dismiss()
     this.desk.sync()
+    this.frameBoard()
   }
   leave() {
     const { game } = this
@@ -226,16 +241,20 @@ export class Editor {
     this.overlay.render(this.view(), false)
     this.desk.sync()
   }
+  /** Overlook the whole board from above. */
+  private frameBoard() {
+    const { game } = this
+    game.rig.build(game.field)
+    this.render()
+  }
   /** A different layout was opened. Its history starts empty. */
   loaded(build: boolean) {
     this.cancel()
     this.selection = undefined
     this.session.clear()
     if (build) {
-      if (this.game.building) {
-        this.game.rig.build(this.game.field)
-        this.render()
-      } else this.enter()
+      if (this.game.building) this.frameBoard()
+      else this.enter()
     } else this.leave()
   }
 
@@ -270,6 +289,8 @@ export class Editor {
   }
   end() {
     const press = this.press
+    // A quick tap can end before any frame has drawn its preview.
+    if (press && !press.cancelled && press.mode !== 'orbit' && !this.holding) this.refresh()
     this.press = undefined
     this.dirty = true
     if (!press || press.cancelled || press.mode === 'orbit') {
@@ -326,7 +347,8 @@ export class Editor {
     else if (k === 'r') command = e.shiftKey ? 'ed-rot-left' : 'ed-rot-right'
     else if (k === '[') command = 'ed-down'
     else if (k === ']') command = 'ed-up'
-    else if (k === 'c' && this.tool === 'track') command = this.curve ? 'ed-shape-straight' : 'ed-shape-curve'
+    else if (k === 'c' && this.tool === 'track')
+      command = this.curve ? 'ed-shape-straight' : 'ed-shape-curve'
     else if (k === 'd') command = 'ed-piece-copy'
     else if (k === 'f') command = 'ed-sel-focus'
     else if (k === ',') command = 'ed-view-left'
@@ -385,12 +407,15 @@ export class Editor {
         this.snap = !this.snap
         return this.render()
       case 'preset':
-        return this.commit((d) => startCircuit(d, game.field, arg as RailTemplate), ({ train }) => {
-          this.tool = 'select'
-          this.selection = { kind: 'train', id: train.id }
-          game.active = train.id
-          this.panels.toast(`${PRESETS[arg as RailTemplate].label} laid. Press Run to drive.`)
-        })
+        return this.commit(
+          (d) => startCircuit(d, game.field, arg as RailTemplate),
+          ({ train }) => {
+            this.tool = 'select'
+            this.selection = { kind: 'train', id: train.id }
+            game.active = train.id
+            this.panels.toast(`${PRESETS[arg as RailTemplate].label} laid. Press Run to drive.`)
+          },
+        )
       case 'kind':
         this.kind = arg as Kind
         this.yaw = undefined
@@ -482,7 +507,14 @@ export class Editor {
     if (this.tool === 'terrain') {
       const g = game.ground(x, y)
       if (!g) return
-      return { x, y, moved: false, mode: 'paint', trail: [[g.x, g.z]], level: game.field.at(g.x, g.z) }
+      return {
+        x,
+        y,
+        moved: false,
+        mode: 'paint',
+        trail: [[g.x, g.z]],
+        level: game.field.at(g.x, g.z),
+      }
     }
     if (this.tool === 'scenery') return { x, y, moved: false, mode: 'place' }
     const hit = this.pick(x, y)
@@ -498,7 +530,7 @@ export class Editor {
     const same = hit && sel && hit.kind === sel.kind && hit.id === sel.id
     const target = same ? sel : this.modifiers.mouse ? hit : undefined
     if (!target) return
-    if (!same) this.selection = target
+    if (!same) this.select(target)
     const grab = this.grabPoint(target, x, y)
     if (!grab) return
     const mode = target.kind === 'track' ? 'shift' : target.kind
@@ -837,7 +869,11 @@ export class Editor {
 
   private probe(): Layout {
     const layout = this.game.layout
-    return { ...layout, network: structuredClone(layout.network), trains: structuredClone(layout.trains) }
+    return {
+      ...layout,
+      network: structuredClone(layout.network),
+      trains: structuredClone(layout.trains),
+    }
   }
 
   // Previews
@@ -848,7 +884,11 @@ export class Editor {
     const press = this.press
     const at = this.pointer
     if (press?.mode !== 'orbit') {
-      if (this.tool === 'track' && at && (press || this.anchor || this.modifiers.mouse || this.keyboard))
+      if (
+        this.tool === 'track' &&
+        at &&
+        (press || this.anchor || this.modifiers.mouse || this.keyboard)
+      )
         this.previewTrack(at.x, at.y, press)
       else if (this.tool === 'scenery' && at && (press || this.modifiers.mouse || this.keyboard))
         this.previewPiece(at.x, at.y)
@@ -864,7 +904,8 @@ export class Editor {
       if (this.hover && !(sel && this.hover.kind === sel.kind && this.hover.id === sel.id))
         marks.push(...this.highlight(this.hover, 'ghost'))
     }
-    if (this.anchor) marks.push({ kind: 'dot', at: this.anchor.point, tone: 'ok', size: 9, shape: 'pulse' })
+    if (this.anchor)
+      marks.push({ kind: 'dot', at: this.anchor.point, tone: 'ok', size: 9, shape: 'pulse' })
     // The preview builders above replace this.preview.
     const preview = this.preview as Preview | undefined
     if (preview) marks.push(...preview.marks)
@@ -933,7 +974,8 @@ export class Editor {
       { kind: 'area', points: ground, tone },
       { kind: 'line', points: top, tone, closed: true, dashed: true },
     ]
-    for (let i = 0; i < 4; i++) marks.push({ kind: 'line', points: [ground[i], top[i]], tone, dashed: true })
+    for (let i = 0; i < 4; i++)
+      marks.push({ kind: 'line', points: [ground[i], top[i]], tone, dashed: true })
     return marks
   }
 
@@ -941,7 +983,15 @@ export class Editor {
     const from = press?.moved ? press.spot : this.anchor
     const to = this.spotAt(x, y)
     if (!to) return
-    const marks: Mark[] = [{ kind: 'dot', at: to.point, tone: to.kind === 'free' ? 'ghost' : 'ok', size: to.kind === 'free' ? 5 : 8, shape: to.kind === 'node' ? 'ring' : undefined }]
+    const marks: Mark[] = [
+      {
+        kind: 'dot',
+        at: to.point,
+        tone: to.kind === 'free' ? 'ghost' : 'ok',
+        size: to.kind === 'free' ? 5 : 8,
+        shape: to.kind === 'node' ? 'ring' : undefined,
+      },
+    ]
     if (!from) {
       this.preview = { marks }
       return
@@ -954,13 +1004,20 @@ export class Editor {
     const result = previewRail(this.game.layout, from, end, this.railOptions())
     const tone: Tone = result.error ? 'bad' : 'ok'
     marks.unshift({ kind: 'band', points: result.points, width: 4.4, tone })
+    marks.push({
+      kind: 'dot',
+      at: from.point,
+      tone,
+      size: 7,
+      shape: from.kind === 'node' ? 'ring' : undefined,
+    })
     const mid = result.points[Math.floor(result.points.length / 2)]
     const facts = `${metres(result.length)} · ${abs(result.grade).toFixed(1)} %${this.structure === 'ground' ? '' : ` · ${this.structure}`}`
     this.preview = {
       marks,
       label: {
         at: mid,
-        text: result.error ?? (result.warnings[0] ? `${facts} · ${result.warnings[0]}` : facts),
+        text: result.error ?? (result.warnings[0] ? `${facts}\n${result.warnings[0]}` : facts),
         tone: result.error ? 'bad' : result.warnings.length ? 'ghost' : 'ok',
       },
     }
@@ -989,7 +1046,11 @@ export class Editor {
     const spec: NewPiece = { kind, x: px, z: pz, yaw: this.yaw }
     this.preview = {
       marks: this.box(piece, problem ? 'bad' : 'ok'),
-      label: { at: { x: px, y: surfaceY(game.field, piece) + info.height, z: pz }, text: problem ?? info.label, tone: problem ? 'bad' : 'ok' },
+      label: {
+        at: { x: px, y: surfaceY(game.field, piece) + info.height, z: pz },
+        text: problem ?? info.label,
+        tone: problem ? 'bad' : 'ok',
+      },
       commit: problem
         ? () => this.panels.toast(problem)
         : () => void this.commit((d) => placePiece(d, game.field, game.graph, spec)),
@@ -1032,7 +1093,9 @@ export class Editor {
 
   private trackCursor(x: number, y: number, heading?: Cursor): Cursor | undefined {
     const { game } = this
-    const hit = pickAt(game.layout, game.graph, game.field, this.view().project, x, y, 40, { tracks: true })
+    const hit = pickAt(game.layout, game.graph, game.field, this.view().project, x, y, 40, {
+      tracks: true,
+    })
     if (hit?.kind !== 'track') return
     return { track: hit.id, s: round(hit.s, 1000), dir: heading?.dir ?? 1 }
   }
@@ -1079,8 +1142,16 @@ export class Editor {
       const graph = new RailGraph(probe.network)
       const marks: Mark[] = ids
         .filter((id) => probe.network.tracks.some((t) => t.id === id))
-        .map((id) => ({ kind: 'band', points: polyline(graph, id, 1.5).map((s) => s.point), width: 4.4, tone }))
-      const at = marks[0]?.kind === 'band' ? marks[0].points[Math.floor(marks[0].points.length / 2)] : undefined
+        .map((id) => ({
+          kind: 'band',
+          points: polyline(graph, id, 1.5).map((s) => s.point),
+          width: 4.4,
+          tone,
+        }))
+      const at =
+        marks[0]?.kind === 'band'
+          ? marks[0].points[Math.floor(marks[0].points.length / 2)]
+          : undefined
       return { marks, label: at && { at, text, tone } }
     }
     try {
@@ -1103,8 +1174,12 @@ export class Editor {
         const id = sel.id
         this.preview = {
           marks: this.box(moved, problem ? 'bad' : 'ok'),
-          label: problem ? { at: { x: nx, y: surfaceY(game.field, moved), z: nz }, text: problem, tone: 'bad' } : undefined,
-          commit: problem ? undefined : () => void this.commit((d) => changePiece(d, game.field, id, { x: nx, z: nz })),
+          label: problem
+            ? { at: { x: nx, y: surfaceY(game.field, moved), z: nz }, text: problem, tone: 'bad' }
+            : undefined,
+          commit: problem
+            ? undefined
+            : () => void this.commit((d) => changePiece(d, game.field, id, { x: nx, z: nz })),
         }
         return
       }
@@ -1112,8 +1187,14 @@ export class Editor {
         const node = game.layout.network.nodes.find((n) => n.id === sel.id)
         const hit = node && game.plane(x, y, node.y)
         if (!node || !hit) return
-        const to = { x: this.snap ? grid(hit.x) : round(hit.x), y: node.y, z: this.snap ? grid(hit.z) : round(hit.z) }
-        const attached = game.layout.network.tracks.filter((t) => t.a === node.id || t.b === node.id).map((t) => t.id)
+        const to = {
+          x: this.snap ? grid(hit.x) : round(hit.x),
+          y: node.y,
+          z: this.snap ? grid(hit.z) : round(hit.z),
+        }
+        const attached = game.layout.network.tracks
+          .filter((t) => t.a === node.id || t.b === node.id)
+          .map((t) => t.id)
         const id = sel.id
         try {
           moveRailNode(probe, id, to)
@@ -1122,7 +1203,10 @@ export class Editor {
             commit: () => void this.commit((d) => moveRailNode(d, id, to)),
           }
         } catch (error) {
-          this.preview = { marks: [{ kind: 'dot', at: to, tone: 'bad', size: 10, shape: 'ring' }], label: { at: to, text: (error as Error).message, tone: 'bad' } }
+          this.preview = {
+            marks: [{ kind: 'dot', at: to, tone: 'bad', size: 10, shape: 'ring' }],
+            label: { at: to, text: (error as Error).message, tone: 'bad' },
+          }
         }
         return
       }
@@ -1146,7 +1230,9 @@ export class Editor {
         if (!track || !mid || !hit || !press.grab) return
         const dx = grid(hit.x - press.grab.x - mid.x),
           dz = grid(hit.z - press.grab.z - mid.z)
-        const ends = [track.a, track.b].map((id) => game.layout.network.nodes.find((n) => n.id === id))
+        const ends = [track.a, track.b].map((id) =>
+          game.layout.network.nodes.find((n) => n.id === id),
+        )
         const move = (d: Layout) => {
           for (const n of ends) if (n) moveRailNode(d, n.id, { x: n.x + dx, y: n.y, z: n.z + dz })
         }
@@ -1154,7 +1240,10 @@ export class Editor {
         const touched = probe.network.tracks
           .filter((t) => ends.some((n) => n && (t.a === n.id || t.b === n.id)))
           .map((t) => t.id)
-        this.preview = { ...show(touched, 'ok', metres(hypot(dx, dz))), commit: () => void this.commit(move) }
+        this.preview = {
+          ...show(touched, 'ok', metres(hypot(dx, dz))),
+          commit: () => void this.commit(move),
+        }
         return
       }
       if (press.mode === 'train' && sel.kind === 'train') {
@@ -1204,12 +1293,28 @@ export class Editor {
   }
 
   private starter() {
-    return `<div class="ed-start"><h3>Start with a circuit</h3><div class="ed-presets">${Object.entries(PRESETS)
+    return `<div class="ed-start"><h3>Start with a circuit</h3><div class="ed-presets">${Object.entries(
+      PRESETS,
+    )
       .map(
         ([id, p]) =>
           `<button type="button" class="ed-preset" data-action="ed-preset-${id}"><svg viewBox="0 0 64 36" aria-hidden="true"><rect x="5" y="5" width="54" height="26" rx="13"/>${id === 'passing' ? '<path d="M14 31c6 0 7-5 13-5h10c6 0 7 5 13 5"/>' : ''}</svg><span><strong>${safe(p.label)}</strong><small>${safe(p.note)}, electric and two coaches</small></span></button>`,
       )
       .join('')}</div></div>`
+  }
+
+  private presetButtons() {
+    return Object.entries(PRESETS)
+      .map(([id, p]) =>
+        control(
+          `ed-preset-${id}`,
+          `Add ${p.label.toLowerCase()} with a train`,
+          Plus,
+          p.label,
+          'class="ed-plain ed-more"',
+        ),
+      )
+      .join('')
   }
 
   private options() {
@@ -1224,23 +1329,30 @@ export class Editor {
  <div class="ed-seg" role="group" aria-label="Structure">${STRUCTURES.map(([s, label]) => this.choice(`ed-structure-${s}`, label, this.structure === s)).join('')}</div>
  ${this.stepper('ed-level-down', 'ed-level-up', 'Height', `${this.level > 0 ? '+' : ''}${this.level} m`)}
  ${this.anchor ? control('ed-sel-close', 'Finish line', X, 'Finish', 'class="ed-plain"') : ''}
-</div>${empty ? '' : `<div class="ed-row ed-more">${Object.entries(PRESETS)
-          .map(([id, p]) => control(`ed-preset-${id}`, `Add ${p.label.toLowerCase()} with a train`, Plus, p.label, 'class="ed-plain"'))
-          .join('')}</div>`}${hint}`
+ ${empty ? '' : this.presetButtons()}
+</div>${hint}`
       case 'scenery': {
         const groups = (['trees', 'buildings', 'details'] as const).map(
           (group) =>
-            `<div class="ed-palette" role="group" aria-label="${group}">${PALETTE.filter((k) => SCENERY[k].group === group)
+            `<div class="ed-palette" role="group" aria-label="${group}">${PALETTE.filter(
+              (k) => SCENERY[k].group === group,
+            )
               .map((k) => this.choice(`ed-kind-${k}`, SCENERY[k].label, k === this.kind))
               .join('')}</div>`,
         )
         return `<div class="ed-shelf">${groups.join('<i class="rule"></i>')}</div><div class="ed-row">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note">${this.yaw === undefined ? 'Automatic facing' : `${Math.round((this.yaw * 180) / PI)}°`}</span></div>${hint}`
       }
       case 'terrain':
-        return `<div class="ed-row"><div class="ed-seg" role="group" aria-label="Brush">${Object.entries(BRUSHES)
+        return `<div class="ed-row"><div class="ed-seg" role="group" aria-label="Brush">${Object.entries(
+          BRUSHES,
+        )
           .map(([b, label]) => this.choice(`ed-brush-${b}`, label, this.brush === b))
-          .join('')}</div><div class="ed-seg" role="group" aria-label="Brush size">${(Object.keys(SIZES) as Size[])
-          .map((s) => this.choice(`ed-size-${s}`, `${s[0].toUpperCase()}${s.slice(1)}`, this.size === s))
+          .join('')}</div><div class="ed-seg" role="group" aria-label="Brush size">${(
+          Object.keys(SIZES) as Size[]
+        )
+          .map((s) =>
+            this.choice(`ed-size-${s}`, `${s[0].toUpperCase()}${s.slice(1)}`, this.size === s),
+          )
           .join('')}</div></div>${hint}`
       case 'trains':
         return `<div class="ed-row">${this.stepper('ed-coaches-down', 'ed-coaches-up', 'Coaches', `Electric + ${this.coaches}`)}</div>${hint}`
@@ -1268,7 +1380,9 @@ ${remove}</div><p class="ed-hint">Drag the diamond to bend it, a ring to move a 
     if (sel.kind === 'node') {
       const node = game.layout.network.nodes.find((n) => n.id === sel.id)
       if (!node) return ''
-      const links = game.layout.network.tracks.filter((t) => t.a === node.id || t.b === node.id).length
+      const links = game.layout.network.tracks.filter(
+        (t) => t.a === node.id || t.b === node.id,
+      ).length
       const branches = game.graph.branches(node.id)
       const route = branches.indexOf(game.graph.selected(node.id) ?? '')
       return `${head(branches.length ? 'Junction' : 'Joint', `${metres(node.y)} high · ${links} track${links === 1 ? '' : 's'}`)}<div class="ed-row">${this.stepper('ed-down', 'ed-up', 'Height', metres(node.y))}${branches.length ? control('ed-route', 'Change route', Spline, `Route ${String.fromCharCode(65 + route)}`, 'class="ed-plain"') : ''}${remove}</div><p class="ed-hint">Drag the ring to move it. Arrow keys nudge it.</p>`
