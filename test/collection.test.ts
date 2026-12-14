@@ -9,6 +9,7 @@ import {
   PREVIEW,
   Previews,
   planSvg,
+  saveMakingRoom,
   when,
 } from '../src/ui/collection-model.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
@@ -138,4 +139,36 @@ test('a full quota skips the preview but never fails', () => {
   storage.quota = 10
   assert.equal(previews.set('a', JPEG), false)
   assert.equal(previews.get('b'), undefined, 'tampered previews are ignored')
+})
+
+test('a full browser drops photographs to keep a layout, and only then', () => {
+  const storage = new MemoryStorage()
+  const shelf = new Shelf(storage)
+  const previews = new Previews(storage)
+  const first = shelf.save(lichtensee())
+  previews.set(first, `${JPEG}${'A'.repeat(200_000)}`)
+  storage.quota = [...storage.data].reduce((n, [k, v]) => n + k.length + v.length, 0) + 1000
+  const layout = lichtensee()
+  layout.name = 'Second'
+  const saved = saveMakingRoom(shelf, previews, layout)
+  assert.equal(saved.freed, true)
+  assert.equal(previews.get(first), undefined)
+  assert.deepEqual(
+    shelf
+      .list()
+      .map((e) => e.name)
+      .sort(),
+    ['Lichtensee', 'Second'],
+  )
+  // With no photographs left to drop, the storage message reaches the user unchanged.
+  storage.quota = [...storage.data].reduce((n, [k, v]) => n + k.length + v.length, 0) + 1000
+  const third = lichtensee()
+  third.name = 'Third'
+  assert.throws(() => saveMakingRoom(shelf, previews, third), /not enough browser storage/)
+  assert.equal(shelf.list().length, 2, 'nothing partial was written')
+  // A save that fits never touches photographs.
+  storage.quota = Infinity
+  previews.set(first, JPEG)
+  assert.equal(saveMakingRoom(shelf, previews, third).freed, false)
+  assert.equal(previews.get(first), JPEG)
 })
