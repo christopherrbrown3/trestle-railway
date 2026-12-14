@@ -214,7 +214,16 @@ function water(maps: Maps, winter: boolean) {
     vec3 c=mix(stream,gloss,.047+.71*fresnel);
     c=mix(c,vec3(.34,.49,.44),foam*pow(b.x,2.));
     c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,5.5,4.);
-    c=mix(c,vec3(.52,.63,.67)+b.r*.14,ice);
+    if(ice>.0){
+      vec2 drift=texture2D(normalTex,uv*.023).xy-.5;
+      float mottling=.5+.5*sin(dot(uv,vec2(.127,.222))+drift.y*3.1+b.x);
+      float frost=smoothstep(-3.8,-.13,bed+drift.x*1.6)*.48+.26*mottling;
+      vec3 deep=mix(vec3(.065,.19,.223),vec3(.44,.64,.70),.25+.54*frost);
+      float fissure=abs(sin(.45*uv.x-.19*uv.y+drift.x*1.05+cos(.48*uv.y)));
+      float cut=1.-smoothstep(.0,.047+fwidth(fissure),fissure);
+      vec3 surface=mix(deep,vec3(.84,.94,.98),clamp(frost*frost+cut*.19+.15*foam,0.,1.));
+      c=mix(c,mix(surface,gloss,.13+.36*fresnel),.89);
+    }
     gl_FragColor=vec4(c*light,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

@@ -1072,3 +1072,21 @@ footer {
     animation: none;
   }
 }
+
+#top .utils {
+  grid-column: 3;
+}
+#desk.paused .dial small {
+  font-size: 0;
+}
+#desk.paused .dial small::after {
+  content: "Paused";
+  font-size: 9px;
+  color: var(--brass);
+  font-weight: 740;
+}
+@media (max-width: 610px) {
+  #desk.paused .dial small::after {
+    font-size: 8px;
+  }
+}

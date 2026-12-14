@@ -148,7 +148,13 @@ export class Field {
         this.road[i] = smooth(4.1, 1.75, d)
       }
     }
-    for (const obj of this.layout.pieces) this.levelSite(obj, trackY, rule)
+    // Keep adjacent building cuts from sinking the ends of a continuous deck.
+    for (const obj of this.layout.pieces) {
+      if (obj.kind !== 'platform' && obj.kind !== 'station') this.levelSite(obj, trackY, rule)
+    }
+    for (const obj of this.layout.pieces) {
+      if (obj.kind === 'platform' || obj.kind === 'station') this.levelSite(obj, trackY, rule)
+    }
   }
   private levelSite(piece: Placement, trackY: Float32Array, rule: Uint8Array) {
     const size = clearings[piece.kind]
@@ -210,6 +216,8 @@ export function plantValley(layout: Layout, field: Field) {
             : 'pine'
     let scale = rock ? 0.44 + rng() * 0.82 : 0.54 + rng() * 0.87
     if (y > 46 && !rock) scale *= 0.68
+    // Smaller, regularly cut back timber marks the boundary of the right of way.
+    if (!rock && !low) scale *= 0.42 + 0.58 * smooth(5, 17, d)
     layout.pieces.push({
       kind,
       id: `wild-${index++}`,

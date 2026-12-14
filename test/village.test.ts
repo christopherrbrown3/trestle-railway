@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { Box3, Group, type Material, Mesh, MeshStandardMaterial, type Texture, Vector3 } from 'three'
+import { RailGraph } from '../src/rail/index.ts'
 import {
   createVillage,
   type VillageKind,
   type VillagePlacement,
   villageFootprints,
 } from '../src/village/index.ts'
+import { Field, surfaceY } from '../src/world/field.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { objects } from '../src/world/types.ts'
 
@@ -57,7 +59,9 @@ test('Wintertal models use the same editor envelopes and contain finite indexed 
 })
 
 test('the station fits the raised deck, with a continuous edge 2.2 m from the platform road', () => {
-  const { pieces, network } = lichtensee()
+  const layout = lichtensee()
+  const { pieces, network } = layout
+  const field = new Field(layout, new RailGraph(network))
   const station = pieces.find((p) => p.kind === 'station')
   const road = network.tracks.find((t) => t.id === 'platform-road')
   const rail = network.nodes.find((n) => n.id === road?.a)
@@ -66,17 +70,19 @@ test('the station fits the raised deck, with a continuous edge 2.2 m from the pl
   assert.ok(deck.length >= 2)
   let end = deck[0].x - 6
   for (const p of deck) {
-    const v = createVillage([{ ...p, kind: 'platform', y: rail.y }])
+    near(surfaceY(field, p), rail.y)
+    const v = createVillage([{ ...p, kind: 'platform', y: surfaceY(field, p) }])
     const box = new Box3().setFromObject(v.root)
     near(box.min.x, end)
-    near(box.max.y, rail.y + station.lift)
+    near(box.max.y, rail.y + 0.4)
+    near(box.max.y, surfaceY(field, station))
     near(box.min.z, station.z + 3.9)
     near(box.max.z, rail.z - 2.2)
     assert.ok(box.min.y < rail.y - 0.51)
     end = box.max.x
     v.dispose()
   }
-  const v = createVillage([{ ...station, kind: 'station', y: rail.y + station.lift }])
+  const v = createVillage([{ ...station, kind: 'station', y: surfaceY(field, station) }])
   assert.ok(new Box3().setFromObject(v.root).min.y < rail.y - 0.51)
   v.dispose()
 })
