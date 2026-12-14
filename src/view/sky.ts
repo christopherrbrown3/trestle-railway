@@ -169,7 +169,7 @@ export class Sky {
       cam.right = cam.top = span / 2
       cam.updateProjectionMatrix()
     }
-    this.haze.density = mix(0.00203, 0.00038, smooth(90, 365, radius))
+    this.haze.density = mix(0.00203, 0.00019, smooth(90, 365, radius))
     this.back.material.uniforms.room.value = smooth(135, 240, radius)
   }
   dispose() {

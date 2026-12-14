@@ -62,7 +62,7 @@ export class Cameras {
     return this.view === 'overview' || this.view === 'macro'
   }
   private frame(field: Field) {
-    return max(field.layout.width / max(0.6, this.camera.aspect), field.layout.depth) * 1.49
+    return max(field.layout.width / max(0.32, this.camera.aspect), field.layout.depth) * 1.49
   }
   reset(field: Field, hasTrain: boolean) {
     this.initialized = false
@@ -143,7 +143,7 @@ export class Cameras {
     this.distance = clamp(
       this.distance * factor,
       this.view === 'follow' ? 8 : 3,
-      this.free ? 1300 : 170,
+      this.free ? 2400 : 170,
     )
   }
   private lineside(target: Target, graph: RailGraph, field: Field, engine: Vector3) {
@@ -191,6 +191,7 @@ export class Cameras {
   }
   update(dt: number, field: Field, graph: RailGraph, target?: Target) {
     const { camera, view } = this
+    const portrait = smooth(1.2, 0.43, camera.aspect)
     const now = target ? asV(target.pose.position).addScaledVector(Y, 1.85) : this.focusAt
     this.lastTarget.copy(now)
     let near = 0.24
@@ -211,19 +212,19 @@ export class Cameras {
       this.priorTangent.lerp(along, smoothStep(3.6, dt)).normalize()
       const dir = this.priorTangent
       const side = dir.clone().cross(Y).normalize()
-      const center = min(9.7, this.distance * 0.169)
+      const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
       this.aim
         .copy(now)
         .addScaledVector(dir, -center)
         .addScaledVector(Y, -this.distance * 0.038)
-      const offset = look(this.bearing, this.elevation, this.distance)
+      const offset = look(this.bearing + 0.25 * portrait, this.elevation, this.distance)
       this.wanted
         .copy(this.aim)
         .addScaledVector(dir, offset.x)
         .addScaledVector(Y, offset.y)
         .addScaledVector(side, offset.z)
       this.liftOverBanks(field, this.wanted, now, dt)
-      this.fov = 34
+      this.fov = 34 + portrait * 10
       this.distanceToTrain = this.wanted.distanceTo(now)
       focalPlane = this.distanceToTrain
     } else {
@@ -240,7 +241,7 @@ export class Cameras {
       this.aim.copy(center)
       this.wanted.copy(center).add(look(this.bearing, this.elevation, this.distance))
       this.wanted.y = max(this.wanted.y, field.at(this.wanted.x, this.wanted.z) + 0.92)
-      this.fov = view === 'macro' ? 32 : 46
+      this.fov = view === 'macro' ? 32 + portrait * 21 : 46
       near = clamp(this.distance * 0.0027, 0.065, 2)
     }
     if (this.transition > 0) {
@@ -256,6 +257,7 @@ export class Cameras {
       camera.fov = this.fov
     }
     camera.near = near
+    camera.far = max(1550, this.position.distanceTo(this.subject) + 950)
     camera.position.copy(this.position)
     camera.up.copy(Y)
     camera.lookAt(this.subject)

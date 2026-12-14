@@ -68,7 +68,7 @@ function signals(graph: RailGraph, root: Group) {
 export function initializeLayout(layout: Layout) {
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
-  if (layout.land !== 'plain' && !layout.pieces.some((p) => p.id.startsWith('wild-')))
+  if (layout.land === 'alpine' && !layout.pieces.some((p) => p.id.startsWith('wild-')))
     plantValley(layout, field)
   return layout
 }
