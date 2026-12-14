@@ -70,7 +70,8 @@ function settle(graph: RailGraph, train: Train, others: readonly Train[], dirs: 
         s: moved.s,
         dir: moved.dir === 1 ? dir : dir === 1 ? -1 : 1,
       }
-      Object.assign(train, { cursor, route: undefined, speed: 0 })
+      Object.assign(train, { cursor, speed: 0 })
+      delete train.route
       if (canPlaceTrain(graph, train, others)) return
     }
   }
@@ -135,6 +136,7 @@ export function reformTrain(layout: Layout, id: string, change: Consist) {
   try {
     settle(graph, train, others, [train.cursor.dir, train.cursor.dir === 1 ? -1 : 1])
   } catch (error) {
+    delete train.route
     Object.assign(train, before)
     throw error
   }
