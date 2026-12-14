@@ -40,3 +40,14 @@ test('terrain edits affect only the footprint and are reproducible', () => {
   plantValley(copy, new Field(copy, straight))
   assert.deepEqual(copy, data)
 })
+test('platforms and station platforms follow a running rail on a custom hillside', () => {
+  const data = emptyLayout()
+  data.network.tracks = [{ id: 'p', a: 'a', b: 'b', structure: 'ground' }]
+  for (const [kind, z, lift] of [
+    ['platform', 4.7, 0.51],
+    ['station', 11.1, 0.91],
+  ] as const)
+    data.pieces.push({ id: kind, kind, x: 4, z, lift, seed: 1, scale: 1, yaw: 0 })
+  const field = new Field(data, straight)
+  for (const p of data.pieces) assert.ok(Math.abs(field.at(p.x, p.z) - 15.49) < 0.001)
+})

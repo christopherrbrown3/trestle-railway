@@ -48,7 +48,6 @@ export class Field {
     }
     for (const brush of layout.strokes) this.applyStroke(brush)
     this.grade(graph)
-    for (const obj of layout.pieces) this.levelSite(obj)
     for (const { width, points } of layout.lanes ?? []) {
       for (let i = 1; i < points.length; i++) {
         const [x, z] = points[i - 1],
@@ -149,16 +148,23 @@ export class Field {
         this.road[i] = smooth(4.1, 1.75, d)
       }
     }
+    // Keep adjacent building cuts from sinking the ends of a continuous deck.
+    for (const obj of this.layout.pieces) {
+      if (obj.kind !== 'platform' && obj.kind !== 'station') this.levelSite(obj, trackY, rule)
+    }
+    for (const obj of this.layout.pieces) {
+      if (obj.kind === 'platform' || obj.kind === 'station') this.levelSite(obj, trackY, rule)
+    }
   }
-  private levelSite(piece: Placement) {
+  private levelSite(piece: Placement, trackY: Float32Array, rule: Uint8Array) {
     const size = clearings[piece.kind]
     if (!size) return
     const { x, z, yaw, scale } = piece
     const station = piece.kind === 'platform' || piece.kind === 'station'
-    const y =
-      station && this.layout.land === 'alpine' && abs(z - 58) < 11 && abs(x - 121) < 41
-        ? 25.49
-        : this.at(x, z)
+    // Platform tops follow nearby rail even when the board has been sculpted.
+    const i =
+      Math.round(z + this.layout.depth / 2) * this.stride + Math.round(x + this.layout.width / 2)
+    const y = station && rule[i] === 1 && this.rail[i] < 13.3 ? trackY[i] - 0.51 : this.at(x, z)
     const c = cos(yaw),
       s = sin(yaw)
     this.each(x, z, hypot(...size) * scale + 6, (i, dx, dz) => {
@@ -210,6 +216,8 @@ export function plantValley(layout: Layout, field: Field) {
             : 'pine'
     let scale = rock ? 0.44 + rng() * 0.82 : 0.54 + rng() * 0.87
     if (y > 46 && !rock) scale *= 0.68
+    // Smaller, regularly cut back timber marks the boundary of the right of way.
+    if (!rock && !low) scale *= 0.42 + 0.58 * smooth(5, 17, d)
     layout.pieces.push({
       kind,
       id: `wild-${index++}`,

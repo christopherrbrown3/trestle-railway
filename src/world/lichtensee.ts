@@ -19,7 +19,7 @@ export function alpineNetwork(): Network {
     c2?: Point,
     structure: Structure = 'ground',
   ) {
-    tracks.push({ id, a, b, c1, c2, structure })
+    tracks.push(c1 && c2 ? { id, a, b, c1, c2, structure } : { id, a, b, structure })
   }
 
   // Running clockwise on screen with the nose facing east on the viaduct.
@@ -72,7 +72,7 @@ export function lichtensee(): Layout {
       z,
       yaw,
       scale,
-      lift,
+      lift: lift + (kind === 'platform' || lift === 0.4 ? 0.51 : 0),
       seed: Math.floor(rng() * 1e6),
     })
   }
