@@ -1,4 +1,5 @@
 import { LIMITS } from '../library/layout.ts'
+import { type Shelf, ShelfError } from '../library/shelf.ts'
 import type { Kind, Layout } from '../world/types.ts'
 import { objects } from '../world/types.ts'
 
@@ -187,6 +188,22 @@ export class Previews {
       this.storage()?.removeItem(PREVIEW + id)
     } catch {}
   }
+  /** Drop every preview to free storage. Returns how many were removed. */
+  clear(): number {
+    try {
+      const storage = this.storage()
+      if (!storage) return 0
+      const keys: string[] = []
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i)
+        if (key?.startsWith(PREVIEW)) keys.push(key)
+      }
+      for (const key of keys) storage.removeItem(key)
+      return keys.length
+    } catch {
+      return 0
+    }
+  }
   /** Drop previews whose layout is no longer on the shelf. */
   prune(ids: readonly string[]) {
     const keep = new Set(ids)
@@ -200,5 +217,25 @@ export class Previews {
       }
       for (const key of stale) storage.removeItem(key)
     } catch {}
+  }
+}
+
+/**
+ * Save to the shelf. When browser storage is full, photographs go first: the
+ * layout matters more, and a drawn plan takes their place in the gallery.
+ */
+export function saveMakingRoom(
+  shelf: Shelf,
+  previews: Previews,
+  layout: Layout,
+  id?: string,
+): { id: string; freed: boolean } {
+  try {
+    return { id: shelf.save(layout, id), freed: false }
+  } catch (error) {
+    if (!(error instanceof ShelfError) || !error.message.includes('not enough browser storage'))
+      throw error
+    if (!previews.clear()) throw error
+    return { id: shelf.save(layout, id), freed: true }
   }
 }
