@@ -167,6 +167,12 @@ try {
   )
   await useEdgePlate(true)
   const last = await capture('scenery-end', '.ed-palette:last-child button:last-child')
+  // Offscreen plates must not catch touches intended for the adjacent turn keys.
+  const facing = page.locator('.ed-facing .ed-note')
+  await tap('ed-rot-right')
+  assert.equal(await facing.textContent(), '15°')
+  await tap('ed-rot-left')
+  assert.equal(await facing.textContent(), '0°')
   await useEdgePlate(false)
   await tap('layouts')
   await gallery()

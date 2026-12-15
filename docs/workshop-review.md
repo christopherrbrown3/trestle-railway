@@ -57,6 +57,16 @@ All 25 checks in the original round-trip run passed (its `output/ui/roundtrip/lo
 
 The [scenery plates](scenery-plates.md) let all 17 models fit on one row at 1366 pixels. The check measures each button against the shelf edges. It then narrows the window to 920 pixels and scrolls to the last model with a real mouse wheel event. On phones and tablets the clipped portion of this strip is intentional. Swiping reveals the rest. For release results see [Release checks](release-checks.md).
 
+## First paint on a narrow screen
+
+The [portrait report](https://github.com/christopherrbrown3/trestle-railway/issues/41) described black cards and a dark panel with working but invisible buttons. At 540 × 960 with emulated touch, holding the two photographs and the model sheet on `0359bf6` reproduced two empty route frames and missing model art. The blank board, Track controls and model names remained visible. We could not reproduce an entirely black panel.
+
+The gallery now draws each route from its preset and keeps the drawing until its photograph decodes. The gallery rises at full opacity. Each model has an inline symbol until the sheet is ready. A missing sheet leaves the symbols in place and opening Scenery again retries the request. The edge fades sit outside the scrolling strip, so no CSS mask applies to the controls. The ink switches at the same time as the brass selection.
+
+The production check samples screenshot pixels above the titles and within the model buttons. It counts sharp edges inside each plate so the soft gradient on an empty button cannot pass. WebKit 27.2 and Chrome 159 on the M2 passed both delayed and missing image runs. Both browsers showed drawings on entry, then photographs on success and drawings on failure. The test also selects a curve and a larch, checks each end of the strip and opens Wintertal. These checks cover the reproduced loading gap. They cannot establish the cause of the intermittent black Track panel on the reporting device.
+
+Run `node scripts/check-first-paint.mjs webkit http://127.0.0.1:4275/ slow` with the production preview below. Repeat with `missing` and with `chrome`. Inspect the captures and pixel measurements in `output/first-paint/`. The separate Playwright spec checks the retry after a failed request.
+
 ## Rerunning
 
 The scripts in `scripts/` run against any static production build. They read state only through the interface, exported files and browser storage, as the original run did. Use them from the repository root after `npm ci`.
