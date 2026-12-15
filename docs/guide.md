@@ -27,7 +27,7 @@ The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Pictur
 
 ## Drive
 
-Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first. **Brake** holds the train until you release it or move the throttle. **Pause** freezes the whole railway.
+Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first. **Brake** cuts power and holds the train. The throttle drops to 0% with it, so releasing the brake leaves the train standing until you apply power again. Moving the throttle up also releases the brake. **Pause** freezes the whole railway.
 
 Open the train button at the bottom right to change the train you control. The same list shows every switch on the line with its current route, A or B. Tap a switch to change it. A switch under a train is locked and shows Occupied until the train has passed.
 
@@ -71,7 +71,7 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 **Wintertal** is a snowy figure eight at dusk. The Wintertal Local, a diesel with a boxcar, a timber flatbed and a coach, crosses its own line on a five-arch viaduct, passes the chestnut market and runs through Black Fell tunnel. A second train, the Firn Shuttle, waits braked in the Firn yard. To run it, choose it from the train button, set the Yard switch towards the shuttle bay, release the brake and apply power. The [Wintertal notes](wintertal.md) describe the passing road and the timber siding.
 
-While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
+While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own. A layout you open starts running in its own light, with its trains as the layout records them, even if the previous one was paused. Sound stays as you set it, and the message for the new layout says when it is still on.
 
 ## Build a layout
 
