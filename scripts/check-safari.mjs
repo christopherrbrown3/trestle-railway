@@ -147,6 +147,15 @@ async function probe() {
       await capture('driver')
       await log('Building a passing loop')
       await control('layouts')
+      // The server is holding the two JPEGs. Test the first state before unblocking them.
+      const cards = '#modal .gallery:first-of-type .frame'
+      const drawn = (query) =>
+        [...document.querySelectorAll(query)].filter((e) => e.getBoundingClientRect().width > 0)
+          .length
+      check(drawn(`${cards} svg.plan`) === 3, 'three plans while route photographs wait')
+      await send('photos', '')
+      await until(() => drawn(`${cards} svg.plan`) === 1, 'route photographs')
+      check(drawn(`${cards} img`) === 2, 'both route photographs replaced their plans')
       await press('[data-choice=blank]')
       await control('ed-preset-passing')
       await control('ed-undo')
@@ -154,6 +163,19 @@ async function probe() {
       await until(() => !$('[data-action=ed-undo]').disabled, 'redo')
       check(!$('#workshop').hidden, 'editing the preset')
       await capture('circuit')
+      await control('ed-tool-track')
+      check(drawn('.ed-tray [data-action=ed-shape-curve]') === 1, 'track choices have layout')
+      await control('ed-tool-scenery')
+      check(drawn('.ed-mark svg') === 17, 'scenery marks while the sheet waits')
+      await control('ed-kind-larch')
+      check($('[data-action=ed-kind-larch]').getAttribute('aria-pressed') === 'true', 'select Larch')
+      await send('plates', '')
+      await until(() => $('#workshop').dataset.plates === 'ready', 'scenery sheet')
+      check(
+        drawn('.ed-mark svg') === 0 && drawn('.ed-palette button') === 17,
+        'scenery sheet replaced the marks',
+      )
+      await control('ed-tool-select')
       await control('menu')
       await control('save')
       await until(() => $('input[name=name]'), 'save form')
@@ -244,6 +266,9 @@ const server = await createTrestleServer(root)
 const path = `/${randomUUID()}`
 const [serve] = server.listeners('request')
 server.removeListener('request', serve)
+// Only delay optional art in this temporary check. No timers or test hooks in the game.
+const photos = Promise.withResolvers()
+const plates = Promise.withResolvers()
 let url
 const { promise, resolve, reject } = Promise.withResolvers()
 server.on('request', async (req, res) => {
@@ -262,11 +287,17 @@ server.on('request', async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' })
     return res.end(html.replace('<head>', `<head><script>(${probe.toString()})()</script>`))
   }
-  if (req.method !== 'POST') return serve(req, res)
+  if (req.method !== 'POST') {
+    if (req.url.startsWith('/routes/')) await photos.promise
+    if (req.url === '/scenery.png') await plates.promise
+    return serve(req, res)
+  }
   if (req.headers.origin !== url.origin || !req.url.startsWith(`${path}/`)) return refuse()
   const key = req.url.slice(path.length + 1)
   if (
-    !/^(before|after|done|error|log|viaduct|running|driver|circuit|reopened|winter|night)$/.test(key)
+    !/^(before|after|done|error|log|photos|plates|viaduct|running|driver|circuit|reopened|winter|night)$/.test(
+      key,
+    )
   )
     return refuse()
   try {
@@ -275,7 +306,9 @@ server.on('request', async (req, res) => {
       body += chunk
       if (body.length > 6000000) return refuse()
     }
-    if (['error', 'before', 'after'].includes(key)) {
+    if (key === 'photos') photos.resolve()
+    else if (key === 'plates') plates.resolve()
+    else if (['error', 'before', 'after'].includes(key)) {
       await writeFile(`${dir}/${key}.json`, `${JSON.stringify(JSON.parse(body), null, 2)}\n`)
       console.log(key, body)
     } else if (['log', 'done'].includes(key)) console.log(body)
