@@ -163,4 +163,4 @@ A second finger during a stroke cancels it, so you can move the view without lea
 - Falling snow stops while you build and when the system asks for reduced motion.
 - Safari 27 on an Apple M2 Mac, Chrome and Playwright WebKit have been tested. Phone and iPad testing used emulated screens and touch input. A physical phone or tablet may behave differently.
 - Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
-- The website is public. Keep the package, the source and test builds within the project.
+- The website and source are public. Keep the portable package and test builds within the project.

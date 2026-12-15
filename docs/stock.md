@@ -2,13 +2,13 @@
 
 ![No. 614 and three coaches on the Lichtensee viaduct, with cab, dusk, roof, coupling and passenger views](../tools/stock/review.jpg)
 
-Trestle Bergbahn No. 614 is a double-cab electric with a raised front collector and a stowed rear collector. B 214 is an eight-bay second-class coach. Each coach shows one of two groups of five seated figures. The geometry, lettering, crest, instrument artwork, figures, patina and light maps are original private project assets. The models embed every map they use. The review sheet also shows the project's [CC0 landscape materials](materials.md).
+Trestle Bergbahn No. 614 is a double-cab electric with a raised front collector and a stowed rear collector. B 214 is an eight-bay second-class coach. Each coach shows one of two groups of five seated figures. The geometry, lettering, crest, instrument artwork, figures, patina and light maps are original project assets. The models embed every map they use. The review sheet also shows the project's [CC0 landscape materials](materials.md).
 
 ## Wintertal freight
 
 ![No. 241, G 412 and R 126 on the Lichtensee viaduct with cab, wagon, coupling and log details](../tools/stock/freight-review.jpg)
 
-No. 241 has a raised driver's cab, a short nose, twin roof fans and three lamps at each end. G 412 carries a closed sliding door on rollers over larch boards. R 126 carries fourteen spruce trunks on four bolsters, with chocks, stakes and four straps. All three models, their markings and the seeded [wood textures](../tools/stock/timber.py) are original private project assets. No third-party vehicle files, logos, fonts or texture downloads are required.
+No. 241 has a raised driver's cab, a short nose, twin roof fans and three lamps at each end. G 412 carries a closed sliding door on rollers over larch boards. R 126 carries fourteen spruce trunks on four bolsters, with chocks, stakes and four straps. All three models, their markings and the seeded [wood textures](../tools/stock/timber.py) are original project assets. No third-party vehicle files, logos, fonts or texture downloads are required.
 
 ## Rebuild
 

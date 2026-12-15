@@ -34,4 +34,4 @@ Install the test browsers once with `npx playwright install chromium --only-shel
 - Visual reviews of the [first crossing](docs/first-crossing.md), the [ride and cab](docs/running-review.md) and [Wintertal](docs/wintertal.md)
 - [Art references](docs/references.md), [sources and licenses](docs/assets.md)
 
-Keep the source, project board, review images, packages and prerelease builds private. Publish only the production build of a reviewed `main` commit through the Publish Trestle workflow.
+The repository is public. Keep the project board, new review captures, packages and prerelease builds private. Publish only the production build of a reviewed `main` commit through the Publish Trestle workflow.

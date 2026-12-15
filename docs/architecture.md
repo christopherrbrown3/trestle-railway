@@ -40,14 +40,14 @@ A new feature needs behaviour tests. A visible change needs a capture inspected 
 
 ## Maintenance
 
-Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `gh run list --limit 5`. Confirm that `git remote get-url origin` names the private `christopherrbrown3/trestle-railway` before you push. The source stays private, and the original public starter must never receive these changes.
+Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `gh run list --limit 5`. Confirm that `git remote get-url origin` names `christopherrbrown3/trestle-railway` before you push. The owner made the source repository public. The original starter must never receive these changes.
 
 - Work in a separate worktree per task and keep scratch files under the ignored `output/`.
 - Merge `main` into a branch to update it. Do not rebase shared branches or force push.
 - Open a pull request that links its issue and records the head, checks, evidence and open risks. Auto-merge waits for review and green checks.
 - Keep this guide and [the user guide](guide.md) in step with the interface. Describe only what the current build does.
 - Record every downloaded asset with author, link, license and changes in [assets](assets.md). Never ship reference photos.
-- Package with `node scripts/release.mjs` after `npm run verify`. Packages and GitHub releases stay private.
+- Package with `node scripts/release.mjs` after `npm run verify`. Keep release packages local. Do not attach them to a public release.
 - Publish the public site only by running **Publish Trestle** by hand with the full SHA of a reviewed `main` commit that passed its checks. Roll back by running it with an earlier SHA. Never add a push or tag trigger, and never publish a branch build, sourcemaps or review files.
 
 Blender runs in isolated background mode with a factory scene. The editable rolling stock is generated from the Blender programs in `tools/stock`. Neither Blender nor a model service is required to run Trestle.

@@ -36,11 +36,11 @@ For the straight platform road at z = 64, the deck edge is z = 61.8, 2.2 m from 
 
 The kit combines geometry by finish in 128 m cells. All cells share materials. The 40 village placements in the original Lichtensee layout use 178,102 triangles, 46 batches before culling and 13.22 MiB of geometry buffers. The daylight setting hides the glow batch. Night blend is clamped to 0–1 and changes selected windows, lamps, floor pools, signs and dials without adding lights. Clocks and timetable are static scenery. Window reflections are painted into the glass map. The producer supplies the environment, terrain, rail infrastructure and moving train.
 
-## Sources and private inspection
+## Sources and local inspection
 
 Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned Manrope variable font under its [SIL OFL licence](../public/notices/manrope.txt). Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twelve local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
 
-The [private WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
+The [WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
 
 ```sh
 mkdir -p output/village
