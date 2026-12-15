@@ -1,3 +1,4 @@
+import { trainName } from '../editor/trains.ts'
 import { LIMITS } from '../library/layout.ts'
 import { STOCK, type Train, type Vehicle } from '../rail/types.ts'
 
@@ -70,14 +71,14 @@ export function sameDraft(a: Draft, b: Draft) {
 }
 
 /**
- * The name a placed train will carry. A name already on the layout gets the
- * next free number, as the editor does when it sets the train down.
+ * The name a placed train will carry. It uses the editor's own rule, so the
+ * tray never promises a name that placing the train would not give.
  */
 export function placedName(name: string, trains: readonly Pick<Train, 'name'>[]) {
-  const taken = new Set(trains.map((t) => t.name))
-  let placed = name
-  for (let k = 2; taken.has(placed); k++) placed = `${name} ${k}`
-  return placed
+  return trainName(
+    name,
+    trains.map((t) => t.name),
+  )
 }
 
 /** Length over couplers in metres. */

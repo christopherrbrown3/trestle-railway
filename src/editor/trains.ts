@@ -1,3 +1,4 @@
+import { LIMITS } from '../library/layout.ts'
 import { check } from '../rail/geometry.ts'
 import {
   type Cursor,
@@ -27,6 +28,32 @@ function freeId(layout: Layout) {
 
 export type Consist = { vehicles: readonly Vehicle[]; name?: string; color?: string }
 
+/**
+ * The name a newly placed train carries: `base` when it is free, otherwise
+ * `base 2`, `base 3` and so on. The number always fits within LIMITS.name.
+ * When it would not, the stem is shortened first, never splitting an emoji
+ * pair or leaving a trailing space. The Trains tray uses the same rule to
+ * show the name before the train is set down.
+ */
+export function trainName(base: string, taken: Iterable<string>) {
+  const names = new Set(taken)
+  for (let n = 1; ; n++) {
+    const suffix = n > 1 ? ` ${n}` : ''
+    // Reserve the whole suffix before shortening the stem, so every number
+    // gives a different name and the search always ends.
+    const room = Math.max(0, LIMITS.name - suffix.length)
+    let stem = base
+    if (stem.length > room) {
+      stem = base.slice(0, room)
+      const last = stem.charCodeAt(stem.length - 1)
+      if (last >= 0xd800 && last <= 0xdbff) stem = stem.slice(0, -1)
+      stem = stem.trimEnd()
+    }
+    const candidate = stem ? `${stem}${suffix}` : String(n)
+    if (!names.has(candidate)) return candidate
+  }
+}
+
 /** A parked consist facing +s. The cursor marks the centre of the locomotive. */
 export function starterTrain(
   layout: Layout,
@@ -34,10 +61,10 @@ export function starterTrain(
   consist: Consist = { vehicles: STARTER },
 ): Train {
   const n = layout.trains.length
-  const names = new Set(layout.trains.map((t) => t.name))
-  const base = consist.name ?? 'Local'
-  let name = base
-  for (let k = 2; names.has(name); k++) name = `${base} ${k}`
+  const name = trainName(
+    consist.name ?? 'Local',
+    layout.trains.map((t) => t.name),
+  )
   return {
     id: freeId(layout),
     name,

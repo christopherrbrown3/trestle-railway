@@ -85,13 +85,13 @@ Build has five tools along the bottom. Press 1 to 5 to switch between them.
 2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
 3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
 4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
-5. **Trains** sets a train on the track. The tray names the train it will place next. Press **Change** to assemble a different one, then tap a line and drag along it to pick the spot. Select a train to edit it, turn it around, drag it along the line or remove it.
+5. **Trains** sets a train on the track. **Next train to place** at the top of the tray is a design, not a train on the layout. It shows the name and vehicles the next train will have. Tap a line and drag along it to pick the spot. Each layout you open starts with Valley local, an electric and two coaches. When that name is already taken, the tray shows the numbered name the new train will get, shortened where needed to stay within 120 characters. **On the layout** lists the trains already placed. Choose one, or tap it on the board, to edit it, turn it around, drag it along the line or remove it. An empty board has no line to tap yet, so the tray also offers **Oval** and **Passing loop**, which lay a circuit with an electric and two coaches.
 
 Every change can be undone and redone, up to the last 100 steps. Press **Run** or **Operate** to drive. The trains wait where you left them.
 
 ### Assemble a train
 
-**Change** in the Trains tool opens **New train**. **Edit** on a selected train opens **Edit train** with that train loaded. The picture at the top redraws the whole train as you work.
+**Change** in the Trains tool opens **New train** with the next design loaded. **Edit** on a selected train opens **Edit train** with that train loaded. Opening either one places nothing and leaves the trains on the layout as they are. The picture at the top redraws the whole train as you work.
 
 - **Name** the train. Every train needs a name of up to 120 characters.
 - Choose the **Locomotive**. The red electric No. 614 and the blue diesel No. 241 can lead any train.
@@ -99,7 +99,7 @@ Every change can be undone and redone, up to the last 100 steps. Press **Run** o
 - Reorder the cars with the up and down arrows beside each one, or press Alt with ↑ or ↓ on a focused car. The bin removes a car. The locomotive always stays at the front.
 - Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre and slate are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
 
-Press **Add train** or **Save train** to confirm, or **Cancel** to leave everything as it was. A new design applies to the next train you place. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
+**Add train** keeps the design as the next train to place. Tap a line to set it down. **Save train** applies the changes to the selected train. **Cancel** leaves everything as it was, and saving a train without a change leaves the undo history alone. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
 
 A layout can run up to 64 trains with a total of 64 vehicles across all trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
 
