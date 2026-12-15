@@ -33,9 +33,11 @@ Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use 
 
 **Brake** slows the train to a stop and holds it there. It sets the throttle to 0%. Releasing the brake leaves power at zero. To move off, raise the throttle. This also releases the brake.
 
-Open the train button at the bottom right to change the train you control. The same list shows every switch on the line with its current route, A or B. Tap a switch to change it. A switch under a train is locked and shows Occupied until the train has passed.
+Tap the train name at the bottom right to open **Trains and switches**. Choose the train you want to drive from the list. In Overview and Close-up, tapping the scenery centres the view on that spot.
 
-Sound starts off. Turn it on with the speaker or by sounding the horn. The electric and the diesel have different horns.
+Use the same list to change a switch between routes A and B. If a train is on the switch, the row explains why it is locked. You can change the route once the last car clears.
+
+Sound starts off. Tap the speaker to turn it on. Sounding the horn also turns sound on and shows a brief message. The electric and the diesel have different horns.
 
 ### Cameras
 
@@ -47,9 +49,11 @@ Sound starts off. Turn it on with the speaker or by sounding the horn. The elect
 | 4 | Overview | The whole table from above |
 | 5 | Close-up | A short miniature lens for detail |
 
-Follow, cab and trackside need a train. Overview and close-up work on an empty board. In overview or close-up, tap the ground to centre the view there.
+Follow, cab and trackside need a train. Overview and close-up work on an empty board.
 
 ### Keys while driving
+
+Close any open dialog and tap the scene to use these shortcuts. When a button has keyboard focus, Space activates it. When the throttle has focus, the arrow keys move the slider.
 
 | Key | Action |
 | --- | --- |
@@ -57,10 +61,13 @@ Follow, cab and trackside need a train. Overview and close-up work on an empty b
 | ← → | Reverse or forward |
 | Space | Pause or resume |
 | B | Brake |
-| W · L · M | Horn, headlights, sound |
+| W | Horn |
+| L | Headlights |
+| M | Sound on or off |
 | C | Next camera |
 | P | Save a photograph |
-| H · Esc | Hide or restore the controls |
+| H | Hide or restore the controls |
+| Esc | Close a menu or restore hidden controls |
 | ? | Show the controls |
 
 ## The two routes
