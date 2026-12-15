@@ -25,6 +25,7 @@ import {
 } from 'lucide'
 import { switchLocked } from '../rail/index.ts'
 import { type View, viewNames, views } from '../view/cameras.ts'
+import { powerSetting, setBrake, setPower } from '../view/operating.ts'
 import type { Railway } from '../view/railway.ts'
 import { clamp } from '../world/math.ts'
 import { control, el, icon, type Panels, pressed, safe } from './common.ts'
@@ -131,7 +132,7 @@ export class Desk {
     this.fader.disabled = !train
     for (const btn of document.querySelectorAll<HTMLButtonElement>('#desk button'))
       btn.disabled = !train
-    this.fader.value = String(Math.round((train?.throttle ?? 0) * 100))
+    this.fader.value = String(Math.round((train ? powerSetting(train) : 0) * 100))
     this.throttle()
     pressed('forward', train?.direction === 1)
     pressed('reverse', train?.direction === -1)
@@ -175,15 +176,13 @@ export class Desk {
     const index = graph.branches(id).indexOf(graph.selected(id) ?? '')
     return `Route ${String.fromCharCode(65 + index)}`
   }
+  /** Set the throttle. Opening it releases the brake; the fader always shows what drives the train. */
   power(percent: number) {
     const train = this.game.train
     if (!train) return
-    train.throttle = clamp(percent, 0, 100) / 100
-    this.fader.value = String(Math.round(train.throttle * 100))
-    if (train.brake) {
-      train.brake = false
-      pressed('brake', false)
-    }
+    setPower(train, percent)
+    this.fader.value = String(Math.round(powerSetting(train) * 100))
+    pressed('brake', train.brake)
     this.throttle()
   }
   hide() {
@@ -283,7 +282,8 @@ export class Desk {
           if (train.speed * train.direction < 0) panels.toast('Braking before changing direction.')
           break
         case 'brake':
-          train.brake = !train.brake
+          // Braking cuts power, and the sync below closes the fader with it.
+          setBrake(train, !train.brake)
           break
         case 'lights':
           train.lights = !train.lights
@@ -292,9 +292,9 @@ export class Desk {
           await game.audio.horn(train.vehicles[0] === 'diesel')
           break
         case 'up':
-          return this.power(train.throttle * 100 + 5)
+          return this.power(powerSetting(train) * 100 + 5)
         case 'down':
-          return this.power(train.throttle * 100 - 5)
+          return this.power(powerSetting(train) * 100 - 5)
       }
     }
     this.sync()

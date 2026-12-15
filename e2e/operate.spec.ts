@@ -45,12 +45,20 @@ test('the operating desk runs the railway through accessible controls', async ({
   for (let i = 0; i < 3; i += 1) await throttle.press('ArrowDown')
   await expect(throttle).toHaveValue(String(idle))
 
-  // Brakes bite, then release. Throttle input already cleared any applied brake.
+  // Braking cuts power and closes the throttle, so releasing the brake alone cannot drive
+  // the train away. Opening the throttle again releases an applied brake.
   const brake = page.getByRole('button', { name: 'Brake', exact: true })
   await brake.click()
   await expect(brake).toHaveAttribute('aria-pressed', 'true')
+  await expect(throttle).toHaveValue('0')
+  await expect(page.locator('#setting')).toHaveText('0%')
   await brake.click()
   await expect(brake).toHaveAttribute('aria-pressed', 'false')
+  await expect(throttle).toHaveValue('0')
+  await brake.click()
+  await throttle.press('ArrowUp')
+  await expect(brake).toHaveAttribute('aria-pressed', 'false')
+  await expect(throttle).toHaveValue('1')
 
   // The reverser swaps the pressed direction.
   const reverse = page.getByRole('button', { name: 'Reverse', exact: true })
@@ -115,4 +123,69 @@ test('the operating desk runs the railway through accessible controls', async ({
   expect(fetched.some((url) => url.includes('/stock/electric.glb'))).toBe(true)
   expect(fetched.some((url) => url.includes('/materials/'))).toBe(true)
   expect(errors, 'the console stayed clean').toEqual([])
+})
+
+test('the railway waits unseen behind the loading sheet and starts once it has gone', async ({
+  page,
+  probe,
+}) => {
+  // Watch every frame while the sheet is up: the controls stay out of sight and the
+  // train holds its place, so nobody reads a speed or loses a train they cannot see.
+  await page.addInitScript(() => {
+    const seen = { exposed: 0, held: [] as number[] }
+    Object.assign(window, { startup: seen })
+    const watch = () => {
+      const sheet = document.querySelector<HTMLElement>('#loading')
+      const app = document.querySelector<HTMLElement>('#app')
+      if (sheet && !sheet.hidden && app?.firstElementChild) {
+        if (getComputedStyle(app).visibility !== 'hidden') seen.exposed += 1
+        if ('trestle' in window) seen.held.push(window.trestle.game.layout.trains[0].cursor.s)
+      }
+      requestAnimationFrame(watch)
+    }
+    requestAnimationFrame(watch)
+  })
+  await page.goto(probe)
+  const canvas = page.getByLabel('Model railway')
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 90_000 })
+  await expect(page.locator('#loading')).toBeHidden()
+  const seen = await page.evaluate(
+    () => (window as unknown as { startup: { exposed: number; held: number[] } }).startup,
+  )
+  expect(seen.exposed, 'controls showed through the sheet').toBe(0)
+  expect(seen.held.length).toBeGreaterThan(0)
+  expect(new Set(seen.held).size, 'the train moved behind the sheet').toBe(1)
+  // Then it runs by itself, without a jump and without anyone pressing Resume.
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
+  await expect.poll(where).not.toBe(seen.held[0])
+  expect(Math.abs((await where()) - seen.held[0])).toBeLessThan(10)
+})
+
+test('a different layout opens running in its own light, not paused from the last', async ({
+  page,
+  errors,
+}) => {
+  await expect(page.locator('#loading')).toBeHidden()
+  const time = page.getByRole('button', { name: 'Time of day', exact: true })
+  await time.click()
+  await page.locator('#popover [data-action="hour-2"]').click()
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(page.locator('#desk')).toHaveClass(/paused/)
+
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  await page.locator('#modal [data-choice=builtin][data-id=wintertal]').click()
+  await expect(page.locator('#world')).toHaveText('Wintertal', { timeout: 120_000 })
+  await expect(page.locator('#desk')).not.toHaveClass(/paused/)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
+  const start = await where()
+  await expect.poll(where).not.toBe(start)
+  // Wintertal opens at dusk, whatever light Lichtensee was left in.
+  await time.click()
+  await expect(page.locator('#popover [data-action="hour-1"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(errors).toEqual([])
 })

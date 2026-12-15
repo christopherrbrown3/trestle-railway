@@ -27,7 +27,11 @@ The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Pictur
 
 ## Drive
 
-Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first. **Brake** holds the train until you release it or move the throttle. **Pause** freezes the whole railway.
+The Alpen Express starts moving when the loading screen clears. Press **Space** to pause and look around. Press it again to resume.
+
+Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first.
+
+**Brake** slows the train to a stop and holds it there. It sets the throttle to 0%. Releasing the brake leaves power at zero. To move off, raise the throttle. This also releases the brake.
 
 Open the train button at the bottom right to change the train you control. The same list shows every switch on the line with its current route, A or B. Tap a switch to change it. A switch under a train is locked and shows Occupied until the train has passed.
 
@@ -73,6 +77,8 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
 
+Opening a layout clears Pause and restores that route’s light. Saved trains keep the speed, throttle and brake settings in the file. Sound stays as you set it. The opening message tells you if sound is on.
+
 ## Build a layout
 
 Choose **Blank board** in the gallery. It opens an empty meadow of 320 × 224 m in Build mode. You can also press **Build** on any route to change it.
@@ -85,13 +91,15 @@ Build has five tools along the bottom. Press 1 to 5 to switch between them.
 2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
 3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
 4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
-5. **Trains** sets a train on the track. The tray names the train it will place next. Press **Change** to assemble a different one, then tap a line and drag along it to pick the spot. Select a train to edit it, turn it around, drag it along the line or remove it.
+5. **Trains** shows two groups. **Next train to place** previews a new train. Drag along a line to choose where it goes. **On the layout** lists the trains you already have. Pick one from the list or tap it on the board to edit, turn, move or remove it. On a blank board, start with **Oval** or **Passing loop** to give your trains a line to run on.
 
 Every change can be undone and redone, up to the last 100 steps. Press **Run** or **Operate** to drive. The trains wait where you left them.
 
 ### Assemble a train
 
-**Change** in the Trains tool opens **New train**. **Edit** on a selected train opens **Edit train** with that train loaded. The picture at the top redraws the whole train as you work.
+Each time you open a layout, the next design starts as **Valley local**, an electric locomotive and two coaches. If a train already has that name, the preview adds a number and shortens the name as needed to fit.
+
+**Change** in the Trains tool opens **New train** with the next design loaded. **Edit** on a selected train opens **Edit train** with that train loaded. Opening either one places nothing and leaves the trains on the layout as they are. The picture at the top redraws the whole train as you work.
 
 - **Name** the train. Every train needs a name of up to 120 characters.
 - Choose the **Locomotive**. The red electric No. 614 and the blue diesel No. 241 can lead any train.
@@ -99,7 +107,7 @@ Every change can be undone and redone, up to the last 100 steps. Press **Run** o
 - Reorder the cars with the up and down arrows beside each one, or press Alt with ↑ or ↓ on a focused car. The bin removes a car. The locomotive always stays at the front.
 - Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre and slate are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
 
-Press **Add train** or **Save train** to confirm, or **Cancel** to leave everything as it was. A new design applies to the next train you place. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
+**Add train** keeps the design as the next train to place. Tap a line to set it down. **Save train** applies the changes to the selected train. **Cancel** leaves everything as it was, and saving a train without a change leaves the undo history alone. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
 
 A layout can run up to 64 trains with a total of 64 vehicles across all trains. Trains can only be assembled and edited in Build. In Operate, the train button switches between the trains that are already placed.
 

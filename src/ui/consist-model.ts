@@ -1,3 +1,4 @@
+import { trainName } from '../editor/trains.ts'
 import { LIMITS } from '../library/layout.ts'
 import { STOCK, type Train, type Vehicle } from '../rail/types.ts'
 
@@ -57,6 +58,27 @@ export function blankDraft(): Draft {
 
 export function copyDraft(train: Draft): Draft {
   return { name: train.name, vehicles: [...train.vehicles], color: train.color }
+}
+
+/** True when confirming would leave the train exactly as it was. */
+export function sameDraft(a: Draft, b: Draft) {
+  return (
+    a.name.trim() === b.name.trim() &&
+    a.color.toLowerCase() === b.color.toLowerCase() &&
+    a.vehicles.length === b.vehicles.length &&
+    a.vehicles.every((kind, i) => kind === b.vehicles[i])
+  )
+}
+
+/**
+ * The name a placed train will carry. It uses the editor's own rule, so the
+ * tray never promises a name that placing the train would not give.
+ */
+export function placedName(name: string, trains: readonly Pick<Train, 'name'>[]) {
+  return trainName(
+    name,
+    trains.map((t) => t.name),
+  )
 }
 
 /** Length over couplers in metres. */

@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide'
 import { encodeLayout, LIMITS, parseLayout, Shelf, type ShelfEntry } from '../library/index.ts'
+import { withSound } from '../view/operating.ts'
 import type { Railway } from '../view/railway.ts'
 import { initializeLayout } from '../view/railway.ts'
 import { emptyLayout, lichtensee } from '../world/lichtensee.ts'
@@ -47,12 +48,6 @@ const BUILT_IN = [
     make: () => initializeLayout(wintertal()),
   },
 ]
-/** Wintertal opens at dusk; every other world in daylight. */
-export function lightFor(layout: Layout) {
-  return layout.land === 'winter' ? WINTER_HOUR : DAY_HOUR
-}
-const DAY_HOUR = 0.15
-const WINTER_HOUR = 1.15
 const BLANK_ART = `<svg class="plan blank" viewBox="0 0 200 100" aria-hidden="true" focusable="false"><defs><pattern id="blank-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#f4ecd0" stroke-opacity=".18" stroke-width=".6"/></pattern></defs><rect width="200" height="100" fill="#62774a"/><rect width="200" height="100" fill="url(#blank-grid)"/><path d="M38 70C38 30 80 26 100 40s62 14 62-10" fill="none" stroke="#f6d391" stroke-width="2.4" stroke-dasharray="6 5" stroke-linecap="round"/><circle cx="38" cy="70" r="4" fill="#f6d391"/><circle cx="162" cy="30" r="4" fill="#f6d391"/></svg>`
 const MAX_FILE = LIMITS.text * 2
 const THUMB = { width: 480, height: 240 }
@@ -472,7 +467,12 @@ export class Collection {
     this.view?.root.querySelector<HTMLElement>('[data-choice=save]')?.focus()
   }
 
-  /** Put a layout on the table. Only on success does anything else change. */
+  /**
+   * Put a layout on the table. Only on success does anything else change: the railway
+   * then runs in the layout's own light with its trains as the layout records them, and
+   * a failed or superseded open leaves pause, light and the chosen train as they were.
+   * Sound is the player's choice and stays as it is, so say when it is still on.
+   */
   private async change(
     layout: Layout,
     id: string | undefined,
@@ -481,13 +481,10 @@ export class Collection {
     message?: string,
   ) {
     this.setBusy(true, button)
-    const hour = this.game.time
-    this.game.time = lightFor(layout)
     let ok = false
     try {
       ok = await this.game.replace(layout, true)
     } finally {
-      if (!ok) this.game.time = hour
       this.setBusy(false, button)
     }
     if (!ok) return
@@ -495,7 +492,7 @@ export class Collection {
     this.dirty = false
     if (this.panels.dialog.open) this.panels.close()
     this.loaded(build)
-    if (message) this.panels.toast(message)
+    if (message) this.panels.toast(withSound(message, this.game.audio.enabled))
   }
 
   private exportFile(name: string) {

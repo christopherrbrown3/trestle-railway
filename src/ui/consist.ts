@@ -27,15 +27,17 @@ import {
 /**
  * Assemble a new train or change an existing one. Resolves with the name,
  * vehicles and colour on confirm, or undefined when the dialog is dismissed.
- * The caller places the train on the layout.
+ * A new train starts from `train` when given, such as the design the trains
+ * tool places next. The caller places the train on the layout. The dialog
+ * works on a copy, so nothing outside changes until the caller applies it.
  */
 export function configureTrain(
   panels: Panels,
-  train?: Train,
+  train?: Draft,
+  editing = train !== undefined,
 ): Promise<Pick<Train, 'name' | 'vehicles' | 'color'> | undefined> {
   return new Promise((resolve) => {
     const draft: Draft = train ? copyDraft(train) : blankDraft()
-    const editing = !!train
     panels.open(
       editing ? 'Edit train' : 'New train',
       `<form class="consist" data-consist novalidate>
