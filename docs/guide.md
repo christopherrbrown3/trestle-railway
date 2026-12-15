@@ -27,7 +27,11 @@ The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Pictur
 
 ## Drive
 
-Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first. **Brake** cuts power and holds the train. The throttle drops to 0% with it, so releasing the brake leaves the train standing until you apply power again. Moving the throttle up also releases the brake. **Pause** freezes the whole railway.
+The Alpen Express starts moving when the loading screen clears. Press **Space** to pause and look around. Press it again to resume.
+
+Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use the arrows beside it to choose forward or reverse. If the train is moving the other way it brakes to a stop first.
+
+**Brake** slows the train to a stop and holds it there. It sets the throttle to 0%. Releasing the brake leaves power at zero. To move off, raise the throttle. This also releases the brake.
 
 Open the train button at the bottom right to change the train you control. The same list shows every switch on the line with its current route, A or B. Tap a switch to change it. A switch under a train is locked and shows Occupied until the train has passed.
 
@@ -71,7 +75,9 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 **Wintertal** is a snowy figure eight at dusk. The Wintertal Local, a diesel with a boxcar, a timber flatbed and a coach, crosses its own line on a five-arch viaduct, passes the chestnut market and runs through Black Fell tunnel. A second train, the Firn Shuttle, waits braked in the Firn yard. To run it, choose it from the train button, set the Yard switch towards the shuttle bay, release the brake and apply power. The [Wintertal notes](wintertal.md) describe the passing road and the timber siding.
 
-While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own. A layout you open starts running in its own light, with its trains as the layout records them, even if the previous one was paused. Sound stays as you set it, and the message for the new layout says when it is still on.
+While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
+
+Opening a layout clears Pause and restores that route’s light. Saved trains keep the speed, throttle and brake settings in the file. Sound stays as you set it. The opening message tells you if sound is on.
 
 ## Build a layout
 
@@ -85,11 +91,13 @@ Build has five tools along the bottom. Press 1 to 5 to switch between them.
 2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
 3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
 4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
-5. **Trains** sets a train on the track. **Next train to place** at the top of the tray is a design, not a train on the layout. It shows the name and vehicles the next train will have. Tap a line and drag along it to pick the spot. Each layout you open starts with Valley local, an electric and two coaches. When that name is already taken, the tray shows the numbered name the new train will get, shortened where needed to stay within 120 characters. **On the layout** lists the trains already placed. Choose one, or tap it on the board, to edit it, turn it around, drag it along the line or remove it. An empty board has no line to tap yet, so the tray also offers **Oval** and **Passing loop**, which lay a circuit with an electric and two coaches.
+5. **Trains** shows two groups. **Next train to place** previews a new train. Drag along a line to choose where it goes. **On the layout** lists the trains you already have. Pick one from the list or tap it on the board to edit, turn, move or remove it. On a blank board, start with **Oval** or **Passing loop** to give your trains a line to run on.
 
 Every change can be undone and redone, up to the last 100 steps. Press **Run** or **Operate** to drive. The trains wait where you left them.
 
 ### Assemble a train
+
+Each time you open a layout, the next design starts as **Valley local**, an electric locomotive and two coaches. If a train already has that name, the preview adds a number and shortens the name as needed to fit.
 
 **Change** in the Trains tool opens **New train** with the next design loaded. **Edit** on a selected train opens **Edit train** with that train loaded. Opening either one places nothing and leaves the trains on the layout as they are. The picture at the top redraws the whole train as you work.
 
