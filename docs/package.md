@@ -2,7 +2,7 @@
 
 Trestle reaches players in two ways. The finished production build is public at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/) through GitHub Pages. A portable ZIP runs the same static build from a single-file Node.js launcher on a fixed loopback origin. Nothing is installed, downloaded or left running in the background.
 
-The source, the project board, review images, the ZIP and prerelease builds stay private. Only the files in `dist/` are public.
+The repository and production website are public. The project board, new review captures, the portable ZIP and prerelease builds stay private. Only `dist/` goes to Pages.
 
 ## Make a package
 

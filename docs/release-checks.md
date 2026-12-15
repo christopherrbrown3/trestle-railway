@@ -1,6 +1,6 @@
 # Trestle 1.0 release checks
 
-The production game runs at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/). The [private release](https://github.com/christopherrbrown3/trestle-railway/releases/tag/v1.0.0) identifies the source revision and carries the offline package and the [44 second film](showcase.md). The [guide](guide.md) explains how to drive and build.
+The production game runs at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/). The [offline package](package.md) names its source revision. The [44 second film](showcase.md) shows both routes. The [guide](guide.md) explains how to drive and build.
 
 ![The Alpen Express crossing the viaduct](gallery/drive.jpg)
 
@@ -17,6 +17,16 @@ On 14 December 2026 the team used a 16 GB Apple M2 MacBook Air running macOS 27.
 | Rendering and sound | [Lens and cab](running-review.md), [water and ice](water.md), [scenery catalogue](scenery-plates.md) and [Web Audio graph](sound-checks.md). The audio checks measure synthesized signals. They cannot assess the laptop speakers. |
 
 ![The cab and its instruments with the line in view](gallery/driver.jpg)
+
+## Website and follow-up checks
+
+The first [Pages run](https://github.com/christopherrbrown3/trestle-railway/actions/runs/49414194309) published `0359bf6`. All 42 files fetched over HTTPS matched the build, including the notices. Both the HTTP address and the GitHub project address redirected to the custom HTTPS domain. WebKit 27.2, Chrome 159 and a 390 pixel emulated phone each passed 15 checks against that site, including driving, photographs, making a loop, saving, reloading, exporting and changing to Wintertal.
+
+The [portrait follow-up](workshop-review.md#first-paint-on-a-narrow-screen) tests the production build separately with a delayed or missing model sheet and delayed or missing route pictures. On the M2, local revision `7324865` passed 184 Node tests, 41 construction checks and 27 round-trip and touch checks. Chrome made three successive copies of a layout with a 120-character name while keeping the original. The build measured 16.36 MiB with 258 KiB of gzipped JavaScript.
+
+On 15 December the team packaged `4c2bb92`, which changed only Markdown from `7324865`. Rebuilding the ZIP gave the same SHA-256. All 42 app files in the extracted copy matched the manifest and the responses from its launcher. Chromium and Playwright WebKit each passed six end-to-end scenarios. WebKit, Chrome and an emulated phone each passed 15 checks against the unmodified package.
+
+In a separate Safari 27 tab, the packaged scripts passed 31 checks across the first navigation and a reload. The first picture appeared after 1,914 ms and reload took 1,805 ms. At 1680 × 871 and scale 1, 150 frame intervals per line averaged 59.4 fps at Lichtensee and 59.2 fps at Wintertal. The 95th percentile intervals were 21 and 22 ms respectively. The same temporary driver and local delivery method described below were used.
 
 ## Safari on the Mac
 

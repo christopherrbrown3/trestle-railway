@@ -6,7 +6,7 @@ A model railway workshop for the browser. Drive the Alpen Express over the Licht
 
 ## Play
 
-Play at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/). To play offline, download a package from the private [releases](https://github.com/christopherrbrown3/trestle-railway/releases). Unzip it and double-click **Start Trestle.command** on a Mac. Safari opens `http://127.0.0.1:4272/`. On other systems run `node launcher.mjs` in the unzipped folder. You need Node.js 24 or later.
+Play at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/). To play offline, unzip the private package and double-click **Start Trestle.command** on a Mac. Safari opens `http://127.0.0.1:4272/`. On other systems run `node launcher.mjs` in the unzipped folder. You need Node.js 24 or later.
 
 The [guide](docs/guide.md) covers driving, cameras, both routes, building, saving and the known limits. [Package and public site](docs/package.md) explains the launcher, publishing and rollback. Layouts saved on the website and in the package are kept apart, so move them with Export and Import.
 
@@ -34,4 +34,4 @@ Install the test browsers once with `npx playwright install chromium --only-shel
 - Visual reviews of the [first crossing](docs/first-crossing.md), the [ride and cab](docs/running-review.md) and [Wintertal](docs/wintertal.md)
 - [Art references](docs/references.md), [sources and licenses](docs/assets.md)
 
-The source, project board, review images, packages and prerelease builds are private. Only the production build of a reviewed `main` commit is public, and only through the Publish Trestle workflow.
+The repository is public. Keep the project board, new review captures, packages and prerelease builds private. Publish only the production build of a reviewed `main` commit through the Publish Trestle workflow.

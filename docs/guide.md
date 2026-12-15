@@ -71,7 +71,7 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 **Wintertal** is a snowy figure eight at dusk. The Wintertal Local, a diesel with a boxcar, a timber flatbed and a coach, crosses its own line on a five-arch viaduct, passes the chestnut market and runs through Black Fell tunnel. A second train, the Firn Shuttle, waits braked in the Firn yard. To run it, choose it from the train button, set the Yard switch towards the shuttle bay, release the brake and apply power. The [Wintertal notes](wintertal.md) describe the passing road and the timber siding.
 
-Opening a route always gives you a fresh copy. Your own changes only last if you save them as a layout of your own.
+While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
 
 ## Build a layout
 
@@ -119,7 +119,7 @@ A layout can run up to 64 trains with a total of 64 vehicles across all trains. 
 
 ## Save and reopen
 
-Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Once a layout is saved you can also **Save as copy**.
+Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Once a layout is saved you can also **Save as copy**. Keep the name as it is to let Trestle append “copy”, then “copy 2” and so on. It shortens a long title to fit the number and leaves the original alone.
 
 Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm. If the browser runs out of space, Trestle clears the cover photographs and tries the save once more. Your layouts stay in place. If the save still fails, export a copy before closing the tab.
 
@@ -163,4 +163,4 @@ A second finger during a stroke cancels it, so you can move the view without lea
 - Falling snow stops while you build and when the system asks for reduced motion.
 - Safari 27 on an Apple M2 Mac, Chrome and Playwright WebKit have been tested. Phone and iPad testing used emulated screens and touch input. A physical phone or tablet may behave differently.
 - Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
-- The website is public. The package, the source and test builds are private, so do not share them outside the project.
+- The website and source are public. Keep the portable package and test builds within the project.

@@ -35,7 +35,7 @@ Trees, sky, terrain and track are drawn at runtime from code and the materials a
 
 ## Repository images that do not ship
 
-These are review evidence. They stay out of `public/` and remain private.
+The illustrations already checked into the repository are public. They stay out of the game build. Keep new review captures and the film local.
 
 | File | What it is | Record |
 | --- | --- | --- |

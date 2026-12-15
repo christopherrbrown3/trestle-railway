@@ -24,7 +24,9 @@ This section describes the original run on 14 December 2026. That run used the e
 | Touch targets of 31–43 px: utilities, reverser (35 × 36), dialog buttons, quality choices, sliders, Build history and tools, tray chips | Phones and iPads | On coarse pointers these are at least 44 px high. The reverser and utilities are 44 × 44 where width allows. The phone controller keeps its two rows, made taller (44 and 42 px). |
 | A mouse wheel couldn't scroll the scenery shelf, so Bench to Delivery van were out of reach without a trackpad | Build at 1366 × 850 | The wheel scrolls a sideways strip in the tray. |
 
-The keyboard path in Chrome stops at all 26 controls in a logical order, each with a visible focus ring. None of them are off screen. WebKit on macOS skips buttons on Tab unless Option+Tab or Full Keyboard Access is on. That is platform behaviour, not a defect.
+The original survey sent 26 Tab presses. Chrome reached 16 distinct controls, left the desk and started the same circuit again. Plain Tab in Playwright WebKit on this Mac left focus on the page body.
+
+On 15 December the desktop survey checked the extracted `4c2bb92` package at 1366 × 850. Chrome 159 with Tab and Playwright WebKit 27.2 with Option–Tab both reached all 16 controls, from Layouts to Trains and switches, then returned in reverse order with Shift. Each stop had a visible outline and fit inside the window. The survey now counts enabled controls on the desk, records the key used and fails on a repeated, skipped, offscreen or unoutlined stop. This check covers keyboard traversal of the operating desk. It does not assess a screen reader.
 
 ## Round trips and play on the production build
 
@@ -56,6 +58,20 @@ All 25 checks in the original round-trip run passed (its `output/ui/roundtrip/lo
 ## Release check
 
 The [scenery plates](scenery-plates.md) let all 17 models fit on one row at 1366 pixels. The check measures each button against the shelf edges. It then narrows the window to 920 pixels and scrolls to the last model with a real mouse wheel event. On phones and tablets the clipped portion of this strip is intentional. Swiping reveals the rest. For release results see [Release checks](release-checks.md).
+
+## First paint on a narrow screen
+
+The [portrait report](https://github.com/christopherrbrown3/trestle-railway/issues/41) described black cards and a dark panel with working but invisible buttons. At 540 × 960 with emulated touch, holding the two photographs and the model sheet on `0359bf6` reproduced two empty route frames and missing model art. The blank board, Track controls and model names remained visible. We could not reproduce an entirely black panel.
+
+The gallery now draws each route from its preset and keeps the drawing until its photograph decodes. The gallery rises at full opacity. Each model has an inline symbol until the sheet is ready. A missing sheet leaves the symbols in place and opening Scenery again retries the request. The edge fades sit outside the scrolling strip, so no CSS mask applies to the controls. The ink switches at the same time as the brass selection.
+
+The production check samples screenshot pixels above the titles and within the model buttons. It counts sharp edges inside each plate so the soft gradient on an empty button cannot pass. WebKit 27.2 and Chrome 159 on the M2 passed both delayed and missing image runs. Both browsers showed drawings on entry, then photographs on success and drawings on failure. The test also selects a curve and a larch, checks each end of the strip and opens Wintertal. These checks cover the reproduced loading gap. They cannot establish the cause of the intermittent black Track panel on the reporting device.
+
+In a separate comparison, native Safari 27 opened the two extracted builds inside a 540 × 960 frame on a temporary loopback test page. The game files matched their respective package manifests. With the three pictures held back, `0359bf6` showed the same two dark frames and empty model plates. On `4c2bb92` the drawings and symbols remained visible while waiting and after HTTP 404 responses. A successful load replaced the artwork without losing the selected larch. Both end buttons and both direction keys worked. This was desktop Safari with a narrow frame. No physical iPhone or iPad was used.
+
+A further 32 captures per engine in Chrome 159 and Playwright WebKit 27.2 alternated Track and Scenery at 540 × 960, 390 × 844 and 844 × 390 with emulated touch. The first half held back the artwork and the second half allowed it to load. All 64 captures contained visible tray controls. Each sampled first scenery button had at least 145 sharp edges above its caption.
+
+Run `node scripts/check-first-paint.mjs webkit http://127.0.0.1:4275/ slow` with the production preview below. Repeat with `missing` and with `chrome`. Inspect the captures and pixel measurements in `output/first-paint/`. The separate Playwright spec checks the retry after a failed request.
 
 ## Rerunning
 

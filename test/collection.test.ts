@@ -57,6 +57,48 @@ test('copies get a fresh name', () => {
   assert.ok(copyName('x'.repeat(200), []).length <= LIMITS.name)
 })
 
+test('a maximum-length name copies without looping on taken candidates', () => {
+  // Truncating the finished name used to erase the suffix, so a taken title
+  // at the limit came back for every n and the search never ended.
+  const full = 'A'.repeat(LIMITS.name)
+  const first = copyName(full, [full])
+  assert.ok(first.length <= LIMITS.name)
+  assert.notEqual(first, full, 'the taken name is never offered back')
+  assert.equal(nameProblem(first), undefined, 'the copy can be saved')
+  const second = copyName(full, [full, first])
+  assert.ok(second.length <= LIMITS.name)
+  assert.notEqual(second, first)
+  assert.equal(nameProblem(second), undefined)
+  // A stem of 115 letters whose first ' copy' candidate is taken steps past it too.
+  const stem = 'B'.repeat(LIMITS.name - ' copy'.length)
+  const third = copyName(stem, [`${stem} copy`])
+  assert.ok(third.length <= LIMITS.name)
+  assert.notEqual(third, `${stem} copy`)
+  assert.equal(nameProblem(third), undefined)
+})
+
+test('a shortened stem stays whole and trimmed', () => {
+  // The cut for ' copy' falls between the halves of the train emoji.
+  const split = `${'C'.repeat(114)}🚂s`
+  assert.equal(copyName(split, []), `${'C'.repeat(114)} copy`)
+  // Spaces exposed by the cut are trimmed off the end of the shortened stem.
+  const padded = `${'D'.repeat(110)}🚂   tail`
+  assert.equal(copyName(padded, []), `${'D'.repeat(110)}🚂 copy`)
+})
+
+test('copying the latest saved title continues the count as each extra digit shortens it', () => {
+  const original = 'T'.repeat(LIMITS.name)
+  const titles = [original]
+  for (let n = 1; n <= 101; n++) {
+    const suffix = n === 1 ? ' copy' : ` copy ${n}`
+    const next = copyName(titles[titles.length - 1], titles)
+    assert.equal(next, original.slice(0, -suffix.length) + suffix)
+    titles.push(next)
+  }
+  const enormous = 'Valley copy 9007199254740992'
+  assert.equal(copyName(enormous, [enormous, 'Valley copy']), 'Valley copy 2')
+})
+
 test('file names are safe on every system', () => {
   assert.equal(fileName('Lichtensee'), 'Lichtensee.json')
   assert.equal(fileName('A/B: "C"?'), 'A-B- -C-.json')

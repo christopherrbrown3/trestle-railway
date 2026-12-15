@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Delegated by the project brief. TypeScript, Three.js with WebGL 2, Vite and ordinary browser controls. Blender produces editable assets through scripts. The application and its assets stay private.
+Delegated by the project brief. TypeScript, Three.js with WebGL 2, Vite and ordinary browser controls. Blender produces editable assets through scripts. The source repository and production game are public.
 
 ## Users
 
@@ -24,7 +24,7 @@ Safari on an Apple Silicon laptop comes first. Touch, iPad, mobile, keyboard and
 
 ## Capabilities and constraints
 
-Offer multiple editable, operational layouts, a blank board, accurate connected track including switches and grades, scenery construction, undo and redo, local save and recovery, sound, atmosphere and cameras. Keep simulation on the actual track. The owner approved publishing the production game at trestle.christopherbrown.ai. Keep the source and the portable release private. Use existing subscriptions only. Distinguish automated WebKit from actual Safari and emulation from physical hardware.
+Offer multiple editable, operational layouts, a blank board, accurate connected track including switches and grades, scenery construction, undo and redo, local save and recovery, sound, atmosphere and cameras. Keep simulation on the actual track. The owner approved publishing the production game at trestle.christopherbrown.ai. Keep the portable release and unpublished previews private. Use existing subscriptions only. Distinguish automated WebKit from actual Safari and emulation from physical hardware.
 
 ## Product principles
 
