@@ -58,4 +58,4 @@ The [private project](https://github.com/users/christopherrbrown3/projects/4) tr
 
 - **First crossing** · #1 to #5. Graphics, rail graph, the electric and coach, the gorge and arches, a complete ride.
 - **The workshop** · #6 to #9. Construction, local saving, the village, Wintertal, consists, audio and atmosphere.
-- **Release** · #10 and #11. Independent tests, visual critique, stabilization, the private package, the public site and cleanup.
+- **Release** · #10, #11 and #41. Independent tests, visual critique, stabilization, first paint on small screens, the private package, the public site and cleanup.
