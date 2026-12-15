@@ -173,6 +173,12 @@
   font-size: 11.5px;
   line-height: 1.1;
 }
+/* Switch the ink and brass together. A colour fade briefly puts pale type on brass. */
+.ed-tools button,
+.ed-palette button,
+.ed-seg button {
+  transition-property: box-shadow, transform;
+}
 .ed-tools button[aria-pressed="true"] {
   background: var(--brass);
   color: #13271f;

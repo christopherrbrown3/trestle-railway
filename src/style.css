@@ -585,9 +585,13 @@ input[type="range"] {
 dialog[open] {
   animation: enter 0.18s ease-out;
 }
+/* Keep the gallery legible throughout the rise, even on a slow first frame. */
+#modal:has(> [data-collection="browse"]) {
+  --entry-opacity: 1;
+}
 @keyframes enter {
   from {
-    opacity: 0;
+    opacity: var(--entry-opacity, 0);
     transform: translateY(6px);
   }
   to {
