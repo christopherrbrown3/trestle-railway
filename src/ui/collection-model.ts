@@ -25,7 +25,20 @@ export function copyName(name: string, taken: readonly string[]) {
   const base = name.trim().replace(/ copy(?: \d+)?$/, '')
   const names = new Set(taken)
   for (let n = 1; ; n++) {
-    const candidate = `${base} copy${n > 1 ? ` ${n}` : ''}`.slice(0, LIMITS.name)
+    const suffix = n > 1 ? ` copy ${n}` : ' copy'
+    // Reserve the whole suffix before shortening the stem. Truncating the
+    // finished name could eat the suffix and hand back a taken name for
+    // every n, which loops forever on a title at the limit.
+    const room = Math.max(0, LIMITS.name - suffix.length)
+    let stem = base
+    if (stem.length > room) {
+      stem = base.slice(0, room)
+      // Never leave half of an emoji pair at the cut.
+      const last = stem.charCodeAt(stem.length - 1)
+      if (last >= 0xd800 && last <= 0xdbff) stem = stem.slice(0, -1)
+      stem = stem.trimEnd()
+    }
+    const candidate = `${stem}${suffix}`
     if (!names.has(candidate)) return candidate
   }
 }
