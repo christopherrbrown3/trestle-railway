@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="public/trestle.svg" width="88" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/trestle.svg">
+  <img src="docs/gallery/mark-on-light.svg" width="88" alt="">
+</picture>
 
 # Trestle
 
