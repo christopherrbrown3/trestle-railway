@@ -324,33 +324,47 @@
   grid-column: 1 / -1;
   text-align: center;
 }
+/* The strip fades at a scrolled edge with overlays rather than a mask, which can
+   leave a scrolling layer unpainted in WebKit. */
+.ed-strip {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  margin: -4px;
+}
+.ed-strip::before,
+.ed-strip::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #10211e, rgba(16, 33, 30, 0));
+}
+.ed-strip::before {
+  left: 0;
+}
+.ed-strip::after {
+  right: 0;
+  background: linear-gradient(270deg, #10211e, rgba(16, 33, 30, 0));
+}
+.ed-strip:not(.more-left)::before,
+.ed-strip:not(.more-right)::after {
+  content: none;
+}
 .ed-shelf {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin: -4px;
   padding: 4px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 4px;
-}
-.ed-shelf.more-left {
-  --lead: 24px;
-}
-.ed-shelf.more-right {
-  --trail: 24px;
-}
-.ed-shelf:is(.more-left, .more-right) {
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 var(--lead, 0px),
-    #000 calc(100% - var(--trail, 0px)),
-    transparent
-  );
 }
 .ed-shelf .rule {
   flex: none;
@@ -372,16 +386,31 @@
   box-shadow: inset 0 0 0 1px #d3e3d122;
   scroll-snap-align: start;
 }
-.ed-palette button::before {
-  content: "";
+.ed-palette button::before,
+.ed-mark {
   width: 52px;
   aspect-ratio: 4 / 3;
+  flex: none;
+}
+.ed-palette button::before {
+  content: "";
   background: url("/scenery.png") no-repeat;
   background-size: calc(100% * var(--plates)) 100%;
   background-position: calc(100% * var(--plate) / (var(--plates) - 1)) center;
   filter: drop-shadow(0 1px 1px #07171266);
 }
+/* Until the sheet has decoded, or if it cannot load, each plate is a drawn mark. */
+.ed-mark {
+  display: grid;
+  place-items: center;
+  color: var(--mark, var(--hint));
+}
+#workshop:not([data-plates="ready"]) .ed-palette button::before,
+#workshop[data-plates="ready"] .ed-mark {
+  display: none;
+}
 .ed-palette button[aria-pressed="true"] {
+  --mark: #3c5a3e;
   color: #192b23;
   background: linear-gradient(#ffedc2, var(--brass));
   box-shadow:
@@ -585,7 +614,8 @@ button.ed-more {
   }
 }
 @media (max-width: 1200px) {
-  .ed-palette button::before {
+  .ed-palette button::before,
+  .ed-mark {
     width: 56px;
   }
 }

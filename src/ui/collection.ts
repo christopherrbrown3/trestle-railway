@@ -34,6 +34,7 @@ const BUILT_IN = [
     id: 'lichtensee',
     name: 'Lichtensee',
     image: './routes/lichtensee.jpg',
+    draw: lichtensee,
     text: 'Follow the Alpen Express through a mountain village, across two stone viaducts and into the pines.',
     make: () => initializeLayout(lichtensee()),
   },
@@ -41,6 +42,7 @@ const BUILT_IN = [
     id: 'wintertal',
     name: 'Wintertal',
     image: './routes/wintertal.jpg',
+    draw: wintertal,
     text: 'A vintage diesel works a figure eight through a snowy village at dusk, past the chestnut market and a second train waiting in the siding.',
     make: () => initializeLayout(wintertal()),
   },
@@ -56,6 +58,21 @@ const MAX_FILE = LIMITS.text * 2
 const THUMB = { width: 480, height: 240 }
 
 type Current = { id?: string; name: string }
+
+/**
+ * Put a route photograph over its drawing once it can paint. The drawing goes
+ * only then, so neither a slow nor a failed photograph leaves an empty frame.
+ */
+function showPhoto(img: HTMLImageElement) {
+  img.decode().then(
+    () => {
+      if (img.isConnected) img.parentElement?.querySelector(':scope > svg.plan')?.remove()
+    },
+    () => {
+      if (!img.naturalWidth) img.remove()
+    },
+  )
+}
 
 /**
  * The layout gallery, local saving, file import and export, and protection of
@@ -153,10 +170,11 @@ export class Collection {
     } catch (err) {
       trouble = errorText(err)
     }
+    // The route drawing paints at once and stays if the photograph is slow or missing.
     const builtIn = BUILT_IN.map(
       (
         b,
-      ) => `<li class="layout-card"><button type="button" class="frame" data-choice="builtin" data-id="${safe(b.id)}" aria-describedby="about-${safe(b.id)}"><img src="${safe(b.image)}" alt="" decoding="async" data-fallback="${safe(b.id)}"><span class="card-title">${safe(b.name)}</span></button>
+      ) => `<li class="layout-card"><button type="button" class="frame" data-choice="builtin" data-id="${safe(b.id)}" aria-describedby="about-${safe(b.id)}">${this.routePlan(b)}<img src="${safe(b.image)}" alt="" decoding="async" data-photo><span class="card-title">${safe(b.name)}</span></button>
  <p id="about-${safe(b.id)}">${safe(b.text)}</p></li>`,
     ).join('')
     const blank = `<li class="layout-card"><button type="button" class="frame" data-choice="blank" aria-describedby="about-blank">${BLANK_ART}<span class="card-title">${icon(Plus, 16)} Blank board</span></button><p id="about-blank">An empty meadow, 320 × 224 m, ready for track. Opens in Build.</p></li>`
@@ -202,15 +220,19 @@ export class Collection {
     const first = this.view?.root.querySelector<HTMLElement>('.frame:not(:disabled)')
     ;(current ?? first)?.focus()
     this.drawPlans()
-    for (const img of this.view?.root.querySelectorAll<HTMLImageElement>('img[data-fallback]') ??
-      []) {
-      const swap = () => {
-        const source = BUILT_IN.find((b) => b.id === img.dataset.fallback)
-        if (source && img.isConnected) img.outerHTML = planSvg(source.make())
-      }
-      if (img.complete && !img.naturalWidth) swap()
-      else img.addEventListener('error', swap, { once: true })
+    for (const img of this.view?.root.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? [])
+      showPhoto(img)
+  }
+
+  /** A drawing of a built-in route from its preset data, made once per visit. */
+  private routePlan(route: (typeof BUILT_IN)[number]) {
+    const key = `route:${route.id}`
+    let art = this.plans.get(key)
+    if (!art) {
+      art = planSvg(route.draw())
+      this.plans.set(key, art)
     }
+    return art
   }
 
   /** Save the open layout, rename it, save a copy or export it. */
