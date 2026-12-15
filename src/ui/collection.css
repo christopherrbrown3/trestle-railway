@@ -81,6 +81,10 @@
   background: linear-gradient(180deg, transparent 46%, rgba(6, 15, 12, 0.82));
   pointer-events: none;
 }
+/* A drawn plan can be pale snow, so its title gets a deeper shade than a photograph. */
+.frame:has(> svg.plan:not(.blank))::after {
+  background: linear-gradient(180deg, transparent 34%, rgba(6, 15, 12, 0.9));
+}
 .card-title {
   position: absolute;
   z-index: 1;

@@ -1,22 +1,36 @@
 import {
+  Armchair,
   Brush,
+  Church,
   Copy,
   Crosshair,
+  Fence,
   Grid3x3,
+  Hotel,
+  House,
   type IconNode,
+  LampFloor,
+  Luggage,
   Minus,
+  Mountain,
   MousePointer2,
   Play,
   Plus,
   Redo2,
   RotateCcw,
   RotateCw,
+  Rows3,
+  Shrub,
   Spline,
   TrainFront,
   TrainTrack,
   Trash2,
+  TreeDeciduous,
   TreePine,
   Undo2,
+  UserRound,
+  Van,
+  Warehouse,
   X,
 } from 'lucide'
 import { Vector3 } from 'three'
@@ -103,9 +117,45 @@ const STRUCTURES: [Structure, string][] = [
   ['tunnel', 'Tunnel'],
 ]
 const PALETTE: Kind[] = [...objects]
+/** Drawn plates for the scenery shelf while its photographed sheet is loading or missing. */
+const MARKS: Record<Kind, IconNode> = {
+  pine: TreePine,
+  larch: TreePine,
+  birch: TreeDeciduous,
+  shrub: Shrub,
+  boulder: Mountain,
+  station: TrainFront,
+  platform: Rows3,
+  chalet: House,
+  church: Church,
+  inn: Hotel,
+  shed: Warehouse,
+  van: Van,
+  bench: Armchair,
+  traveler: UserRound,
+  luggage: Luggage,
+  lamp: LampFloor,
+  fence: Fence,
+}
+let plates: Promise<void> | undefined
+/** Load and decode the scenery sheet once, so its plates appear complete or not at all. */
+function loadPlates() {
+  if (!plates) {
+    const img = new Image()
+    img.src = './scenery.png'
+    // A failed sheet is tried again the next time the shelf opens.
+    plates = img.decode().catch((err) => {
+      plates = undefined
+      throw err
+    })
+  }
+  return plates
+}
+/** Fade whichever end of the scenery strip has more choices beyond it. */
 function shelfEdges(strip: Element) {
-  strip.classList.toggle('more-left', strip.scrollLeft > 1)
-  strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+  const frame = strip.parentElement
+  frame?.classList.toggle('more-left', strip.scrollLeft > 1)
+  frame?.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
 }
 const PLURAL: Record<Vehicle, string> = {
   electric: 'electrics',
@@ -1358,6 +1408,18 @@ export class Editor {
         strip.scrollLeft = this.shelfOffset
         strip.onscroll = () => shelfEdges(strip)
         this.shelfSize.observe(strip)
+        const sheet = this.root.dataset
+        if (sheet.plates !== 'ready' && sheet.plates !== 'loading') {
+          sheet.plates = 'loading'
+          loadPlates().then(
+            () => {
+              sheet.plates = 'ready'
+            },
+            () => {
+              sheet.plates = 'missing'
+            },
+          )
+        }
       }
     }
     this.dirty = true
@@ -1429,11 +1491,11 @@ export class Editor {
             )
               .map(
                 (k) =>
-                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${PALETTE.indexOf(k)}"><span>${safe(SCENERY[k].label)}</span></button>`,
+                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${PALETTE.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
               )
               .join('')}</div>`,
         )
-        return `<div class="ed-shelf" style="--plates:${PALETTE.length}">${groups.join('<i class="rule"></i>')}</div>
+        return `<div class="ed-strip"><div class="ed-shelf" style="--plates:${PALETTE.length}">${groups.join('<i class="rule"></i>')}</div></div>
 <div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
       }
       case 'terrain':
