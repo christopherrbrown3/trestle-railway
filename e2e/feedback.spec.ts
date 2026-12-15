@@ -4,7 +4,8 @@ import { RailGraph, switchLocked } from '../src/rail/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { expect, frames, test } from './fixture.ts'
 
-// One page load covers all three reports; driving off the switch takes simulated seconds.
+// Coarse pointers get wider controls, leaving less room for the layout name.
+test.use({ hasTouch: true })
 test.setTimeout(180_000)
 
 /** The railway's own clock in simulated seconds. It restarts when another layout opens. */
@@ -31,7 +32,10 @@ async function topBar(page: Page, width: number, height: number) {
       needed: name.scrollWidth,
       markup: name.childElementCount,
       titles: [name.title, button.title, button.getAttribute('aria-label') ?? ''],
-      clear: apart(brand, box('.modes')) && apart(brand, box('.utils')),
+      clear:
+        apart(brand, box('.modes')) &&
+        apart(brand, box('.utils')) &&
+        apart(box('.modes'), box('.utils')),
       inside:
         brand.left >= -1 && brand.right <= innerWidth + 1 && box('.utils').right <= innerWidth + 1,
     }
@@ -65,9 +69,14 @@ test('feedback: built-in names fit, a muted horn says so, an occupied switch exp
   })
   await expect(page.locator('#loading')).toBeHidden()
 
-  // #49 The built-in name shows in full on portrait phones, clear of the other controls.
+  // #49 The old bar fit at 390 and 540 but clipped the title on either side of 390.
+  await page.evaluate(() => document.fonts.ready.then(() => true))
   for (const [width, height] of [
     [540, 960],
+    [412, 915],
+    [396, 844],
+    [375, 812],
+    [360, 800],
     [390, 844],
   ]) {
     const bar = await topBar(page, width, height)
