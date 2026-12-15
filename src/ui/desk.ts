@@ -33,6 +33,7 @@ import { control, el, icon, type Panels, pressed, safe } from './common.ts'
 const lens = { follow: Video, cab: TrainFrontTunnel, trackside: Route, overview: Orbit, macro: Focus }
 const light = [Sun, Sunset, Moon]
 const hours = ['Daylight', 'Golden hour', 'Night']
+const soundOn = 'Sound is on. Tap the speaker to mute.'
 const ticks = Array.from(
   { length: 31 },
   (_, i) =>
@@ -120,7 +121,9 @@ export class Desk {
     el('#instruments').classList.toggle('building', building)
     pressed('drive', !building)
     pressed('build', building)
-    el('#world').textContent = game.layout.name
+    const world = el('#world')
+    world.textContent = game.layout.name
+    world.title = game.layout.name
     el('#locomotive').textContent = train?.name ?? 'No train'
     this.cam.innerHTML = `${icon(lens[view])}<span>${viewNames[view]}</span>${icon(ChevronUp, 16)}`
     el('[data-action=time]').innerHTML = icon(light[Math.round(game.time)])
@@ -163,12 +166,17 @@ export class Desk {
     }
     if (!this.panels.pop.hidden && game.clock > this.pointsAt) {
       this.pointsAt = game.clock + 0.2
-      for (const row of this.panels.pop.querySelectorAll<HTMLButtonElement>('[data-point]')) {
-        const id = game.layout.network.nodes[Number(row.dataset.point)].id
-        const locked = switchLocked(game.graph, game.layout.trains, id)
-        row.disabled = locked
-        el('small', row).textContent = locked ? 'Occupied' : this.line(id)
-      }
+      this.points()
+    }
+  }
+  /** Each switch row shows its route, or that a train is holding it. */
+  private points() {
+    const { graph, layout } = this.game
+    for (const row of this.panels.pop.querySelectorAll<HTMLButtonElement>('[data-point]')) {
+      const id = layout.network.nodes[Number(row.dataset.point)].id
+      const locked = switchLocked(graph, layout.trains, id)
+      row.disabled = locked
+      el('small', row).textContent = locked ? 'Train on switch' : this.line(id)
     }
   }
   private line(id: string) {
@@ -214,8 +222,11 @@ export class Desk {
     this.panels.show(
       trigger,
       'Trains',
-      `${trainsList || '<p>Add a train in Build to start running.</p>'}${branchList ? `<h3>Switches</h3>${branchList}<p>Tap a switch to change its route. An occupied switch locks until the train passes.</p>` : ''}`,
+      `${trainsList || '<p>Add a train in Build to start running.</p>'}${branchList ? `<h3>Switches</h3>${branchList}<p>Tap a switch to change its route. A switch with a train on it stays locked until the last car clears.</p>` : ''}`,
     )
+    // Locks show from the first paint. The clock restarts with each layout, so so does the refresh.
+    this.points()
+    this.pointsAt = this.game.clock + 0.2
   }
   choose(view: View) {
     if (!this.game.train && !['macro', 'overview'].includes(view)) return
@@ -231,6 +242,7 @@ export class Desk {
     else if (action === 'sound') {
       await game.audio.set(!game.audio.enabled)
       this.syncSound()
+      if (!game.audio.enabled) panels.clear(soundOn)
     } else if (action === 'time' && trigger) {
       panels.show(
         trigger,
@@ -288,9 +300,16 @@ export class Desk {
         case 'lights':
           train.lights = !train.lights
           break
-        case 'horn':
+        case 'horn': {
+          // The horn also turns sound on. Say so, since the speaker is easy to miss.
+          const muted = !game.audio.enabled
           await game.audio.horn(train.vehicles[0] === 'diesel')
+          if (muted) {
+            this.syncSound()
+            panels.toast(soundOn)
+          }
           break
+        }
         case 'up':
           return this.power(powerSetting(train) * 100 + 5)
         case 'down':

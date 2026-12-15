@@ -55,6 +55,8 @@ test('the Controls guide is one legible list and the documented keys answer', as
   page,
   errors,
 }) => {
+  // Keys are held until the loading sheet clears.
+  await expect(page.locator('#loading')).toBeHidden()
   // ? opens the guide; every camera sits visibly beside its number.
   await page.keyboard.press('?')
   await expect(page.locator('#modal h2')).toHaveText('Controls')

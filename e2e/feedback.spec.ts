@@ -42,7 +42,7 @@ async function topBar(page: Page, width: number, height: number) {
   })
 }
 
-test('feedback: built-in names fit, a muted horn says so, an occupied switch explains itself', async ({
+test('feedback: a long name stays safe, a muted horn says so, an occupied switch explains itself', async ({
   page,
   probe,
 }) => {
@@ -68,23 +68,6 @@ test('feedback: built-in names fit, a muted horn says so, an occupied switch exp
     timeout: 90_000,
   })
   await expect(page.locator('#loading')).toBeHidden()
-
-  // #49 The old bar fit at 390 and 540 but clipped the title on either side of 390.
-  await page.evaluate(() => document.fonts.ready.then(() => true))
-  for (const [width, height] of [
-    [540, 960],
-    [412, 915],
-    [396, 844],
-    [375, 812],
-    [360, 800],
-    [390, 844],
-  ]) {
-    const bar = await topBar(page, width, height)
-    expect(bar.text).toBe('Lichtensee')
-    expect(bar.shown, `name has room at ${width}px`).toBeGreaterThan(0)
-    expect(bar.needed, `name truncated at ${width}px`).toBeLessThanOrEqual(bar.shown + 1)
-    expect(bar.clear && bar.inside, `top bar overlaps at ${width}px`).toBe(true)
-  }
 
   // #51 The horn turns sound on from mute and says so on screen, from the button and from W.
   const sound = page.getByRole('button', { name: 'Sound', exact: true })
@@ -189,4 +172,34 @@ test('feedback: built-in names fit, a muted horn says so, an occupied switch exp
   await expect(home).not.toHaveText(before ?? '')
   await expect(home).toContainText('Route')
   expect(errors, 'the console stayed clean').toEqual([])
+})
+
+test.describe('at phone pixel density', () => {
+  // The other specs draw at a quarter pixel density to keep software WebGL quick. WebKit then
+  // snaps every 1 px border to a whole device pixel, 4 CSS px, which no real screen does.
+  test.use({ deviceScaleFactor: 2 })
+
+  test('feedback: the longest built-in layout name fits the top bar at phone widths', async ({
+    page,
+    probe,
+  }) => {
+    await page.goto(probe)
+    await expect(page.locator('#loading')).toBeHidden({ timeout: 90_000 })
+    // #49 The old bar fit at 390 and 540 but clipped the title on either side of 390.
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    for (const [width, height] of [
+      [540, 960],
+      [412, 915],
+      [396, 844],
+      [375, 812],
+      [360, 800],
+      [390, 844],
+    ]) {
+      const bar = await topBar(page, width, height)
+      expect(bar.text).toBe('Lichtensee')
+      expect(bar.shown, `name has room at ${width}px`).toBeGreaterThan(0)
+      expect(bar.needed, `name truncated at ${width}px`).toBeLessThanOrEqual(bar.shown + 1)
+      expect(bar.clear && bar.inside, `top bar overlaps at ${width}px`).toBe(true)
+    }
+  })
 })
