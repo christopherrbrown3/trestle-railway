@@ -228,14 +228,20 @@ try {
   // A full-length name used to remove the whole suffix, so the search for
   // a free copy name repeated the same candidate forever.
   const longest = 'L'.repeat(120)
-  const names = [longest, `${longest.slice(0, -5)} copy`, `${longest.slice(0, -7)} copy 2`]
+  const names = [
+    longest,
+    `${longest.slice(0, -5)} copy`,
+    `${longest.slice(0, -7)} copy 2`,
+    `${longest.slice(0, -7)} copy 3`,
+  ]
   await saveAs(longest, true)
+  await saveAs(undefined, true)
   await saveAs(undefined, true)
   await saveAs(undefined, true)
   const copies = await shelf()
   ok(
-    (await world()) === names[2] && names.every((name) => copies.includes(name)),
-    'B: two copies of a maximum-length name retain distinct suffixes and the original',
+    (await world()) === names[3] && names.every((name) => copies.includes(name)),
+    'B: three copies of a maximum-length name retain their numbers and the original',
   )
 
   // C. Modify Wintertal with scenery and a terrain stroke, save it, export it and reload.

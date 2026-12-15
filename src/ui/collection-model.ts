@@ -22,9 +22,16 @@ export function nameProblem(name: string): string | undefined {
 
 /** A name for a copy that does not repeat an existing one. */
 export function copyName(name: string, taken: readonly string[]) {
-  const base = name.trim().replace(/ copy(?: \d+)?$/, '')
+  const title = name.trim()
+  const match = / copy(?: (\d+))?$/.exec(title)
+  const base = title.slice(0, match?.index).trimEnd()
   const names = new Set(taken)
-  for (let n = 1; ; n++) {
+  // The stem can get shorter at each extra digit. Continue a saved copy's
+  // number even when an earlier copy had a longer stem. A hand-typed number
+  // must leave enough safe integers to step past every name on the shelf.
+  const previous = Number(match?.[1] ?? 0)
+  const start = names.has(title) && Number.isSafeInteger(previous + names.size + 1) ? previous + 1 : 1
+  for (let n = start; ; n++) {
     const suffix = n > 1 ? ` copy ${n}` : ' copy'
     // Reserve the whole suffix before shortening the stem. Truncating the
     // finished name could eat the suffix and hand back a taken name for

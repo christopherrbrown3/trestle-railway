@@ -86,6 +86,19 @@ test('a shortened stem stays whole and trimmed', () => {
   assert.equal(copyName(padded, []), `${'D'.repeat(110)}🚂 copy`)
 })
 
+test('copying the latest saved title continues the count as each extra digit shortens it', () => {
+  const original = 'T'.repeat(LIMITS.name)
+  const titles = [original]
+  for (let n = 1; n <= 101; n++) {
+    const suffix = n === 1 ? ' copy' : ` copy ${n}`
+    const next = copyName(titles[titles.length - 1], titles)
+    assert.equal(next, original.slice(0, -suffix.length) + suffix)
+    titles.push(next)
+  }
+  const enormous = 'Valley copy 9007199254740992'
+  assert.equal(copyName(enormous, [enormous, 'Valley copy']), 'Valley copy 2')
+})
+
 test('file names are safe on every system', () => {
   assert.equal(fileName('Lichtensee'), 'Lichtensee.json')
   assert.equal(fileName('A/B: "C"?'), 'A-B- -C-.json')
