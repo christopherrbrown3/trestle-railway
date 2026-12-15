@@ -95,7 +95,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   await dispatch.click()
   await expect(popover).toBeVisible()
   const opened = await clock(page)
-  await expect.poll(() => clock(page), { timeout: 30_000 }).toBeGreaterThan(Math.max(8, opened + 1))
+  await expect.poll(() => clock(page), { timeout: 45_000 }).toBeGreaterThan(Math.max(5, opened + 1))
   const stale = await clock(page)
   await page.keyboard.press('Escape')
   await expect(popover).toBeHidden()

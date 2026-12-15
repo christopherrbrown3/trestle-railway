@@ -988,6 +988,12 @@ footer {
 }
 /* On a narrow strip the layout name comes first: the chevron goes, then the mark. */
 @media (max-width: 440px) {
+  #top {
+    gap: 5px;
+  }
+  #top > .brand {
+    padding: 0 7px;
+  }
   #top .brand img {
     width: 22px;
   }
