@@ -142,15 +142,52 @@ const measure = ({ minSide }) => {
   }
 }
 
-/** The focused control's name, flagged when it has no visible ring or sits off screen. */
-const focused = () => {
-  const e = document.activeElement
-  if (!e || e === document.body) return 'body'
-  const s = getComputedStyle(e)
-  const r = e.getBoundingClientRect()
-  const ring = s.outlineStyle !== 'none' && Number.parseFloat(s.outlineWidth) > 0
-  const inView = r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
-  return `${e.getAttribute('aria-label') || e.id || e.tagName}${ring ? '' : ' [NO RING]'}${inView ? '' : ' [OFFSCREEN]'}`
+// Count each control once. Moving focus into browser chrome and around again
+// can otherwise hide skipped controls. Include enabled buttons even with tabindex=-1.
+async function surveyFocus(page, result) {
+  const controls = page.locator(
+    '#app :is(button, input, select, [role=slider], a[href], summary):visible:not(:disabled)',
+  )
+  const count = await controls.count()
+  if (!count) throw Error('No operating controls found')
+  const key = engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  result.focusKey = key
+  const step = async (chord) => {
+    await page.keyboard.press(chord)
+    const stop = await controls.evaluateAll((items) => {
+      const e = document.activeElement
+      const index = items.indexOf(e)
+      if (index < 0) return null
+      const name = e.getAttribute('aria-label') || e.id || e.tagName
+      const s = getComputedStyle(e)
+      const r = e.getBoundingClientRect()
+      const ring =
+        s.outlineStyle !== 'none' &&
+        Number.parseFloat(s.outlineWidth) > 0 &&
+        s.outlineColor !== 'rgba(0, 0, 0, 0)'
+      const inView =
+        r.left >= -0.5 &&
+        r.top >= -0.5 &&
+        r.right <= innerWidth + 0.5 &&
+        r.bottom <= innerHeight + 0.5
+      return { index, name, ring, inView }
+    })
+    if (!stop) throw Error(`Focus left the desk after ${result.focus.length} of ${count} controls`)
+    if (!stop.ring) throw Error(`Missing focus ring on ${stop.name}`)
+    if (!stop.inView) throw Error(`Offscreen focus on ${stop.name}`)
+    return stop
+  }
+  const order = []
+  for (let i = 0; i < count; i++) {
+    const { index, name } = await step(key)
+    if (order.includes(index)) throw Error(`Focus returned to ${name} before reaching every control`)
+    order.push(index)
+    result.focus.push(name)
+  }
+  for (let i = order.length - 2; i >= 0; i--) {
+    const { index } = await step(`Shift+${key}`)
+    if (index !== order[i]) throw Error(`Reverse traversal missed ${result.focus[i]}`)
+  }
 }
 
 async function survey(browser, vp, out, report) {
@@ -241,11 +278,7 @@ async function survey(browser, vp, out, report) {
       // Keyboard path from the page start: every stop should show a visible focus ring.
       await page.mouse.click(5, 5)
       await page.evaluate(() => document.activeElement?.blur())
-      for (let i = 0; i < 26; i++) {
-        await page.keyboard.press('Tab')
-        result.focus.push(await page.evaluate(focused))
-      }
-      await page.keyboard.press('Shift+Tab')
+      await surveyFocus(page, result)
       await state('focus')
     }
   } catch (e) {

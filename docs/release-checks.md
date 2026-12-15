@@ -24,6 +24,10 @@ The first [Pages run](https://github.com/christopherrbrown3/trestle-railway/acti
 
 The [portrait follow-up](workshop-review.md#first-paint-on-a-narrow-screen) tests the production build separately with a delayed or missing model sheet and delayed or missing route pictures. On the M2, local revision `7324865` passed 184 Node tests, 41 construction checks and 27 round-trip and touch checks. Chrome made three successive copies of a layout with a 120-character name while keeping the original. The build measured 16.36 MiB with 258 KiB of gzipped JavaScript.
 
+On 15 December the team packaged `4c2bb92`, which changed only Markdown from `7324865`. Rebuilding the ZIP gave the same SHA-256. All 42 app files in the extracted copy matched the manifest and the responses from its launcher. Chromium and Playwright WebKit each passed six end-to-end scenarios. WebKit, Chrome and an emulated phone each passed 15 checks against the unmodified package.
+
+In a separate Safari 27 tab, the packaged scripts passed 31 checks across the first navigation and a reload. The first picture appeared after 1,914 ms and reload took 1,805 ms. At 1680 × 871 and scale 1, 150 frame intervals per line averaged 59.4 fps at Lichtensee and 59.2 fps at Wintertal. The 95th percentile intervals were 21 and 22 ms respectively. The same temporary driver and local delivery method described below were used.
+
 ## Safari on the Mac
 
 The native check used an ordinary Safari 27 tab. A loopback server added a temporary driver to the HTML and served the production scripts, CSS and models unchanged. It compared resource origins with a blank page in the same profile. The train moved and paused, the cab rendered, a new circuit survived a page reload with its train and both switches, and Wintertal ran into the night. The driver removed its test save. Both navigations finished without game errors or additional remote origins.
