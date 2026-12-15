@@ -31,6 +31,7 @@ import { structures } from './engineering.ts'
 import { forest, grass } from './forest.ts'
 import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
+import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
@@ -177,7 +178,7 @@ class Table {
         car.setInterior(dark ? 0.93 : sky.night)
       }
       if (train.vehicles[0] === 'diesel')
-        this.weather.engine(cars[0].body, dt, train.speed, train.throttle)
+        this.weather.engine(cars[0].body, dt, train.speed, powerSetting(train))
       if (train.id === id)
         subject = {
           train,
@@ -235,6 +236,8 @@ export class Railway {
   paused = false
   building = false
   busy = false
+  /** The loading sheet still covers the table. The scene draws but no train moves. */
+  waiting = false
   closed = false
   onFrame: () => void = () => {}
   onError: (error: unknown) => void = () => {}
@@ -267,7 +270,7 @@ export class Railway {
     return this.rig.view
   }
   get running() {
-    return !this.paused && !this.building && !this.busy
+    return !this.paused && !this.building && !this.busy && !this.waiting
   }
   get clock() {
     return this.seconds
@@ -276,6 +279,11 @@ export class Railway {
     this.sky.setQuality(quality)
     this.film.setQuality(quality)
   }
+  /**
+   * Put a layout on the table. `reset` marks a different layout rather than an edit of
+   * this one: it opens running, in its own light, on its first train. Nothing about the
+   * operating state changes unless the new table commits.
+   */
   async replace(layout: Layout, reset = false) {
     const token = ++this.loadId
     this.busy = true
@@ -291,7 +299,12 @@ export class Railway {
       previous?.root.removeFromParent()
       this.table = candidate
       this.scene.add(candidate.root)
-      if (reset || !this.train) this.active = layout.trains[0]?.id ?? ''
+      const state = reset
+        ? opening(layout)
+        : continuing({ paused: this.paused, time: this.time, active: this.active }, layout)
+      this.paused = state.paused
+      this.time = state.time
+      this.active = state.active
       this.film.resize()
       this.camera.aspect = this.film.width / this.film.height
       if (reset) {

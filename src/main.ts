@@ -9,8 +9,25 @@ const canvas = el<HTMLCanvasElement>('#railway')
 const sheet = el('#loading')
 const status = el('#loading p')
 const progress = el<HTMLProgressElement>('#loading progress')
+const app = el('#app')
+/** The controls' shortcuts listen on the window. Hold them while the sheet is up. */
+const holdKeys = (e: KeyboardEvent) => {
+  if (!(e.target instanceof Node && sheet.contains(e.target))) e.stopImmediatePropagation()
+}
+/**
+ * Keep the controls out of sight, out of the accessibility tree and deaf to keys while the
+ * loading sheet covers the table, so nobody reads a speed or pauses a train they cannot see.
+ */
+function conceal(on: boolean) {
+  app.inert = on
+  app.style.visibility = on ? 'hidden' : ''
+  if (on) window.addEventListener('keydown', holdKeys, true)
+  else window.removeEventListener('keydown', holdKeys, true)
+}
+conceal(true)
 const fail = (err: unknown) => {
   console.error(err)
+  conceal(true)
   sheet.hidden = false
   sheet.classList.remove('complete')
   progress.hidden = true
@@ -35,7 +52,8 @@ async function start() {
   })
   const game = new Railway(film, maps)
   game.onError = fail
-  game.time = 0.15
+  // The table draws behind the sheet but nothing moves until the sheet has gone.
+  game.waiting = true
   // Only the browser-test build (vite --mode e2e) reaches this; production compiles it out.
   if (import.meta.env.MODE === 'e2e') testBuild(film, game)
   status.textContent = 'Preparing Lichtensee…'
@@ -47,11 +65,17 @@ async function start() {
   progress.value = 1
   canvas.dataset.ready = 'true'
   game.start()
+  // Fade the sheet, then start the railway and show its controls. Reduced motion has no
+  // fade, so the railway starts at once. A failure meanwhile keeps the sheet and the hold.
+  const fade = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 480
   requestAnimationFrame(() => {
     sheet.classList.add('complete')
     window.setTimeout(() => {
-      if (sheet.classList.contains('complete')) sheet.hidden = true
-    }, 480)
+      if (!sheet.classList.contains('complete')) return
+      sheet.hidden = true
+      game.waiting = false
+      conceal(false)
+    }, fade)
   })
 }
 /**
