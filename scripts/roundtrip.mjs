@@ -225,6 +225,19 @@ try {
     'B: the reopened copy matches the saved state after a reload',
   )
 
+  // A full-length name used to remove the whole suffix, so the search for
+  // a free copy name repeated the same candidate forever.
+  const longest = 'L'.repeat(120)
+  const names = [longest, `${longest.slice(0, -5)} copy`, `${longest.slice(0, -7)} copy 2`]
+  await saveAs(longest, true)
+  await saveAs(undefined, true)
+  await saveAs(undefined, true)
+  const copies = await shelf()
+  ok(
+    (await world()) === names[2] && names.every((name) => copies.includes(name)),
+    'B: two copies of a maximum-length name retain distinct suffixes and the original',
+  )
+
   // C. Modify Wintertal with scenery and a terrain stroke, save it, export it and reload.
   await openLayouts()
   await dialog().locator('[data-choice=builtin][data-id=wintertal]').click()
