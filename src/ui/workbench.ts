@@ -1,6 +1,6 @@
 import { Aperture, Camera, CircleHelp, EyeOff, Save, Settings2 } from 'lucide'
 import { type Quality, qualityLevels } from '../view/camera-film.ts'
-import { gestures, views } from '../view/cameras.ts'
+import { gestures, type View, viewNames, views } from '../view/cameras.ts'
 import type { Railway } from '../view/railway.ts'
 import { Collection } from './collection.ts'
 import { control, el, icon, lightName, Panels, safe, saveBlob } from './common.ts'
@@ -22,16 +22,26 @@ const keys: Record<string, string> = {
   '?': 'help',
   c: 'cycle',
 }
+const cameraNotes: Record<View, string> = {
+  follow: 'Chase the train from behind',
+  cab: 'Ride along in the cab',
+  trackside: 'Watch the train go by',
+  overview: 'Look down on the whole layout',
+  macro: 'Study the details up close',
+}
 const help = [
   ['Drag', 'Orbit or look around the cab'],
   ['Pinch or scroll', 'Zoom the lens'],
   ['Two fingers or Shift + drag', 'Pan in overview or close-up'],
-  ['1 – 5', 'Choose a camera'],
+  ...views.map((view, i) => [`${i + 1} ${viewNames[view]}`, cameraNotes[view]]),
+  ['C', 'Cycle through the cameras'],
   ['↑ ↓', 'Adjust throttle'],
   ['← →', 'Reverse or forward'],
   ['Space', 'Pause or resume'],
   ['B', 'Apply or release brakes'],
-  ['W · L · M', 'Horn, headlights, sound'],
+  ['W', 'Sound the horn'],
+  ['L', 'Headlights on or off'],
+  ['M', 'Sound on or off'],
   ['P', 'Save a clean photograph'],
   ['H · Esc', 'Hide or restore controls'],
 ]
@@ -173,9 +183,12 @@ export class Workbench {
         return this.settings()
       case 'help': {
         const rows = game.building ? buildHelp : help
+        const tail = game.building
+          ? 'Every change can be undone. Run returns to the trains where you left them.'
+          : 'Sound starts when you turn it on or use the horn. Choose a train with Trains and switches at the bottom right; it names the train you drive. Tapping the ground only recentres the Overview or Close-up; it does not pick a train. Close this dialog and tap the scene: hidden controls return and the keys answer.'
         return panels.open(
           game.building ? 'Building' : 'Controls',
-          `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${game.building ? 'Every change can be undone. Run returns to the trains where you left them.' : 'Sound starts when you turn it on or use the horn. Tap the scene to bring hidden controls back.'}</p>`,
+          `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>`,
         )
       }
       case 'layouts':
