@@ -113,6 +113,20 @@ const tap = (key) => page.locator(`[data-action="${key}"]`).tap()
 const gallery = () => page.locator('#modal [data-collection=browse]').waitFor()
 const cards = '#modal .gallery:first-of-type .frame'
 const plates = '.ed-tray, .ed-palette:first-child > button:nth-child(-n+3)'
+async function useEdgePlate(end) {
+  const tray = page.locator('.ed-shelf')
+  const buttons = tray.locator('.ed-palette button')
+  assert.equal(await buttons.count(), 17)
+  const item = end ? buttons.last() : buttons.first()
+  await item.scrollIntoViewIfNeeded()
+  await item.tap()
+  assert.equal(await item.getAttribute('aria-pressed'), 'true')
+  const [frame, plate] = await Promise.all([tray.boundingBox(), item.boundingBox()])
+  assert(
+    frame && plate && plate.x >= frame.x - 1 && plate.x + plate.width <= frame.x + frame.width + 1,
+    'Selected plate is clipped by the scrolling shelf',
+  )
+}
 async function closeGallery() {
   await page.keyboard.press('Escape')
   await page.locator('#modal').waitFor({ state: 'hidden' })
@@ -151,6 +165,9 @@ try {
     plates,
     4,
   )
+  await useEdgePlate(true)
+  const last = await capture('scenery-end', '.ed-palette:last-child button:last-child')
+  await useEdgePlate(false)
   await tap('layouts')
   await gallery()
   if (!missing)
@@ -170,7 +187,8 @@ try {
   assert.deepEqual(errors, [])
   for (const sample of [...track, scenery, nextScenery])
     assert(sample.bright > 0.005, 'Build controls painted black')
-  for (const sample of [...marks, ...models]) assert(sample.edges > 12, 'Empty scenery plate')
+  for (const sample of [...marks, ...models, ...last])
+    assert(sample.edges > 12, 'Empty scenery plate')
   for (const sample of loaded)
     assert(sample.mean > 40 && sample.contrast > 5, 'Missing final artwork')
   for (const sample of pending)
