@@ -66,12 +66,10 @@ import {
 import { Session } from '../editor/session.ts'
 import { BRUSHES, type Brush as BrushKind, SIZES, type Size, sculpt } from '../editor/terrain.ts'
 import {
-  type Consist,
   moveTrain,
   placeTrain,
   reformTrain,
   removeTrain,
-  STARTER,
   trainLength,
   trainOf,
   turnTrain,
@@ -91,6 +89,7 @@ import { abs, clamp, cos, hypot, PI, sin } from '../world/math.ts'
 import { type Kind, type Layout, objects, type Placement } from '../world/types.ts'
 import { control, el, icon, type Panels, safe } from './common.ts'
 import { configureTrain } from './consist.ts'
+import { blankDraft, COLOR, type Draft, placedName, sameDraft, vehicleSvg } from './consist-model.ts'
 import type { Desk } from './desk.ts'
 import { type Mark, Overlay, type Projection, type Tone } from './editor-overlay.ts'
 import './editor.css'
@@ -109,7 +108,7 @@ const HINTS: Record<Tool, string> = {
     'Drag to lay track, or tap both ends. Start on a line for a junction; cross one for a diamond.',
   scenery: 'Tap or drag to place. Stations and platforms turn to face the nearest line.',
   terrain: 'Drag across the ground. Flatten levels to the height where you start.',
-  trains: 'Tap a line to set a train down. Drag along the track to choose the spot.',
+  trains: 'Tap or drag along a line to set the next train down. Tap a train to edit it.',
 }
 const STRUCTURES: [Structure, string][] = [
   ['ground', 'Ground'],
@@ -221,8 +220,13 @@ export class Editor {
   private yaw?: number
   private brush: BrushKind = 'raise'
   private size: Size = 'medium'
-  /** The consist the trains tool sets down next. */
-  private consist: Required<Consist> = { name: 'Valley local', vehicles: STARTER, color: '#b72724' }
+  /**
+   * The design the trains tool sets down next. It is a template, not a train on
+   * the layout, and starts afresh whenever a different layout opens.
+   */
+  private consist: Draft = blankDraft()
+  /** Counts layouts opened, so a dialog left over from an earlier one cannot set the template. */
+  private opened = 0
   private snap = true
   private anchor?: RailSpot
   private press?: Press
@@ -335,6 +339,8 @@ export class Editor {
   loaded(build: boolean) {
     this.cancel()
     this.selection = undefined
+    this.consist = blankDraft()
+    this.opened++
     this.session.clear()
     if (build) {
       if (this.game.building) this.frameBoard()
@@ -513,9 +519,29 @@ export class Editor {
         this.size = arg as Size
         return this.render()
       case 'consist': {
-        const chosen = await configureTrain(this.panels)
-        if (chosen) this.consist = chosen
-        return this.render()
+        const opened = this.opened
+        const chosen = await configureTrain(this.panels, this.consist, false)
+        // A different layout opened while the dialog was up; its own starter stands.
+        if (!chosen || this.opened !== opened) return this.render()
+        this.consist = chosen
+        this.render()
+        const placed = placedName(chosen.name, game.layout.trains)
+        this.panels.toast(
+          game.layout.network.tracks.length
+            ? `Tap a line to set ${placed} down.`
+            : `Lay some track, then tap it to set ${placed} down.`,
+        )
+        return
+      }
+      case 'pick': {
+        // A train listed in the Trains tray, chosen to inspect or edit.
+        const train = game.layout.trains[Number(arg)]
+        if (!train) return this.render()
+        // Read before the tray redraws and the chosen button is gone.
+        const keyed = trigger?.matches(':focus-visible')
+        this.select({ kind: 'train', id: train.id })
+        if (keyed) this.tray.querySelector<HTMLElement>('[data-action=ed-train-edit]')?.focus()
+        return
       }
       case 'view':
         if (arg === 'tilt') {
@@ -582,13 +608,15 @@ export class Editor {
         const id = sel.id
         if (arg === 'turn') return this.commit((d) => turnTrain(d, id))
         if (arg === 'edit') {
-          const chosen = await configureTrain(this.panels, trainOf(game.layout, id))
-          if (chosen) return this.commit((d) => reformTrain(d, id, chosen))
+          const chosen = await configureTrain(this.panels, trainOf(game.layout, id), true)
+          // Confirming without a change leaves the train and the undo history alone.
+          const current = game.layout.trains.find((t) => t.id === id)
+          if (chosen && !(current && sameDraft(chosen, current)))
+            return this.commit((d) => reformTrain(d, id, chosen))
         }
         return
       }
     }
-    void trigger
   }
 
   // Interaction
@@ -1511,8 +1539,29 @@ export class Editor {
           )
           .join('')}</div></div>${hint}`
       case 'trains':
-        return `<div class="ed-row"><div class="ed-consist"><strong>${safe(this.consist.name)}</strong><small>${safe(this.describe(this.consist.vehicles))}</small></div>${control('ed-consist', 'Choose the next train', TrainFront, 'Change', 'class="ed-plain"')}</div>${hint}`
+        return empty
+          ? `${this.starter()}${this.nextTrain()}<p class="ed-hint">Start with a circuit or lay track, then tap a line to set the next train down.</p>`
+          : `${this.nextTrain()}${hint}`
     }
+  }
+
+  /**
+   * The Trains tray: the design placed next, labelled as such, and the trains
+   * already on the layout, each a way to select and edit it.
+   */
+  private nextTrain() {
+    const { consist } = this
+    const trains = this.game.layout.trains
+    const color = COLOR.test(consist.color) ? consist.color : '#b72724'
+    const next = `<div class="ed-row"><div class="ed-next"><span class="ed-next-art">${vehicleSvg(consist.vehicles[0], color, 26)}</span><div class="ed-consist"><small class="ed-kicker">Next train to place</small><strong>${safe(placedName(consist.name, trains))}</strong><small>${safe(this.describe(consist.vehicles))}</small></div></div>${control('ed-consist', 'Choose the next train', TrainFront, 'Change', 'class="ed-plain"')}</div>`
+    if (!trains.length) return next
+    const picks = trains
+      .map(
+        (t, i) =>
+          `<button type="button" class="ed-plain ed-more ed-pick" data-action="ed-pick-${i}" aria-label="Select ${safe(t.name)}" title="Select ${safe(t.name)}"><i style="--livery:${COLOR.test(t.color) ? t.color : '#b72724'}"></i><span>${safe(t.name)}</span></button>`,
+      )
+      .join('')
+    return `${next}<div class="ed-row ed-placed" role="group" aria-label="Trains on this layout"><span class="ed-note">On the layout</span>${picks}</div>`
   }
 
   private inspector(sel: Target) {

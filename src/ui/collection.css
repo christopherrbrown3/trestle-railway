@@ -286,7 +286,12 @@ button.loading .card-title::before {
   margin-top: 4px;
 }
 
-/* Consist assembly */
+/* Consist assembly. The dialog opens over a bright board, often snow, so its
+   casing is fully opaque from the first frame, even when that frame is slow. */
+#modal:has(> .consist) {
+  --case: #11221e;
+  --entry-opacity: 1;
+}
 .consist fieldset {
   border: none;
   margin: 0;
