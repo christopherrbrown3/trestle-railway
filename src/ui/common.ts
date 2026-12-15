@@ -103,6 +103,12 @@ export class Panels {
       this.notify.hidden = true
     }, duration)
   }
+  /** Hide the notice early, only if it still shows this message. */
+  clear(message: string) {
+    if (this.notify.textContent !== message) return
+    window.clearTimeout(this.timer)
+    this.notify.hidden = true
+  }
   dismiss(focus = false) {
     this.pop.hidden = true
     this.pop.replaceChildren()

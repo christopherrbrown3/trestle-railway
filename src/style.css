@@ -866,9 +866,10 @@ footer {
   #top > * {
     flex: none;
   }
+  /* The fixed controls keep their size and the layout name takes the rest of the strip. */
   #top > .brand {
     flex: 0 1 auto;
-    max-width: 35%;
+    min-width: 0;
     padding: 0 9px;
   }
   .brand span {
@@ -977,8 +978,21 @@ footer {
     height: 51px;
     width: 51px;
   }
-  #top .brand {
-    max-width: 35%;
+  .fader {
+    margin: 0 2px;
+    min-width: 67px;
+  }
+  .utils button {
+    min-width: 36px;
+  }
+}
+/* On a narrow strip the layout name comes first: the chevron goes, then the mark. */
+@media (max-width: 440px) {
+  #top {
+    gap: 5px;
+  }
+  #top > .brand {
+    padding: 0 7px;
   }
   #top .brand img {
     width: 22px;
@@ -986,12 +1000,10 @@ footer {
   #top .brand svg {
     display: none;
   }
-  .fader {
-    margin: 0 2px;
-    min-width: 67px;
-  }
-  .utils button {
-    min-width: 36px;
+}
+@media (min-width: 355px) and (max-width: 389px) {
+  #top .brand img {
+    display: none;
   }
 }
 @media (max-width: 354px) {
