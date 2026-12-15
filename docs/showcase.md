@@ -13,4 +13,10 @@ Use the project dependencies from `npm ci`, a local installation of Google Chrom
 3. Review `output/cinema/Trestle.mp4`. The output is 1,320 frames at 1920 × 1080, H.264 with stereo AAC at 48 kHz. If only the sound has changed, `node scripts/showcase.mjs --remix` reuses `picture.mp4`. Keep the same shot list, camera motion, timing and renderer for a remix.
 4. Decode the complete result with `ffmpeg -v error -i output/cinema/Trestle.mp4 -map 0:v -map 0:a -f null -`. Check the horn, changes of perspective and closing fade, then attach the reviewed MP4 to a private release.
 
+## A ten second GIF
+
+The README opens with a silent ten second cut of four shots. The red electric crosses the viaduct, the arches reflect in the river, and the train runs past the station. Then the diesel passes the Wintertal village and the title fades in. Run `node scripts/showcase.mjs --teaser` with Google Chrome and [gifski](https://gif.ski/) installed. Set the `GIFSKI` environment variable if gifski is outside the shell's search path. Add `--proof` for three stills per shot.
+
+The recorder draws each frame at 1920 × 1080, halves it in the page and saves 157 PNG frames at 15 fps under `output/teaser/frames/`. It then writes two GIFs with quality 80 and lossy and motion quality 55. `Trestle-720.gif` is about 8 MB and becomes `docs/gallery/trestle.gif`. `Trestle-960.gif` is about 13 MB, below the 15 MB GIF limit on X, and is for sharing. Only the 720 px copy is committed.
+
 The recording and intermediates stay out of source control and the public site. See [Light on the water](water.md) for a still and an isolated comparison of reflected scenery.
