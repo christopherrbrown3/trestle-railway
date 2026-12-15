@@ -59,6 +59,27 @@ export function copyDraft(train: Draft): Draft {
   return { name: train.name, vehicles: [...train.vehicles], color: train.color }
 }
 
+/** True when confirming would leave the train exactly as it was. */
+export function sameDraft(a: Draft, b: Draft) {
+  return (
+    a.name.trim() === b.name.trim() &&
+    a.color.toLowerCase() === b.color.toLowerCase() &&
+    a.vehicles.length === b.vehicles.length &&
+    a.vehicles.every((kind, i) => kind === b.vehicles[i])
+  )
+}
+
+/**
+ * The name a placed train will carry. A name already on the layout gets the
+ * next free number, as the editor does when it sets the train down.
+ */
+export function placedName(name: string, trains: readonly Pick<Train, 'name'>[]) {
+  const taken = new Set(trains.map((t) => t.name))
+  let placed = name
+  for (let k = 2; taken.has(placed); k++) placed = `${name} ${k}`
+  return placed
+}
+
 /** Length over couplers in metres. */
 export function consistLength(vehicles: readonly Vehicle[]) {
   return vehicles.reduce((sum, kind) => sum + STOCK[kind].length, 0)
