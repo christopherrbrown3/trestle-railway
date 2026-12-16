@@ -1,7 +1,8 @@
-import { Aperture, Camera, CircleHelp, EyeOff, Save, Settings2 } from 'lucide'
+import { Aperture, Camera, CircleHelp, ClipboardCopy, EyeOff, Info, Save, Settings2 } from 'lucide'
 import { Vector3 } from 'three'
 import { trainAt } from '../editor/pick.ts'
 import type { Point } from '../rail/index.ts'
+import { build, reportText, shortCommit, versionLabel } from '../version.ts'
 import { type Quality, qualityLevels } from '../view/camera-film.ts'
 import { gestures, type View, viewNames, views } from '../view/cameras.ts'
 import type { Railway } from '../view/railway.ts'
@@ -55,6 +56,11 @@ const notes = {
   fine: 'Full lens effects at up to 2.9 megapixels. Water reflects the railway where supported.',
   studio:
     'Sharper shadows and up to 5.1 megapixels, with live water reflections where supported. Best for photographs.',
+}
+
+/** The quiet build line at the foot of the Controls guide, with the way to the details. */
+function versionFooter() {
+  return `<footer class="build"><span data-version>Trestle ${safe(versionLabel(build))}</span><button type="button" data-action="about">${icon(Info, 18)}<span>About and bug report</span></button></footer>`
 }
 
 export class Workbench {
@@ -175,6 +181,63 @@ export class Workbench {
       this.desk.sync()
     }
   }
+  /** The build line, the details a bug report needs and a button that copies them. */
+  private about() {
+    const report = this.report()
+    const built = build.builtAt
+      ? build.builtAt.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')
+      : 'Unknown'
+    this.panels.open(
+      'About Trestle',
+      `<p class="build" data-version>Trestle ${safe(versionLabel(build))}</p>
+ <dl><div><dt>Version</dt><dd>${safe(build.version)}</dd></div><div><dt>Commit</dt><dd>${safe(shortCommit(build.commit))}${build.modified ? ' with changes' : ''}</dd></div><div><dt>Built</dt><dd>${safe(built)}</dd></div></dl>
+ <h3>Bug report details</h3>
+ <p>Paste these at the top of a defect report. They name this build, the browser, the screen and the graphics card. They contain no layouts or personal files.</p>
+ <textarea id="report" readonly rows="${report.split('\n').length}" aria-label="Bug report details" spellcheck="false">${safe(report)}</textarea>
+ <footer><p id="copied" role="status"></p><button type="button" class="primary" data-action="copy-report">${icon(ClipboardCopy, 18)}<span>Copy details for a bug report</span></button></footer>`,
+    )
+  }
+  /** Everything a developer asks for first, as plain text. */
+  report() {
+    const { game } = this
+    const gl = game.film.renderer.getContext()
+    const debug = gl.getExtension('WEBGL_debug_renderer_info')
+    const renderer = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    return reportText(build, {
+      url: `${location.origin}${location.pathname}`,
+      userAgent: navigator.userAgent,
+      touchPoints: navigator.maxTouchPoints,
+      screen: { width: screen.width, height: screen.height },
+      viewport: { width: innerWidth, height: innerHeight },
+      pixelRatio: devicePixelRatio,
+      quality: presets[game.film.quality],
+      renderer,
+      layout: game.layout.name,
+      camera: viewNames[game.view],
+      building: game.building,
+    })
+  }
+  /**
+   * Copies through the clipboard API, or by selecting the text where that is refused, and
+   * says which happened. The text stays selectable in the dialog either way.
+   */
+  private async copyReport() {
+    const area = el<HTMLTextAreaElement>('#report')
+    const status = el('#copied')
+    area.value = this.report()
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(area.value)
+      copied = true
+    } catch {
+      area.focus()
+      area.select()
+      copied = document.execCommand('copy')
+    }
+    status.textContent = copied
+      ? 'Copied. Paste the details into your report.'
+      : 'Copying was refused. Select the details above and copy them.'
+  }
   private async action(cmd: string, trigger?: HTMLElement) {
     const { game, panels, desk } = this
     switch (cmd) {
@@ -193,6 +256,8 @@ export class Workbench {
               control('hide', 'Hide controls', EyeOff, 'Hide controls'),
               control('settings', 'Picture settings', Settings2, 'Picture settings'),
               control('help', 'Controls', CircleHelp, 'Controls'),
+              control('about', 'About and bug report', Info, 'About and bug report'),
+              `<p class="build" data-version>Trestle ${safe(versionLabel(build))}</p>`,
             ].join(''),
           )
         return
@@ -205,9 +270,13 @@ export class Workbench {
           : 'Sound starts when you turn it on or use the horn. Tap a train to drive it, or choose one with Trains and switches at the bottom right, which names the train you drive. In Overview and Close-up, tapping the ground recentres the view. Close this dialog and tap the scene: hidden controls return and the keys answer.'
         return panels.open(
           game.building ? 'Building' : 'Controls',
-          `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>`,
+          `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>${versionFooter()}`,
         )
       }
+      case 'about':
+        return this.about()
+      case 'copy-report':
+        return this.copyReport()
       case 'layouts':
         panels.dismiss()
         return this.collection.browse()

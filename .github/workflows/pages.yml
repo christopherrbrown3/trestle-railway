@@ -1,5 +1,6 @@
 name: Publish Trestle
-# Manual only. Publishes the production build of one reviewed main revision to GitHub Pages.
+# Manual only. Publishes the production build of one reviewed main revision to GitHub Pages,
+# then tags that revision v<package.json version> and writes its GitHub Release.
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +19,9 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      previous: ${{ steps.tag.outputs.previous }}
     steps:
       - name: Confirm the revision
         env:
@@ -34,6 +38,9 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      # Keep main's tag check, since an older revision may predate it.
+      - name: Keep the tag check from main
+        run: cp scripts/release-tag.mjs "$RUNNER_TEMP/release-tag.mjs"
       - name: Check out the revision from main
         env:
           REVISION: ${{ inputs.revision }}
@@ -50,9 +57,39 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      # One version names one commit: refuse before building if v<version> names another.
+      - name: Choose the release tag
+        id: tag
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: node "$RUNNER_TEMP/release-tag.mjs" "$REVISION"
       - run: npm ci
       - run: npm audit --audit-level=high
+      # Only this build drops -dev from the version it stamps.
       - run: npm run verify
+        env:
+          TRESTLE_RELEASE: 'true'
+      - name: Check the stamped version
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs'
+            const stamp = JSON.parse(readFileSync('dist/version.json', 'utf8'))
+            const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+            const html = readFileSync('dist/index.html', 'utf8')
+            const line = version + ' (' + process.env.REVISION.slice(0, 7) + ')'
+            const problems = [
+              stamp.version !== version && 'version ' + stamp.version,
+              stamp.commit !== process.env.REVISION && 'commit ' + stamp.commit,
+              stamp.modified !== false && 'modified files',
+              !html.includes('<meta name=\"trestle-version\" content=\"' + line + '\">') && 'meta tag',
+            ].filter(Boolean)
+            if (problems.length) {
+              console.error('::error::dist/version.json or index.html is wrong: ' + problems.join(', '))
+              process.exit(1)
+            }
+            console.log('Trestle ' + line)"
       - name: Check the production build
         run: |
           # The package rules refuse dotfiles, symbolic links, source maps and unknown types.
@@ -68,7 +105,7 @@ jobs:
       - name: Record checksums
         run: |
           {
-            echo "### $(git rev-parse HEAD)"
+            echo "### Trestle $(node -p "require('./dist/version.json').version") $(git rev-parse HEAD)"
             echo '```'
             (cd dist && find . -type f | sort | sed 's|^\./||' | xargs shasum -a 256)
             echo '```'
@@ -91,3 +128,40 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  # Runs only after a successful deploy. It alone may write to the repository, and only to
+  # create the release tag and its GitHub Release. It checks out nothing and runs no project code.
+  release:
+    needs: [build, deploy]
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the published revision and write its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ inputs.revision }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+        shell: bash
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The build chose no tag"; exit 1; }
+          [[ -z "$PREVIOUS" || "$PREVIOUS" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          # Check again: a tag made since the build must still name this revision. Never move one.
+          if ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>/dev/null); then
+            read -r kind sha <<< "$ref"
+            [ "$kind" = tag ] && sha=$(gh api "repos/$GH_REPO/git/tags/$sha" --jq .object.sha)
+            test "$sha" = "$REVISION" || { echo "::error::$TAG names $sha, not $REVISION"; exit 1; }
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Republished $REVISION. $TAG and its release already exist."
+            exit 0
+          fi
+          args=(--target "$REVISION" --title "Trestle ${TAG#v}" --generate-notes)
+          [ -n "$PREVIOUS" ] && args+=(--notes-start-tag "$PREVIOUS")
+          gh release create "$TAG" "${args[@]}" \
+            --notes "Published to https://trestle.christopherbrown.ai/ from $REVISION."
+          echo "### Tagged $TAG on $REVISION" >> "$GITHUB_STEP_SUMMARY"

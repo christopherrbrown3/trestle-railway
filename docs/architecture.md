@@ -32,6 +32,8 @@ Built-in and saved layouts are plain data with one schema. Nodes join straight a
 
 The static build is budgeted at 28 MiB in total, 6 MiB per file and 480 KiB of gzipped JavaScript. `npm run build` enforces this.
 
+Every build stamps its version from `package.json`, its full commit and its build time into the app, `version.json` and a `trestle-version` meta tag. `src/version.ts` formats the line `1.1.0 (ff38ab6)` and the bug report text. Only Publish Trestle builds without `-dev`. [Versions](package.md#versions) gives the policy and the release steps.
+
 ## Testing
 
 `npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium. Run `npm run e2e` locally for Chromium and WebKit.
@@ -48,7 +50,7 @@ Start a session with `git fetch origin`, `git worktree list`, `gh pr list` and `
 - Keep this guide and [the user guide](guide.md) in step with the interface. Describe only what the current build does.
 - Record every downloaded asset with author, link, license and changes in [assets](assets.md). Never ship reference photos.
 - Package with `node scripts/release.mjs` after `npm run verify`. Keep release packages local. Do not attach them to a public release.
-- Publish the public site only by running **Publish Trestle** by hand with the full SHA of a reviewed `main` commit that passed its checks. Roll back by running it with an earlier SHA. Never add a push or tag trigger, and never publish a branch build, sourcemaps or review files.
+- Publish the public site only by running **Publish Trestle** by hand with the full SHA of a reviewed `main` commit that passed its checks. Bump the version in the pull request first. The run tags the SHA `v<version>` and refuses a version already tagged on another commit. Roll back by running it with an earlier released SHA. Never add a push or tag trigger, and never publish a branch build, sourcemaps or review files.
 
 Blender runs in isolated background mode with a factory scene. The editable rolling stock is generated from the Blender programs in `tools/stock`. Neither Blender nor a model service is required to run Trestle.
 
