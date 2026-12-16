@@ -1,5 +1,5 @@
 import { BoxGeometry, Color, Group, Vector2 } from 'three'
-import { GAUGE, type Network } from '../rail/types.ts'
+import { GAUGE, type Network, type Point } from '../rail/types.ts'
 import type { Alignment } from '../world/field.ts'
 import { cos, max, min, PI, random, smooth } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
@@ -48,20 +48,83 @@ function railSection(web: Surface, cap: Surface, a: Frame, b: Frame, f: number, 
     extrusion(web, a, b, f + s * 0.074, -0.132, f + s * 0.074, -0.149, 0, 1, iron)
   }
 }
+/**
+ * A mast stands at least this far from the centre of every line. The stock is about 2.5 m
+ * wide at the sill, so this leaves room for the mast's foot and a train's swing on a curve.
+ */
+export const MAST_CLEARANCE = 1.9
+/** Lines this far above or below a mast's foot cannot meet it. */
+const MAST_REACH = 6.5
+/**
+ * The side of its line each catenary mast stands on, one per span, or null where no mast
+ * stands. Masts stand on the left unless that would put them in another line's way, as
+ * where a loop leaves the main line, and then on the right. A mast with neither side clear
+ * is left out and its neighbours carry the wire.
+ */
+export function mastSides(network: Network, graph: Alignment) {
+  const degrees = new Map<string, number>()
+  for (const track of network.tracks)
+    for (const id of [track.a, track.b]) degrees.set(id, (degrees.get(id) ?? 0) + 1)
+  // Every centre line, sampled every half metre and filed on a 4 m grid.
+  const cell = 4
+  const grid = new Map<string, Point[]>()
+  const key = (x: number, z: number) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`
+  for (const track of network.tracks) {
+    const { sample, length } = roadbed(graph, track)
+    const n = max(1, Math.ceil(length / 0.5))
+    for (let i = 0; i <= n; i++) {
+      const { x, y, z } = sample((length * i) / n).origin
+      const k = key(x, z)
+      const list = grid.get(k)
+      if (list) list.push({ x, y, z })
+      else grid.set(k, [{ x, y, z }])
+    }
+  }
+  const clear = (p: Point) => {
+    const cx = Math.floor(p.x / cell),
+      cz = Math.floor(p.z / cell)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++)
+        for (const c of grid.get(`${cx + dx},${cz + dz}`) ?? [])
+          if (Math.abs(c.y - p.y) < MAST_REACH && Math.hypot(c.x - p.x, c.z - p.z) < MAST_CLEARANCE)
+            return false
+    return true
+  }
+  const sides = new Map<string, (number | null)[]>()
+  for (const track of network.tracks) {
+    const { sample, length } = roadbed(graph, track)
+    const spans = Math.ceil(length / 21)
+    const reach = track.structure === 'bridge' ? 2.02 : 2.35
+    const row: (number | null)[] = []
+    for (let i = 0; i < spans; i++) {
+      // Tunnels carry the wire from the roof, and a junction keeps its throat clear.
+      if (track.structure === 'tunnel' || (i === 0 && (degrees.get(track.a) ?? 0) > 2)) {
+        row.push(null)
+        continue
+      }
+      const t = sample((length * i) / spans)
+      row.push([-reach, reach].find((side) => clear(at(t, side))) ?? null)
+    }
+    sides.set(track.id, row)
+  }
+  return sides
+}
 function mast(masts: Batch, t: Frame, side: number) {
   const green = 0x56635b
   const high = 6.48
   const foot = -0.48
+  // The arms reach from the mast to the wire over the track, from either side.
+  const k = Math.sign(side)
   masts.put(at(t, side, (high + foot) * 0.5), 0.14, high - foot, 0.165, green, t.rotation)
   masts.put(at(t, side, foot + 0.33), 0.39, 0.77, 0.38, 0x887e67, t.rotation)
   masts.put(at(t, side, high), 0.21, 0.105, 0.21, 0x484442, t.rotation)
   for (const j of [-1, 1]) {
     masts.put(at(t, side, 3, j * 0.073), 0.035, 6.46, 0.245, 0x74837b, t.rotation)
   }
-  masts.bar(at(t, side, 5.8), at(t, -0.27, 6.19), 0.075, green)
-  masts.bar(at(t, side, 5.84), at(t, 0.02, 5.1), 0.06, green)
+  masts.bar(at(t, side, 5.8), at(t, 0.27 * k, 6.19), 0.075, green)
+  masts.bar(at(t, side, 5.84), at(t, -0.02 * k, 5.1), 0.06, green)
   masts.bar(at(t, side, 4.3), at(t, side * 0.27, 6.07), 0.05, green)
-  masts.bar(at(t, -0.12, 6.14), at(t, 0.05, 5), 0.033, 0x51493c)
+  masts.bar(at(t, 0.12 * k, 6.14), at(t, -0.05 * k, 5), 0.033, 0x51493c)
   for (const h of [5.78, 5.98, 6.15]) {
     masts.put(at(t, 0, h), 0.135, 0.092, 0.135, 0x633628, t.rotation)
   }
@@ -92,6 +155,7 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
   for (const track of network.tracks)
     for (const id of [track.a, track.b]) degrees.set(id, (degrees.get(id) ?? 0) + 1)
   const junction = (id: string) => (degrees.get(id) ?? 0) > 2
+  const masts = electrified ? mastSides(network, graph) : undefined
   let index = 0
   for (const track of network.tracks) {
     const { sample, length } = roadbed(graph, track)
@@ -192,12 +256,13 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
     if (degrees.get(track.b) === 1) buffer(metal, sample(length, -1))
     if (electrified) {
       const spans = Math.ceil(length / 21)
-      const side = bridge ? -2.02 : -2.35
+      const sides = masts?.get(track.id) ?? []
       let prev = sample(0),
         prevY = 6.14
       for (let i = 0; i < spans; i++) {
         const m = sample((length * i) / spans)
-        if (!tunnel && (!junction(track.a) || i > 0)) mast(metal, m, side)
+        const side = sides[i]
+        if (side != null) mast(metal, m, side)
         for (let j = 1; j <= 8; j++) {
           const t = sample(((i + j / 8) * length) / spans)
           const y = 5.86 + 0.28 * cos((j / 4) * PI)
