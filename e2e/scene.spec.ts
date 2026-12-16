@@ -34,14 +34,18 @@ test('tapping a train drives it, and hidden controls say how to come back', asyn
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await page.getByRole('button', { name: 'Camera' }).click()
   await page.getByRole('button', { name: /^Overview/ }).click()
-  // Wait for the camera to settle over the board before aiming at the parked train.
+  // Wait for the camera to settle over the board before aiming at the parked train. The
+  // flight takes a second of animation, which software graphics on CI stretch to many more.
   await expect
-    .poll(async () => {
-      const a = await other(page)
-      await frames(page, 2)
-      const b = await other(page)
-      return Math.hypot(a.x - b.x, a.y - b.y)
-    })
+    .poll(
+      async () => {
+        const a = await other(page)
+        await frames(page, 2)
+        const b = await other(page)
+        return Math.hypot(a.x - b.x, a.y - b.y)
+      },
+      { timeout: 90_000 },
+    )
     .toBeLessThan(1)
   const target = await other(page)
   await page.mouse.click(target.x, target.y)
