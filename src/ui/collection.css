@@ -448,6 +448,22 @@ button.loading .card-title::before {
     transform: translateY(-1px);
   }
 }
+/* High contrast modes replace colours with system ones. Keep the livery swatches painted,
+   and mark the chosen locomotive and livery with the system highlight. */
+@media (forced-colors: active) {
+  .swatches [role="radio"] {
+    forced-color-adjust: none;
+  }
+  .tile[aria-checked="true"],
+  .swatches [role="radio"][aria-checked="true"] {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  /* Inside the tile, so the ring stays clear of the heading below it. */
+  .tile[aria-checked="true"] {
+    outline-offset: -6px;
+  }
+}
 .swatch-custom {
   position: relative;
   display: inline-flex;
