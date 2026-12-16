@@ -33,7 +33,7 @@ Move the **Throttle** to set power. The dial shows the speed in scale km/h. Use 
 
 **Brake** slows the train to a stop and holds it there. It sets the throttle to 0%. Releasing the brake leaves power at zero. To move off, raise the throttle. This also releases the brake.
 
-Tap the train name at the bottom right to open **Trains and switches**. Choose the train you want to drive from the list. In Overview and Close-up, tapping the scenery centres the view on that spot.
+Tap a train in the scene to drive it. Trestle names the train in a notice and at the bottom right. You can also tap the train name at the bottom right to open **Trains and switches** and choose from the list. In Overview and Close-up, tapping the scenery centres the view on that spot.
 
 Use the same list to change a switch between routes A and B. If a train is on the switch, the row explains why it is locked. You can change the route once the last car clears.
 

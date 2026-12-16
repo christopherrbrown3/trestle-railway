@@ -1,4 +1,7 @@
 import { Aperture, Camera, CircleHelp, EyeOff, Save, Settings2 } from 'lucide'
+import { Vector3 } from 'three'
+import { trainAt } from '../editor/pick.ts'
+import type { Point } from '../rail/index.ts'
 import { type Quality, qualityLevels } from '../view/camera-film.ts'
 import { gestures, type View, viewNames, views } from '../view/cameras.ts'
 import type { Railway } from '../view/railway.ts'
@@ -87,6 +90,7 @@ export class Workbench {
       tap: (x, y) => {
         if (this.desk.reveal()) return
         if (game.building) editor.tap(x, y)
+        else if (this.drive(x, y)) return
         else if (game.rig.free) {
           const p = game.ground(x, y)
           if (p) game.rig.center(p)
@@ -101,6 +105,19 @@ export class Workbench {
   frame() {
     this.desk.frame()
     this.editor.frame()
+  }
+  /** A tap on a train in the running scene puts that train on the controller. */
+  private drive(x: number, y: number) {
+    const { game } = this
+    const project = (p: Point) => game.project(new Vector3(p.x, p.y, p.z))
+    const id = trainAt(game.layout, game.graph, project, x, y)
+    const train = game.layout.trains.find((t) => t.id === id)
+    if (!train) return false
+    game.active = train.id
+    this.panels.dismiss()
+    this.desk.sync()
+    this.panels.toast(`Driving ${train.name}`)
+    return true
   }
   private shortcut(e: KeyboardEvent) {
     if (this.panels.dialog.open) return
@@ -185,7 +202,7 @@ export class Workbench {
         const rows = game.building ? buildHelp : help
         const tail = game.building
           ? 'Every change can be undone. Run returns to the trains where you left them.'
-          : 'Sound starts when you turn it on or use the horn. Choose a train with Trains and switches at the bottom right; it names the train you drive. Tapping the ground only recentres the Overview or Close-up; it does not pick a train. Close this dialog and tap the scene: hidden controls return and the keys answer.'
+          : 'Sound starts when you turn it on or use the horn. Tap a train to drive it, or choose one with Trains and switches at the bottom right, which names the train you drive. In Overview and Close-up, tapping the ground recentres the view. Close this dialog and tap the scene: hidden controls return and the keys answer.'
         return panels.open(
           game.building ? 'Building' : 'Controls',
           `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>`,
