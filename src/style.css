@@ -585,6 +585,23 @@ input[type="range"] {
   text-align: center;
   pointer-events: none;
 }
+/* While the controls are hidden, a way back waits where the upper strip ends. It fades once
+   nothing moves, so the picture stays clear, and returns with the mouse, keys or a finger. */
+#restore {
+  position: fixed;
+  top: var(--top);
+  right: var(--right);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  transition: opacity 0.6s;
+}
+#restore.resting:not(:focus-visible) {
+  opacity: 0;
+}
 #popover:not([hidden]),
 dialog[open] {
   animation: enter 0.18s ease-out;

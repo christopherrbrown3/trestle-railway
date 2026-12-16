@@ -25,6 +25,7 @@ import {
   Previews,
   planSvg,
   saveMakingRoom,
+  saveTarget,
   when,
 } from './collection-model.ts'
 import { errorText, icon, type Panels, safe, saveBlob } from './common.ts'
@@ -231,9 +232,9 @@ export class Collection {
   }
 
   /** Save the open layout, rename it, save a copy or export it. */
-  save(then?: () => Promise<void>) {
+  save(then?: () => Promise<void>, typed?: string) {
     const { id } = this.current
-    const name = this.game.layout.name
+    const name = typed ?? this.game.layout.name
     this.show(
       'save',
       id ? 'Save layout' : 'Save to this browser',
@@ -269,7 +270,8 @@ export class Collection {
     body: string,
     choose: (choice: string, el: HTMLElement) => unknown,
   ) {
-    if (kind !== 'save') this.release()
+    // The replace question keeps the save sheet's photograph for the save it confirms.
+    if (kind !== 'save' && kind !== 'replace') this.release()
     this.panels.open(title, body, true)
     const root = this.panels.dialog.querySelector<HTMLElement>('[data-collection]')
     this.view = root ? { kind, root, choose } : undefined
@@ -349,40 +351,69 @@ export class Collection {
     switch (choice) {
       case 'export':
         return this.exportFile(name)
-      case 'submit':
       case 'copy': {
-        const copy = choice === 'copy'
         let title = name
-        if (copy && name === this.current.name) {
+        if (name === this.current.name) {
           const taken = this.safeList().map((e) => e.name)
           title = copyName(name, taken)
         }
-        const layout: Layout = { ...this.game.layout, name: title }
-        const { id, freed } = saveMakingRoom(
-          this.shelf,
-          this.previews,
-          layout,
-          copy ? undefined : this.current.id,
-        )
-        this.game.layout.name = title
-        this.current = { id, name: title }
-        this.dirty = false
-        // Never leave the previous photograph on a layout that has changed.
-        this.previews.remove(id)
-        const shot = await this.thumbnail()
-        if (shot) this.previews.set(id, shot)
-        const world = document.querySelector('#world')
-        if (world) world.textContent = title
-        this.panels.close()
-        const saved = copy ? `Saved a copy as ${title}` : `Saved ${title}`
-        this.panels.toast(
-          freed ? `${saved}. Older photographs were cleared to make room.` : saved,
-          freed ? 5200 : undefined,
-        )
-        if (then) await then()
-        return
+        return this.write(title, undefined, `Saved a copy as ${title}`, then)
+      }
+      case 'submit': {
+        // Saving under the open layout's name updates it in place. Another saved layout with
+        // the name is only replaced once the player says so.
+        const { id, clash } = saveTarget(this.safeList(), name, this.current.id)
+        if (clash) return this.confirmReplace(name, clash, then)
+        return this.write(name, id, `Saved ${name}`, then)
       }
     }
+  }
+
+  /** One shelf write, then the open layout follows the record it was saved to. */
+  private async write(
+    title: string,
+    target: string | undefined,
+    saved: string,
+    then?: () => Promise<void>,
+  ) {
+    const layout: Layout = { ...this.game.layout, name: title }
+    const { id, freed } = saveMakingRoom(this.shelf, this.previews, layout, target)
+    this.game.layout.name = title
+    this.current = { id, name: title }
+    this.dirty = false
+    // Never leave the previous photograph on a layout that has changed.
+    this.previews.remove(id)
+    const shot = await this.thumbnail()
+    if (shot) this.previews.set(id, shot)
+    const world = document.querySelector('#world')
+    if (world) world.textContent = title
+    this.panels.close()
+    this.panels.toast(
+      freed ? `${saved}. Older photographs were cleared to make room.` : saved,
+      freed ? 5200 : undefined,
+    )
+    if (then) await then()
+  }
+
+  /** Ask before a save replaces a different layout that already has the name. */
+  private confirmReplace(name: string, clash: ShelfEntry, then?: () => Promise<void>) {
+    this.show(
+      'replace',
+      'Replace saved layout?',
+      `<div class="collection confirm" data-collection="replace">
+ <p>A layout called <b>${safe(clash.name)}</b> is already in this browser. ${safe(when(clash.updated))}. Replace it with the railway on the table?</p>
+ <p>Go back to choose another name, or use Save as copy to keep both.</p>
+ <footer>
+  <button type="button" data-choice="back">${icon(ArrowLeft, 18)}<span>Back</span></button>
+  <button type="button" class="danger" data-choice="replace">${icon(Save, 18)}<span>Replace</span></button>
+ </footer>
+</div>`,
+      (choice) => {
+        if (choice === 'back') return this.save(then, name)
+        if (choice === 'replace') return this.write(name, clash.id, `Replaced ${clash.name}`, then)
+      },
+    )
+    this.view?.root.querySelector<HTMLElement>('[data-choice=back]')?.focus()
   }
 
   private safeList() {

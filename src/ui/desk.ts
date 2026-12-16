@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ChevronUp,
   CircleStop,
+  Eye,
   EyeOff,
   Focus,
   GitBranch,
@@ -35,6 +36,9 @@ const light = [Sun, Sunset, Moon]
 const hours = ['Daylight', 'Golden hour', 'Night']
 const soundOn = 'Sound is on. Tap the speaker to mute.'
 const restore = 'Controls hidden. Tap the scene, or press H or Esc, to bring them back.'
+/** Activity that brings back the Show controls button while the controls are hidden. */
+const WAKE = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+const RESTING = 4000
 const ticks = Array.from(
   { length: 31 },
   (_, i) =>
@@ -83,6 +87,7 @@ export function mount() {
   </div>
   <div id="workshop" hidden></div>
  </div>
+ <button type="button" id="restore" class="casing" data-action="hide" aria-label="Show controls" title="Show controls" hidden>${icon(Eye)}</button>
  <div id="popover" class="casing" hidden></div>
  <dialog id="modal" class="casing" aria-labelledby="dialog-title"></dialog>
  <div id="notice" class="casing" role="status" hidden></div>`
@@ -99,6 +104,8 @@ export class Desk {
   private cam = el('[data-action=cameras]')
   private hidden = false
   private pointsAt = 0
+  private restore = el('#restore')
+  private resting = 0
   constructor(game: Railway, panels: Panels) {
     this.game = game
     this.panels = panels
@@ -197,10 +204,35 @@ export class Desk {
   hide() {
     this.hidden = !this.hidden
     this.panels.dismiss()
-    el('#instruments').hidden = this.hidden
-    // Say once how to get the controls back, then leave the picture clear.
-    if (this.hidden) this.panels.toast(restore, 3600)
-    else el('#notice').hidden = true
+    const instruments = el('#instruments')
+    const focused = document.activeElement
+    const inside = !!focused && (instruments.contains(focused) || focused === this.restore)
+    instruments.hidden = this.hidden
+    this.restore.hidden = !this.hidden
+    // Say once how to get the controls back, then leave the picture clear. A way back stays
+    // in the corner and shows again whenever the mouse, keys or a finger move.
+    if (this.hidden) {
+      this.panels.toast(restore, 3600)
+      for (const type of WAKE) window.addEventListener(type, this.wake, true)
+      this.wake()
+      if (inside) this.restore.focus({ preventScroll: true })
+    } else {
+      el('#notice').hidden = true
+      for (const type of WAKE) window.removeEventListener(type, this.wake, true)
+      window.clearTimeout(this.resting)
+      if (inside) {
+        const back = [
+          ...instruments.querySelectorAll<HTMLElement>('[data-action=hide], [data-action=menu]'),
+        ]
+        back.find((b) => b.getClientRects().length)?.focus({ preventScroll: true })
+      }
+    }
+  }
+  /** Show the way back, then let it fade once nothing has moved for a few seconds. */
+  private wake = () => {
+    this.restore.classList.remove('resting')
+    window.clearTimeout(this.resting)
+    this.resting = window.setTimeout(() => this.restore.classList.add('resting'), RESTING)
   }
   reveal() {
     if (!this.hidden) return false

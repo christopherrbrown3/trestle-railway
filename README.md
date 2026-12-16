@@ -105,11 +105,11 @@ The complete **[player and builder guide](docs/guide.md)** covers every control 
 
 | Key | Action |
 | --- | --- |
-| ↑ ↓ | Throttle up or down |
-| ← → | Reverse or forward |
+| W S · ↑ ↓ | Throttle up or down |
+| A D · ← → | Reverse or forward |
 | Space | Pause or resume |
 | B | Brake |
-| W | Horn |
+| Q | Horn |
 | L | Headlights |
 | M | Sound on or off |
 | 1 – 5 | Follow, Driver's cab, Trackside, Overview, Close-up |
@@ -155,7 +155,7 @@ Choose **Blank board** in the gallery to start on an empty meadow, or press **Bu
 | Key | Action |
 | --- | --- |
 | 1 – 5 | Select, track, scenery, terrain, trains |
-| Enter | Use the tool at the crosshair |
+| Enter | Show the crosshair, then use the tool there |
 | Arrows | Nudge the selection or move the view |
 | R · [ ] | Rotate, lower or raise the selection |
 | C | Curved or straight track |

@@ -60,6 +60,25 @@ export function popoverHeight(up: boolean, trigger: Span, edges: readonly Span[]
 export function lightName(time: number) {
   return ['Daylight', 'Golden hour', 'Night'][Math.min(2, Math.max(0, Math.round(time)))]
 }
+/** Controls a person can reach with Tab inside a container, in document order. */
+const REACHABLE =
+  'button:not(:disabled), input:not(:disabled, [type=hidden]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]'
+export function reachable(root: ParentNode) {
+  return [...root.querySelectorAll<HTMLElement>(REACHABLE)].filter(
+    (node) => node.tabIndex >= 0 && node.getClientRects().length > 0 && !node.closest('[inert]'),
+  )
+}
+/**
+ * The control Tab moves to inside a modal, wrapping at either end. Focus that has left the
+ * modal comes back to its first control, or its last going backwards. The modal moves focus
+ * itself, because Safari's Tab otherwise skips buttons and would leave a gallery of them.
+ */
+export function nextFocus(controls: readonly HTMLElement[], current: Element | null, back: boolean) {
+  if (!controls.length) return undefined
+  const at = current ? controls.indexOf(current as HTMLElement) : -1
+  if (at < 0) return back ? controls[controls.length - 1] : controls[0]
+  return controls[(at + (back ? -1 : 1) + controls.length) % controls.length]
+}
 export class Panels {
   readonly pop = el('#popover')
   readonly dialog = el<HTMLDialogElement>('#modal')
@@ -67,6 +86,8 @@ export class Panels {
   private timer = 0
   private notify = el('#notice')
   private previous?: HTMLElement
+  /** The opener's action, to find it again if it was redrawn while the dialog was up. */
+  private previousAction?: string
   constructor() {
     this.dialog.addEventListener('click', (e) => {
       if (
@@ -80,9 +101,21 @@ export class Panels {
       )
         this.close()
     })
+    // A modal keeps Tab inside itself, and focus that escapes anyway is brought back.
+    this.dialog.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
+      const next = nextFocus(reachable(this.dialog), document.activeElement, e.shiftKey)
+      if (!next) return
+      e.preventDefault()
+      next.focus()
+    })
+    document.addEventListener('focusin', (e) => {
+      if (!this.dialog.open || !(e.target instanceof Node) || this.dialog.contains(e.target)) return
+      reachable(this.dialog)[0]?.focus()
+    })
     this.dialog.addEventListener('close', () => {
-      this.previous?.focus({ preventScroll: true })
-      this.previous = undefined
+      if (this.dialog.open) return
+      this.restoreFocus()
     })
     document.addEventListener('pointerdown', (e) => {
       if (
@@ -109,7 +142,21 @@ export class Panels {
     window.clearTimeout(this.timer)
     this.notify.hidden = true
   }
+  /** Return focus to whatever opened the dialog, or to the same control if it was redrawn. */
+  private restoreFocus() {
+    const action = this.previousAction
+    let target = this.previous
+    this.previous = undefined
+    this.previousAction = undefined
+    if (!target?.isConnected || !target.getClientRects().length)
+      target = action
+        ? (reachable(document).find((node) => node.dataset.action === action) ?? undefined)
+        : undefined
+    target?.focus({ preventScroll: true })
+  }
+  /** Close the popover. Focus inside it goes back to its opener rather than to the page. */
   dismiss(focus = false) {
+    if (document.activeElement && this.pop.contains(document.activeElement)) focus = true
     this.pop.hidden = true
     this.pop.replaceChildren()
     this.opener?.setAttribute('aria-expanded', 'false')
@@ -148,8 +195,14 @@ export class Panels {
   open(title: string, body: string, wide = false, live = false) {
     this.dismiss()
     this.notify.hidden = true
-    if (!this.dialog.open && document.activeElement instanceof HTMLElement)
+    if (
+      !this.dialog.open &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+    ) {
       this.previous = document.activeElement
+      this.previousAction = document.activeElement.dataset.action
+    }
     // Toggle only the width and placement. The dialog keeps its spruce casing.
     this.dialog.classList.toggle('wide', wide)
     this.dialog.classList.toggle('live', live)

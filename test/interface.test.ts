@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { lightName, popoverHeight } from '../src/ui/common.ts'
+import { lightName, nextFocus, popoverHeight } from '../src/ui/common.ts'
 
 test('the Light setting names its value with the time-of-day words', () => {
   assert.equal(lightName(0), 'Daylight')
@@ -48,4 +48,20 @@ test('with nothing to avoid, a tall window behaves exactly as before', () => {
   const trigger = { top: 760, bottom: 810 }
   assert.equal(popoverHeight(true, trigger, [], 850), 760 - 28)
   assert.equal(popoverHeight(false, { top: 28, bottom: 80 }, [], 850), 850 - 80 - 28)
+})
+
+test('Tab steps through a modal and wraps at either end', () => {
+  const [first, middle, last] = ['first', 'middle', 'last'].map(
+    (id) => ({ id }) as unknown as HTMLElement,
+  )
+  const controls = [first, middle, last]
+  assert.equal(nextFocus(controls, first, false), middle)
+  assert.equal(nextFocus(controls, middle, true), first)
+  assert.equal(nextFocus(controls, last, false), first)
+  assert.equal(nextFocus(controls, first, true), last)
+  // Focus that has escaped the dialog comes back to its start, or its end going backwards.
+  const outside = { id: 'layouts' } as unknown as Element
+  assert.equal(nextFocus(controls, outside, false), first)
+  assert.equal(nextFocus(controls, outside, true), last)
+  assert.equal(nextFocus([], outside, false), undefined)
 })

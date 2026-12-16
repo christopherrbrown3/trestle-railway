@@ -69,7 +69,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   })
   await expect(page.locator('#loading')).toBeHidden()
 
-  // #51 The horn turns sound on from mute and says so on screen, from the button and from W.
+  // #51 The horn turns sound on from mute and says so on screen, from the button and from Q.
   const sound = page.getByRole('button', { name: 'Sound', exact: true })
   const notice = page.locator('#notice')
   const throttle = page.locator('#power')
@@ -82,7 +82,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   await expect(sound).toHaveAttribute('aria-pressed', 'false')
   await expect(notice).toBeHidden()
   const power = await throttle.inputValue()
-  await page.keyboard.press('w')
+  await page.keyboard.press('q')
   await expect(sound).toHaveAttribute('aria-pressed', 'true')
   await expect(notice).toBeVisible()
   await expect(notice).toHaveText(/horn|sound/i)
