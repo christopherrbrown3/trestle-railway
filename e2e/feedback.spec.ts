@@ -121,6 +121,19 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   })
   await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
 
+  // #46 Sound stays on in the next layout and the arrival message says so. The scene
+  // itself starts fresh: the last layout's horn timer no longer holds the new one back.
+  await expect(sound).toHaveAttribute('aria-pressed', 'true')
+  await expect(notice).toBeVisible()
+  await expect(notice).toHaveText(/Sound is on\.$/)
+  const hornTimer = () =>
+    page.evaluate(
+      () =>
+        (window.trestle.game as unknown as { audio: { stage?: { hornTime: number } } }).audio.stage
+          ?.hornTime,
+    )
+  expect(await hornTimer()).toBe(-1)
+
   // #49 A long custom name stays whole and plain text, is cut safely and can be read in full.
   for (const [width, height] of [
     [390, 844],

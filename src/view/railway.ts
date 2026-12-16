@@ -312,6 +312,7 @@ export class Railway {
         this.hour = this.time
         this.rig.reset(this.field, !!this.train)
         this.sky.setTime(this.hour)
+        this.audio.reset()
       } else if (!this.train && !this.rig.free) this.rig.set('overview', this.field)
       this.previous = 0
       // Keep shader programs alive across the swap. The renderer acquires

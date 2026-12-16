@@ -177,6 +177,15 @@ test('a different layout opens running in its own light, not paused from the las
   await page.locator('#modal [data-choice=builtin][data-id=wintertal]').click()
   await expect(page.locator('#world')).toHaveText('Wintertal', { timeout: 120_000 })
   await expect(page.locator('#desk')).not.toHaveClass(/paused/)
+  // #46 Sound was off on Lichtensee. It stays off, and the arrival message says so
+  // and how to turn it on, so a silent layout is never a mystery.
+  await expect(page.getByRole('button', { name: 'Sound', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(page.locator('#notice')).toHaveText(
+    'Wintertal is ready. Sound is off. Tap the speaker to turn it on.',
+  )
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
   const start = await where()

@@ -57,6 +57,8 @@ class Soundstage {
   private tick = -1
   private hornTime = -1
   private atRest = true
+  /** One-shot sounds still ringing: joints, birds and the horn. */
+  private transients = new Set<AudioNode>()
   constructor() {
     const ac = this.ac
     const limiter = ac.createDynamicsCompressor()
@@ -90,6 +92,46 @@ class Soundstage {
     this.traction = pitch(ac, box, 'triangle', 69)
     this.harmonic = pitch(ac, volume(ac, box, 0.34), 'sine', 137)
   }
+  /** Keep a one-shot sound's output so a layout change can cut it short. */
+  private ringing(node: AudioNode) {
+    this.transients.add(node)
+    return () => {
+      node.disconnect()
+      this.transients.delete(node)
+    }
+  }
+  /**
+   * Start the scene again for a different layout, as a new soundstage would: one-shot
+   * sounds from the last layout stop, the rail, wind and motor fall silent and fade in from
+   * the new railway, and the joint, bird and horn timers begin again. Volume and mute are
+   * the player's and stay as they are.
+   */
+  reset() {
+    const t = this.ac.currentTime
+    for (const node of this.transients) node.disconnect()
+    this.transients.clear()
+    const rest: [AudioParam, number][] = [
+      [this.rail.gain, 0.32],
+      [this.pan.pan, 0],
+      [this.tunnel.gain, 0],
+      [this.cutoff.frequency, 5300],
+      [this.air.gain, 0],
+      [this.rumble.gain, 0],
+      [this.tractionLevel.gain, 0],
+      [this.shoe.gain, 0],
+      [this.traction.frequency, 69],
+      [this.harmonic.frequency, 137],
+    ]
+    for (const [param, value] of rest) {
+      param.cancelScheduledValues(t)
+      param.setValueAtTime(value, t)
+    }
+    this.joints = 0
+    this.nextBird = 0
+    this.tick = -1
+    this.hornTime = -1
+    this.atRest = true
+  }
   private hiss(out: AudioNode) {
     const src = this.ac.createBufferSource()
     src.buffer = this.noise
@@ -109,7 +151,7 @@ class Soundstage {
     src.buffer = this.noise
     src.connect(filter(ac, gain, 'bandpass', 860 + this.rng() * 300, 0.76))
     src.start(time, 0.24, 0.12)
-    src.onended = () => gain.disconnect()
+    src.onended = this.ringing(gain)
   }
   private bird(time: number) {
     const ac = this.ac
@@ -130,7 +172,7 @@ class Soundstage {
     }
     osc.start(time)
     osc.stop(time + 0.6)
-    osc.onended = () => pan.disconnect()
+    osc.onended = this.ringing(pan)
   }
   horn(diesel = false) {
     const ac = this.ac,
@@ -138,6 +180,7 @@ class Soundstage {
     if (t - this.hornTime < 0.32) return
     this.hornTime = t
     const env = volume(ac, this.cutoff)
+    const done = this.ringing(env)
     env.gain.setValueAtTime(0, t)
     env.gain.linearRampToValueAtTime(0.17, t + 0.046)
     env.gain.linearRampToValueAtTime(0.14, t + 0.55)
@@ -155,7 +198,7 @@ class Soundstage {
       o.connect(volume(ac, band, index === 2 ? 0.59 : 0.86))
       o.start(when)
       o.stop(t + 1.16)
-      if (index === 2) o.onended = () => env.disconnect()
+      if (index === 2) o.onended = done
     }
   }
   update(frame: Listening) {
@@ -246,6 +289,13 @@ export class AudioDesk {
       await this.set(true)
     }
     this.stage?.horn(diesel)
+  }
+  /**
+   * A different layout is on the table. Its soundscape starts fresh, with nothing from the
+   * last layout still ringing. Whether sound is on stays the player's choice.
+   */
+  reset() {
+    this.stage?.reset()
   }
   update(frame: Listening) {
     if (this.enabled) this.stage?.update(frame)

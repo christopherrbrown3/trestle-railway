@@ -471,7 +471,7 @@ export class Collection {
    * Put a layout on the table. Only on success does anything else change: the railway
    * then runs in the layout's own light with its trains as the layout records them, and
    * a failed or superseded open leaves pause, light and the chosen train as they were.
-   * Sound is the player's choice and stays as it is, so say when it is still on.
+   * Sound is the player's choice and stays as it is, so say whether it is on or off.
    */
   private async change(
     layout: Layout,
@@ -492,7 +492,9 @@ export class Collection {
     this.dirty = false
     if (this.panels.dialog.open) this.panels.close()
     this.loaded(build)
-    if (message) this.panels.toast(withSound(message, this.game.audio.enabled))
+    const { audio } = this.game
+    const sound = audio.enabled ? 'on' : audio.refused ? 'unavailable' : 'off'
+    if (message) this.panels.toast(withSound(message, sound), 4400)
   }
 
   private exportFile(name: string) {
