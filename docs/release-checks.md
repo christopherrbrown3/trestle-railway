@@ -46,7 +46,7 @@ An earlier Safari run at 1470 × 871 and scale 2 under shared load measured 26.5
 1. Use Node 24.13 or later, run `npm ci` and install the two browser engines as described in the [README](../README.md#develop). Run `npm audit --audit-level=high`, `npm run verify` and `npm run e2e`.
 2. Serve the production build with `npm run preview -- --port 4275 --strictPort`. Run `node scripts/survey.mjs webkit release`, `node scripts/roundtrip.mjs chrome` and `node scripts/check-construction.mjs http://127.0.0.1:4275/` one at a time. Inspect the images, including the ends of scrolling strips. Stop the preview afterwards.
 3. Run `node scripts/check-safari.mjs dist` and open the printed local address in Safari. Keep the tab visible through the reload. Inspect both result files and the captures in `output/native-safari/`. Close the tab when the check finishes.
-4. Follow the [package and Pages procedure](package.md) from a clean, reviewed main commit. Verify the extracted files and launcher, the custom domain, HTTPS redirect, deployed file hashes and live controls. Keep release binaries, review files and test code out of the public build.
+4. Follow the [package and Pages procedure](package.md) from a clean, reviewed main commit. Verify the extracted files and launcher, the custom domain, HTTPS redirect, deployed file hashes and live controls. Check that the release tag names the published SHA and that `/version.json` and the menu name the same version and commit. Keep release binaries, review files and test code out of the public build.
 
 ![Building with the catalogue of actual scenery models](gallery/workbench.jpg)
 

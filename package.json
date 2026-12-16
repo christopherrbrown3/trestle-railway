@@ -1,6 +1,6 @@
 {
   "name": "trestle-railway",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,8 +18,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@fontsource-variable/oswald": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/oswald": "5.3.1",
     "lucide": "1.91.0",
     "three": "0.187.0"
   },

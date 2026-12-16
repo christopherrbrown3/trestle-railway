@@ -23,7 +23,7 @@ Trestle needs WebGL 2. Safari on an Apple silicon Mac is the main target. Automa
 | Bottom centre | Controller | Pause, speed dial, throttle, direction, brake, lights, horn |
 | Bottom right | Train name | Choose a train and set the switches |
 
-The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Picture settings** and **Controls**. The last one lists every shortcut for the current mode.
+The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Picture settings**, **Controls** and **About and bug report**. Controls lists every shortcut for the current mode. The foot of the menu and of Controls names the build you are running, such as `Trestle 1.1.0 (ff38ab6)`.
 
 ## Drive
 
@@ -169,6 +169,12 @@ Fine and Studio can show the train and the valley reflected in the lake while yo
 | Tap | Centre the view, or restore hidden controls | Use the active tool |
 
 A second finger during a stroke cancels it, so you can move the view without leaving a mark.
+
+## Report a problem
+
+Open **Menu → About and bug report** and choose **Copy details for a bug report**. It copies the version and commit, the browser and its version, the system, the screen and window size with the pixel ratio, the picture quality, the graphics card WebGL reports and the open layout. It copies nothing else and sends nothing. Paste it at the top of a [defect report](https://github.com/christopherrbrown3/trestle-railway/issues/new?template=defect.yml). If the browser refuses to copy, the dialog says so and the details stay selectable in the box.
+
+A version such as `1.1.0` is a published build. A version ending in `-dev` is a local or test build, and `modified` after the commit means it was built from uncommitted changes.
 
 ## Good to know
 

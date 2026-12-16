@@ -1,0 +1,38 @@
+name: Defect
+description: Report an issue on the line
+labels: [bug]
+body:
+  - type: textarea
+    id: build
+    attributes:
+      label: Build and device
+      description: >-
+        In Trestle, open Menu → About and bug report, choose **Copy details for a bug report** and
+        paste here. If you cannot reach the dialog, give the version line from the menu, such as
+        `Trestle 1.1.0 (ff38ab6)`, or the contents of `/version.json`, plus your browser and device.
+      render: text
+      placeholder: |
+        Trestle 1.1.0 (ff38ab6)
+        Commit: …
+        Browser: …
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: The layout, camera, controls and steps, starting from a fresh load if you can.
+      placeholder: |
+        1. Open Wintertal
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Expected and observed
+      description: >-
+        Attach a screenshot and a minimal exported layout when useful. Check them for personal
+        information first.
+    validations:
+      required: true

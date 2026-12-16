@@ -91,7 +91,7 @@ The complete **[player and builder guide](docs/guide.md)** covers every control 
 | --- | --- | --- |
 | Top left | Layout name | Open the layout gallery |
 | Top centre | Operate · Build | Drive trains or change the layout |
-| Top right | Sun · speaker · menu | Time of day, sound, and the menu with save, photograph, picture settings and Controls |
+| Top right | Sun · speaker · menu | Time of day, sound, and the menu with save, photograph, picture settings, Controls and the version |
 | Bottom left | Camera | Choose one of five cameras |
 | Bottom centre | Controller | Pause, speed dial, throttle, direction, brake, lights and horn |
 | Bottom right | Train name | Choose a train and change switches |
@@ -184,6 +184,8 @@ Choose **Blank board** in the gallery to start on an empty meadow, or press **Bu
 | iPhone, Android phones and iPad | Layouts and touch input were tested on emulated screens. Physical devices have not been tested yet |
 
 Trestle needs WebGL 2. The [release checks](docs/release-checks.md) record each test with its browser, version and hardware.
+
+**Which build am I on?** The foot of the menu and of the Controls guide shows a line such as `Trestle 1.1.0 (ff38ab6)`: the version, then the commit. **Menu → About and bug report → Copy details for a bug report** copies that line with the browser, system, screen, quality and graphics card for a [defect report](https://github.com/christopherrbrown3/trestle-railway/issues/new?template=defect.yml). Scripts can read `/version.json` or the `trestle-version` meta tag instead. Each published version has a [release](https://github.com/christopherrbrown3/trestle-railway/releases) listing its changes.
 
 ### Play offline
 

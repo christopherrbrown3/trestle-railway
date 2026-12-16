@@ -726,6 +726,67 @@ footer {
 .error {
   color: #ffb7a3;
 }
+/* The build line stays quiet: sage, small and tabular, at the foot of the menu and the guide. */
+.build {
+  color: var(--hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#modal > p.build {
+  margin: -8px 0 14px;
+  font-size: 13px;
+}
+footer.build {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+  margin-top: 14px;
+}
+footer.build button {
+  border: 1px solid var(--edge);
+}
+/* Bug report details sit in a recessed well, selectable even where copying is refused. */
+#report {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--rail);
+  box-shadow: inset 0 2px 4px #0003;
+  color: var(--paper);
+  font:
+    600 12px / 1.5 Manrope,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40dvh;
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#report:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+#modal footer:has(#copied) {
+  flex-wrap: wrap;
+}
+#copied {
+  flex: 1 1 12em;
+  margin: 0;
+}
+#copied:empty {
+  display: none;
+}
 .album img {
   width: 100%;
   aspect-ratio: 2 / 1;
