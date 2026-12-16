@@ -89,7 +89,15 @@ import { abs, clamp, cos, hypot, PI, sin } from '../world/math.ts'
 import { type Kind, type Layout, objects, type Placement } from '../world/types.ts'
 import { control, el, icon, type Panels, safe } from './common.ts'
 import { configureTrain } from './consist.ts'
-import { blankDraft, COLOR, type Draft, placedName, sameDraft, vehicleSvg } from './consist-model.ts'
+import {
+  blankDraft,
+  COLOR,
+  copyDraft,
+  type Draft,
+  placedName,
+  sameDraft,
+  vehicleSvg,
+} from './consist-model.ts'
 import type { Desk } from './desk.ts'
 import { type Mark, Overlay, type Projection, type Tone } from './editor-overlay.ts'
 import './editor.css'
@@ -224,7 +232,7 @@ export class Editor {
    * The design the trains tool sets down next. It is a template, not a train on
    * the layout, and starts afresh whenever a different layout opens.
    */
-  private consist: Draft = blankDraft()
+  private consist: Draft
   /** Counts layouts opened, so a dialog left over from an earlier one cannot set the template. */
   private opened = 0
   private snap = true
@@ -242,6 +250,7 @@ export class Editor {
     this.game = game
     this.panels = panels
     this.desk = desk
+    this.consist = this.firstDraft()
     this.overlay = new Overlay(el('#app'))
     this.session = new Session({
       get layout() {
@@ -335,11 +344,22 @@ export class Editor {
     this.render()
     this.desk.sync()
   }
+  /**
+   * The next train to place starts as a copy of the train being driven, so each layout
+   * offers its own stock: an electric on Lichtensee, a diesel in Wintertal's snow. An empty
+   * board starts from the plain starter.
+   */
+  private firstDraft(): Draft {
+    const { game } = this
+    const driven = game.train ?? game.layout.trains[0]
+    if (!driven) return blankDraft()
+    return { ...copyDraft(driven), name: placedName(driven.name, game.layout.trains) }
+  }
   /** A different layout was opened. Its history starts empty. */
   loaded(build: boolean) {
     this.cancel()
     this.selection = undefined
-    this.consist = blankDraft()
+    this.consist = this.firstDraft()
     this.opened++
     this.session.clear()
     if (build) {

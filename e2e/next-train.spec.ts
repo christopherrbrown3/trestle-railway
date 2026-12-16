@@ -42,7 +42,8 @@ test('the Trains tray names the next train, lists real ones and starts afresh pe
   await page.getByRole('button', { name: /^Trains/ }).click()
   const before = await trains(page)
   await expect(tray(page)).toContainText('Next train to place')
-  await expect(tray(page).locator('.ed-consist strong')).toHaveText('Valley local')
+  // The next design starts as a copy of the train being driven, named apart from it.
+  await expect(tray(page).locator('.ed-consist strong')).toHaveText('Alpen Express 2')
   await expect(tray(page).getByRole('group', { name: 'Trains on this layout' })).toContainText(
     'Alpen Express',
   )
@@ -51,6 +52,7 @@ test('the Trains tray names the next train, lists real ones and starts afresh pe
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Choose the next train' }).click()
   await expect(dialog(page).getByRole('heading', { name: 'New train' })).toBeVisible()
+  await expect(dialog(page).getByLabel('Name')).toHaveValue('Alpen Express 2')
   const first = await looks(page)
   expect(first).toMatchObject({ background: 1, opacity: 1, clipped: false, right: true })
   for (const color of first.legends) expect(color).not.toBe('rgb(255, 255, 255)')
@@ -85,14 +87,15 @@ test('the Trains tray names the next train, lists real ones and starts afresh pe
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
   expect(await trains(page)).toBe(before)
 
-  // Another layout starts with the plain starter and its own trains.
+  // Another layout starts from its own train and lists only its own trains.
   await openLayout(page, '[data-choice=builtin][data-id="wintertal"]')
-  await expect(tray(page).locator('.ed-consist strong')).toHaveText('Valley local')
+  await expect(tray(page).locator('.ed-consist strong')).toHaveText('Wintertal Local 2')
+  await expect(tray(page).locator('.ed-consist small').last()).toContainText('diesel')
   const winter = tray(page).getByRole('group', { name: 'Trains on this layout' })
   await expect(winter).toContainText('Wintertal Local')
   await expect(winter).not.toContainText('Alpen Express')
 
-  // An empty board offers circuits that come with a train, and lists none.
+  // An empty board offers circuits that come with a train, lists none and starts plain.
   await openLayout(page, '[data-choice=blank]')
   await expect(tray(page)).toContainText('Start with a circuit')
   await expect(tray(page).locator('.ed-consist strong')).toHaveText('Valley local')
