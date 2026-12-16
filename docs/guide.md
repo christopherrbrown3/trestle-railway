@@ -57,11 +57,11 @@ Close any open dialog and tap the scene to use these shortcuts. When a button ha
 
 | Key | Action |
 | --- | --- |
-| ↑ ↓ | Throttle up or down |
-| ← → | Reverse or forward |
+| W S · ↑ ↓ | Throttle up or down |
+| A D · ← → | Reverse or forward |
 | Space | Pause or resume |
 | B | Brake |
-| W | Horn |
+| Q | Horn |
 | L | Headlights |
 | M | Sound on or off |
 | C | Next camera |
@@ -123,7 +123,7 @@ A layout can run up to 64 trains with a total of 64 vehicles across all trains. 
 | Key | Action |
 | --- | --- |
 | 1 – 5 | Select, track, scenery, terrain, trains |
-| Enter | Use the tool at the crosshair |
+| Enter | Show the crosshair, then use the tool there |
 | Arrows | Nudge the selection or move the view |
 | R · [ ] | Rotate, lower or raise the selection |
 | C | Curved or straight track |
@@ -134,7 +134,7 @@ A layout can run up to 64 trains with a total of 64 vehicles across all trains. 
 
 ## Save and reopen
 
-Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Once a layout is saved you can also **Save as copy**. Keep the name as it is to let Trestle append “copy”, then “copy 2” and so on. It shortens a long title to fit the number and leaves the original alone.
+Choose **Save layout** from the menu, or **Save current** in the gallery. Give the layout a name and press **Save**. Trestle keeps a photograph of the current view as its cover. Saving again under the open layout's name updates that layout in place. If another saved layout already has the name, Trestle asks before replacing it. Once a layout is saved you can also **Save as copy**. Keep the name as it is to let Trestle append “copy”, then “copy 2” and so on. It shortens a long title to fit the number and leaves the original alone.
 
 Saved layouts appear in the gallery under **Saved in this browser**. Tap one to open it. The bin button removes one after you confirm. If the browser runs out of space, Trestle clears the cover photographs and tries the save once more. Your layouts stay in place. If the save still fails, export a copy before closing the tab.
 
@@ -146,7 +146,7 @@ If you try to open another layout or start a blank board with unsaved changes, T
 
 ## Photographs and picture settings
 
-**Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene or press Esc to bring them back.
+**Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene, press H or Esc, or use the **Show controls** button at the top right to bring them back. That button fades after a few seconds without input and returns when you move the mouse, press a key or touch the screen.
 
 Open **Picture settings** from the menu to change the graphics quality. You can see the result while you adjust it. Close the panel with the cross or tap outside it.
 

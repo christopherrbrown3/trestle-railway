@@ -9,7 +9,9 @@ import {
   PREVIEW,
   Previews,
   planSvg,
+  sameName,
   saveMakingRoom,
+  saveTarget,
   when,
 } from '../src/ui/collection-model.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
@@ -213,4 +215,33 @@ test('a full browser drops photographs to keep a layout, and only then', () => {
   previews.set(first, JPEG)
   assert.equal(saveMakingRoom(shelf, previews, third).freed, false)
   assert.equal(previews.get(first), JPEG)
+})
+
+test('Save updates the open layout in place and flags a different layout with the name', () => {
+  const shelf = new Shelf(new MemoryStorage())
+  const valley = shelf.save({ ...lichtensee(), name: 'Valley' })
+  const winter = shelf.save({ ...wintertal(), name: 'Winter' })
+  assert.ok(sameName(' valley', 'Valley '))
+  assert.ok(!sameName('Valley', 'Valley 2'))
+
+  // The open layout under its own name: one write over its record, no question.
+  const own = saveTarget(shelf.list(), 'Valley', valley)
+  assert.deepEqual(own, { id: valley, clash: undefined })
+  shelf.save({ ...lichtensee(), name: 'Valley' }, own.id)
+  assert.equal(shelf.list().length, 2)
+
+  // A layout opened from a template, or after a reload, matches a saved one: ask first.
+  const fresh = saveTarget(shelf.list(), 'valley', undefined)
+  assert.equal(fresh.id, undefined)
+  assert.equal(fresh.clash?.id, valley)
+
+  // The open layout renamed to another saved layout's name: ask before replacing that one.
+  assert.equal(saveTarget(shelf.list(), 'Winter', valley).clash?.id, winter)
+
+  // A new name is a new record, or a rename of the open one.
+  assert.deepEqual(saveTarget(shelf.list(), 'Harbour', undefined), {
+    id: undefined,
+    clash: undefined,
+  })
+  assert.deepEqual(saveTarget(shelf.list(), 'Harbour', valley), { id: valley, clash: undefined })
 })

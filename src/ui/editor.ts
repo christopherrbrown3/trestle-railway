@@ -177,7 +177,7 @@ export const buildHelp = [
   ['Two fingers · Shift + drag', 'Move the view while a tool is active'],
   ['Right-drag · , .', 'Turn the view'],
   ['Arrows', 'Nudge the selection or move the view'],
-  ['Enter', 'Use the tool at the crosshair'],
+  ['Enter', 'Show the crosshair, then use the tool there'],
   ['R · [ ]', 'Rotate, lower or raise the selection'],
   ['C', 'Curved or straight track'],
   ['D · Delete', 'Duplicate or remove the selection'],
@@ -303,6 +303,12 @@ export class Editor {
     )
     const lift = (e: PointerEvent) => this.touches.delete(e.pointerId)
     window.addEventListener('pointerup', lift, true)
+    // Focus on a control means the keys are for it, so the scene crosshair goes until called again.
+    document.addEventListener('focusin', (e) => {
+      if (!this.keyboard || e.target === document.body) return
+      this.keyboard = false
+      this.dirty = true
+    })
     window.addEventListener('pointercancel', lift, true)
     canvas.addEventListener('pointerleave', () => {
       if (!this.press) {
@@ -466,15 +472,18 @@ export class Editor {
     else if (k === '=' || k === '+') this.game.rig.zoom(0.8)
     else if (k === '-' || k === '_') this.game.rig.zoom(1.25)
     else if (k === 'enter') {
-      this.keyboard = true
-      this.useAtCentre()
+      // Enter belongs to a focused control. On the page itself it uses the tool only once the
+      // crosshair shows what it will touch; the first press shows the crosshair.
+      if (e.target instanceof Element && e.target !== document.body) return false
+      if (this.keyboard) this.useAtCentre()
+      else this.keyboard = true
     } else if (arrows[k]) {
       const [dx, dz] = arrows[k]
       this.keyboard = true
       // Held keys repeat faster than the scene rebuilds, so drop repeats while an edit is drawn.
       if (this.selection && (this.session.busy || this.holding)) return true
       if (!this.nudge(dx * nudge, dz * nudge)) this.game.rig.pan(-dx * 60, -dz * 60, innerHeight)
-    } else if (['c', ' ', 'b', 'l', 'w'].includes(k) || k === 'arrowup') return true
+    } else if (['c', ' ', 'b', 'l', 'w', 'a', 's', 'q'].includes(k) || k === 'arrowup') return true
     else return false
     e.preventDefault()
     if (command && !e.repeat) void this.action(command).catch((err) => this.panels.report(err))

@@ -1,5 +1,5 @@
 import { LIMITS } from '../library/layout.ts'
-import { type Shelf, ShelfError } from '../library/shelf.ts'
+import { type Shelf, type ShelfEntry, ShelfError } from '../library/shelf.ts'
 import type { Kind, Layout } from '../world/types.ts'
 import { objects } from '../world/types.ts'
 
@@ -18,6 +18,25 @@ export function nameProblem(name: string): string | undefined {
   if (value.length > LIMITS.name) return `Keep the name to ${LIMITS.name} characters.`
   if (CONTROL.test(value)) return 'The name contains a character that cannot be saved.'
   return undefined
+}
+
+/** Names match as people read them, ignoring case and surrounding space. */
+export function sameName(a: string, b: string) {
+  return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
+}
+
+/**
+ * Where Save writes a layout: over the open layout's own record when it has one, otherwise a new
+ * record. A different saved layout already using the name comes back as `clash`, so the player
+ * can be asked before it is replaced.
+ */
+export function saveTarget(
+  entries: readonly ShelfEntry[],
+  name: string,
+  current?: string,
+): { id?: string; clash?: ShelfEntry } {
+  const clash = entries.find((entry) => entry.id !== current && sameName(entry.name, name))
+  return { id: current, clash }
 }
 
 /** A name for a copy that does not repeat an existing one. */

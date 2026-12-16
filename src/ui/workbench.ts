@@ -17,10 +17,14 @@ const keys: Record<string, string> = {
   arrowdown: 'down',
   arrowleft: 'reverse',
   arrowright: 'forward',
+  w: 'up',
+  s: 'down',
+  a: 'reverse',
+  d: 'forward',
   h: 'hide',
   l: 'lights',
   b: 'brake',
-  w: 'horn',
+  q: 'horn',
   p: 'photo',
   m: 'sound',
   '?': 'help',
@@ -39,11 +43,11 @@ const help = [
   ['Two fingers or Shift + drag', 'Pan in overview or close-up'],
   ...views.map((view, i) => [`${i + 1} ${viewNames[view]}`, cameraNotes[view]]),
   ['C', 'Cycle through the cameras'],
-  ['↑ ↓', 'Adjust throttle'],
-  ['← →', 'Reverse or forward'],
+  ['W S · ↑ ↓', 'Adjust throttle'],
+  ['A D · ← →', 'Reverse or forward'],
   ['Space', 'Pause or resume'],
   ['B', 'Apply or release brakes'],
-  ['W', 'Sound the horn'],
+  ['Q', 'Sound the horn'],
   ['L', 'Headlights on or off'],
   ['M', 'Sound on or off'],
   ['P', 'Save a clean photograph'],
@@ -135,6 +139,14 @@ export class Workbench {
       return
     }
     if (e.target instanceof HTMLInputElement && e.key.startsWith('Arrow')) return
+    // Letters typed into a text field stay there.
+    if (
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable) ||
+      (e.target instanceof HTMLInputElement &&
+        !['range', 'checkbox', 'radio'].includes(e.target.type))
+    )
+      return
     if (e.key === ' ' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))
       return
     const cmd =
