@@ -332,14 +332,19 @@
 }
 /* The strip fades at a scrolled edge with overlays rather than a mask, which can
    leave a scrolling layer unpainted in WebKit. */
-.ed-strip {
+.ed-strip,
+.ed-fades {
   position: relative;
   display: grid;
   min-width: 0;
+}
+.ed-strip {
   margin: -4px;
 }
 .ed-strip::before,
-.ed-strip::after {
+.ed-strip::after,
+.ed-fades::before,
+.ed-fades::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -349,15 +354,19 @@
   pointer-events: none;
   background: linear-gradient(90deg, #10211e, rgba(16, 33, 30, 0));
 }
-.ed-strip::before {
+.ed-strip::before,
+.ed-fades::before {
   left: 0;
 }
-.ed-strip::after {
+.ed-strip::after,
+.ed-fades::after {
   right: 0;
   background: linear-gradient(270deg, #10211e, rgba(16, 33, 30, 0));
 }
 .ed-strip:not(.more-left)::before,
-.ed-strip:not(.more-right)::after {
+.ed-strip:not(.more-right)::after,
+.ed-fades:not(.more-left)::before,
+.ed-fades:not(.more-right)::after {
   content: none;
 }
 .ed-shelf {
@@ -626,6 +635,12 @@ button.ed-more {
   .ed-row > * {
     flex: none;
   }
+  .ed-fades {
+    margin: 0 -7px;
+  }
+  .ed-fades > .ed-row {
+    margin: 0;
+  }
   .ed-danger {
     margin-left: 0;
   }
@@ -656,6 +671,20 @@ button.ed-more {
     top: calc(var(--top) + 64px);
     translate: 0;
     grid-auto-flow: column;
+  }
+}
+/* A phone has no room for the track controls in one strip, and a control past the edge is
+   easy to miss, so the row wraps onto a second line instead. */
+@media (max-width: 610px) {
+  .ed-fades > .ed-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .ed-seg button {
+    padding: 0 8px;
+  }
+  .ed-step output {
+    min-width: 64px;
   }
 }
 @media (max-width: 1200px) {

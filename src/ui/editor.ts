@@ -158,7 +158,7 @@ function loadPlates() {
   }
   return plates
 }
-/** Fade whichever end of the scenery strip has more choices beyond it. */
+/** Fade whichever end of a sideways strip of choices has more beyond it. */
 function shelfEdges(strip: Element) {
   const frame = strip.parentElement
   frame?.classList.toggle('more-left', strip.scrollLeft > 1)
@@ -1449,8 +1449,20 @@ export class Editor {
         this.shelfOffset = shelf.scrollLeft
         this.shelfSize.unobserve(shelf)
       }
+      for (const row of this.tray.querySelectorAll('.ed-fades > .ed-row'))
+        this.shelfSize.unobserve(row)
       this.tray.innerHTML = this.selection ? this.inspector(this.selection) : this.options()
       this.tray.dataset.mode = mode
+      // On a phone a row of controls scrolls sideways. Fade the end with more beyond it,
+      // as the scenery strip does, so a control past the edge reads as further along.
+      for (const row of this.tray.querySelectorAll<HTMLElement>(':scope > .ed-row')) {
+        const frame = document.createElement('div')
+        frame.className = 'ed-fades'
+        row.replaceWith(frame)
+        frame.append(row)
+        row.onscroll = () => shelfEdges(row)
+        this.shelfSize.observe(row)
+      }
       if (mode === 'scenery') {
         const strip = el('.ed-shelf', this.tray)
         strip.scrollLeft = this.shelfOffset
