@@ -512,10 +512,14 @@ input[type="range"] {
   stroke-width: 2.5;
 }
 
+/* Panels over the picture are opaque, with the casing's sheen blended into fixed colours.
+   A renderer that mishandles translucent gradient stops then still shows a dark panel
+   rather than a pale band behind the text. */
 #popover,
 #modal,
 #notice {
-  --case: rgba(17, 34, 30, 0.978);
+  --case: #11221e;
+  background-image: linear-gradient(176deg, #1c2c27, #11221e 50%, #101f1c);
   border: 1px solid var(--rim);
   padding: 18px 22px 23px;
   border-radius: 18px;
