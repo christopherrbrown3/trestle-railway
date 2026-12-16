@@ -34,6 +34,7 @@ const lens = { follow: Video, cab: TrainFrontTunnel, trackside: Route, overview:
 const light = [Sun, Sunset, Moon]
 const hours = ['Daylight', 'Golden hour', 'Night']
 const soundOn = 'Sound is on. Tap the speaker to mute.'
+const restore = 'Controls hidden. Tap the scene, or press H or Esc, to bring them back.'
 const ticks = Array.from(
   { length: 31 },
   (_, i) =>
@@ -197,7 +198,9 @@ export class Desk {
     this.hidden = !this.hidden
     this.panels.dismiss()
     el('#instruments').hidden = this.hidden
-    el('#notice').hidden = true
+    // Say once how to get the controls back, then leave the picture clear.
+    if (this.hidden) this.panels.toast(restore, 3600)
+    else el('#notice').hidden = true
   }
   reveal() {
     if (!this.hidden) return false
@@ -304,7 +307,7 @@ export class Desk {
           // The horn also turns sound on. Say so, since the speaker is easy to miss.
           const muted = !game.audio.enabled
           await game.audio.horn(train.vehicles[0] === 'diesel')
-          if (muted) {
+          if (muted && game.audio.enabled) {
             this.syncSound()
             panels.toast(soundOn)
           }
