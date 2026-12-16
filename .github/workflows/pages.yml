@@ -151,10 +151,13 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The build chose no tag"; exit 1; }
           [[ -z "$PREVIOUS" || "$PREVIOUS" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           # Check again: a tag made since the build must still name this revision. Never move one.
-          if ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>/dev/null); then
+          # Only a 404 means the tag is absent; any other failure stops the job.
+          if ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2> lookup.err); then
             read -r kind sha <<< "$ref"
             [ "$kind" = tag ] && sha=$(gh api "repos/$GH_REPO/git/tags/$sha" --jq .object.sha)
             test "$sha" = "$REVISION" || { echo "::error::$TAG names $sha, not $REVISION"; exit 1; }
+          elif ! grep -q 'HTTP 404' lookup.err; then
+            cat lookup.err; echo "::error::Could not read $TAG"; exit 1
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Republished $REVISION. $TAG and its release already exist."
