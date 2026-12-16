@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { type Page, test as plain } from '@playwright/test'
 import { expect, test } from './fixture.ts'
 
+// Software graphics can need minutes of wall clock; the fixture's load counts against this.
+test.setTimeout(180_000)
+
 const repo = join(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { version: string }
 
@@ -40,7 +43,6 @@ plain(
 )
 
 test.describe('on a phone held upright', () => {
-  test.setTimeout(180_000)
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
   test('the menu names the build and the About dialog copies the bug report details', async ({
@@ -116,7 +118,6 @@ test('the Controls guide ends with the build line and reaches the bug report by 
   page,
   errors,
 }) => {
-  test.setTimeout(180_000)
   await expect(page.locator('#loading')).toBeHidden()
   const line = await page.locator('meta[name=trestle-version]').getAttribute('content')
   await page.keyboard.press('?')
