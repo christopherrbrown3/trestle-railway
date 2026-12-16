@@ -39,13 +39,39 @@ const fail = (err: unknown) => {
   retry.onclick = () => window.location.reload()
 }
 
+/** Set once the sheet first clears, after which a lost graphics context can come back. */
+let running = false
+let reconnecting = 0
+const lostForGood = () => {
+  fail(new Error('Graphics context lost'))
+  status.textContent = 'The browser lost its graphics connection. Reload to restore the railway.'
+}
+
 async function start() {
   const film = new Film(canvas)
   canvas.dataset.renderer = 'webgl2'
+  // Asking for the context back lets the browser restore it, for example after a phone
+  // reclaims graphics memory from a background tab. Three.js then uploads everything again.
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
-    fail(new Error('Graphics context lost'))
-    status.textContent = 'The browser lost its graphics connection. Reload to restore the railway.'
+    if (!running) return lostForGood()
+    conceal(true)
+    sheet.hidden = false
+    sheet.classList.remove('complete')
+    progress.hidden = true
+    status.textContent = 'Reconnecting to the graphics card…'
+    reconnecting = window.setTimeout(() => {
+      reconnecting = 0
+      lostForGood()
+    }, 8000)
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (!running || !reconnecting) return
+    window.clearTimeout(reconnecting)
+    reconnecting = 0
+    sheet.classList.add('complete')
+    sheet.hidden = true
+    conceal(false)
   })
   const maps = await loadMaps((n, total) => {
     progress.value = (n / total) * 0.65
@@ -74,6 +100,7 @@ async function start() {
       if (!sheet.classList.contains('complete')) return
       sheet.hidden = true
       game.waiting = false
+      running = true
       conceal(false)
     }, fade)
   })
