@@ -84,7 +84,7 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
 
-Opening a layout clears Pause and restores that route’s light. Saved trains keep the speed, throttle and brake settings in the file. Sound stays as you set it. The opening message tells you if sound is on.
+Opening a layout clears Pause and restores that route’s light. Saved trains keep the speed, throttle and brake settings in the file. Sound stays on or off as you set it, and the new layout’s soundscape starts fresh. The opening message always says whether sound is on or off.
 
 ## Build a layout
 

@@ -63,11 +63,19 @@ test('an edit, undo or redo keeps pause, light and the chosen train', () => {
   assert.deepEqual(continuing(state, { ...layout, trains: [] }), { ...state, active: '' })
 })
 
-test('the arrival message says when sound stayed on', () => {
-  assert.equal(withSound('Wintertal is ready', false), 'Wintertal is ready')
-  assert.equal(withSound('Wintertal is ready', true), 'Wintertal is ready. Sound is on.')
+test('the arrival message always says whether the new layout can be heard', () => {
+  // Issue #46: sound on or off carries to the next layout, so the message names it.
+  assert.equal(withSound('Wintertal is ready', 'on'), 'Wintertal is ready. Sound is on.')
   assert.equal(
-    withSound('Imported Loop. Save it to keep it in this browser.', true),
+    withSound('Wintertal is ready', 'off'),
+    'Wintertal is ready. Sound is off. Tap the speaker to turn it on.',
+  )
+  assert.equal(
+    withSound('Opened Loop', 'unavailable'),
+    'Opened Loop. Sound is not available on this device.',
+  )
+  assert.equal(
+    withSound('Imported Loop. Save it to keep it in this browser.', 'on'),
     'Imported Loop. Save it to keep it in this browser. Sound is on.',
   )
 })

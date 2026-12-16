@@ -35,12 +35,22 @@ export function continuing(state: Operating, layout: Layout): Operating {
   return { ...state, active: kept ? state.active : (layout.trains[0]?.id ?? '') }
 }
 
+/** Whether a newly opened layout can be heard. */
+export type Hearing = 'on' | 'off' | 'unavailable'
+
+const hearing: Record<Hearing, string> = {
+  on: 'Sound is on.',
+  off: 'Sound is off. Tap the speaker to turn it on.',
+  unavailable: 'Sound is not available on this device.',
+}
+
 /**
- * A newly opened layout's message. Sound is the player's choice, so it carries over from
- * the previous layout, and the message says so rather than letting it start silently.
+ * A newly opened layout's message. Sound on or off is the player's choice, so it carries
+ * over from the previous layout, and the message always says which, so a layout never
+ * opens silent without saying why.
  */
-export function withSound(message: string, sound: boolean) {
-  return sound ? `${message.replace(/\.$/, '')}. Sound is on.` : message
+export function withSound(message: string, sound: Hearing) {
+  return `${message.replace(/\.$/, '')}. ${hearing[sound]}`
 }
 
 type Controller = Pick<Train, 'throttle' | 'brake'>
