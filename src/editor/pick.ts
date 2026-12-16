@@ -1,4 +1,4 @@
-import { type Point, type RailGraph, trainPoses } from '../rail/index.ts'
+import { type Point, type RailGraph, STOCK, trainPoses } from '../rail/index.ts'
 import type { Field } from '../world/field.ts'
 import { surfaceY } from '../world/field.ts'
 import { hypot, max, min } from '../world/math.ts'
@@ -39,6 +39,50 @@ function inside(px: number, py: number, poly: Screen[]) {
     if (a.y > py !== b.y > py && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) hit = !hit
   }
   return hit
+}
+
+/** Rails to roof, high enough for every vehicle body. */
+const ROOF = 3.4
+
+/**
+ * The train under a tap in the running scene, which shows trains from the side as well as
+ * from above. Each vehicle is the screen outline of its length from the rails to the roof,
+ * so a tap on the bodywork counts as well as one on the track beneath.
+ */
+export function trainAt(
+  layout: Layout,
+  graph: RailGraph,
+  project: Project,
+  x: number,
+  y: number,
+  reach = 20,
+) {
+  let best: string | undefined
+  let near = reach
+  for (const train of layout.trains)
+    for (const pose of trainPoses(graph, train)) {
+      // The poses sit on the bogies. The body overhangs them at both ends.
+      const { length, wheelbase } = STOCK[pose.vehicle]
+      const f = pose.front.position,
+        r = pose.rear.position
+      const run = hypot(f.x - r.x, f.y - r.y, f.z - r.z) || 1
+      const k = (length - wheelbase) / 2 / run
+      const end = (a: Point, b: Point, lift: number) => ({
+        x: a.x + (a.x - b.x) * k,
+        y: a.y + (a.y - b.y) * k + lift,
+        z: a.z + (a.z - b.z) * k,
+      })
+      const outline = [end(f, r, 0), end(r, f, 0), end(r, f, ROOF), end(f, r, ROOF)].map(project)
+      if (!outline.every((p) => p.visible)) continue
+      const d = inside(x, y, outline)
+        ? 0
+        : min(...outline.map((p, i) => segment(x, y, p, outline[(i + 1) % 4]).d))
+      if (d < near) {
+        near = d
+        best = train.id
+      }
+    }
+  return best
 }
 
 export type Pickable = { trains?: boolean; nodes?: boolean; tracks?: boolean; pieces?: boolean }

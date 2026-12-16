@@ -211,13 +211,23 @@ class Soundstage {
     }
   }
 }
+/** The browser could not start an audio output, for example on a machine without one. */
+const noSound = 'Sound is not available on this device. The railway runs silently.'
 export class AudioDesk {
   private stage?: Soundstage
   enabled = false
+  /** Set once the device has refused to start, so the horn does not repeat the complaint. */
+  refused = false
   async set(enabled: boolean) {
     if (enabled) {
-      this.stage ??= new Soundstage()
-      await this.stage.ac.resume()
+      try {
+        this.stage ??= new Soundstage()
+        await this.stage.ac.resume()
+      } catch {
+        this.refused = true
+        throw new Error(noSound)
+      }
+      this.refused = false
     }
     this.enabled = enabled
     if (this.stage) {
@@ -229,8 +239,12 @@ export class AudioDesk {
         }, 200)
     }
   }
+  /** Sound the horn, turning sound on. A device that already refused stays quiet. */
   async horn(diesel = false) {
-    if (!this.enabled) await this.set(true)
+    if (!this.enabled) {
+      if (this.refused) return
+      await this.set(true)
+    }
     this.stage?.horn(diesel)
   }
   update(frame: Listening) {

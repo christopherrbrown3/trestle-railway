@@ -64,7 +64,7 @@ test('the Controls guide is one legible list and the documented keys answer', as
   // The guide names how to choose a train, what a ground tap does and how the keys wake.
   const tail = page.locator('#modal > p:not([hidden])')
   await expect(tail).toContainText('Trains and switches')
-  await expect(tail).toContainText('does not pick a train')
+  await expect(tail).toContainText('Tap a train to drive it')
   await expect(tail).toContainText('Close this dialog and tap the scene')
   // Nothing overlaps or truncates at phone width.
   const phone = await fits(page)
