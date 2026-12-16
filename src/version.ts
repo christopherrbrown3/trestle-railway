@@ -38,6 +38,7 @@ export function browserName(ua: string) {
     found('Opera', /\bOPR\/([\d.]+)/) ??
     found('Samsung Internet', /\bSamsungBrowser\/([\d.]+)/) ??
     found('Firefox', /\b(?:Firefox|FxiOS)\/([\d.]+)/) ??
+    found('Headless Chrome', /\bHeadlessChrome\/([\d.]+)/) ??
     found('Chrome', /\b(?:Chrome|CriOS)\/([\d.]+)/) ??
     found('Safari', /\bVersion\/([\d.]+).*\bSafari\//) ??
     (/AppleWebKit/.test(ua) ? 'WebKit' : 'Unknown browser')
@@ -93,7 +94,7 @@ export function reportText(info: BuildInfo, at: Surroundings) {
     `Browser: ${browserName(at.userAgent)}`,
     `System: ${systemName(at.userAgent, at.touchPoints)}`,
     `Screen: ${px(at.screen)}, window ${px(at.viewport)} ${shape}, pixel ratio ${ratio}`,
-    `Touch: ${at.touchPoints > 0 ? `yes, ${at.touchPoints} points` : 'no'}`,
+    `Touch: ${at.touchPoints > 0 ? `yes, ${at.touchPoints} ${at.touchPoints === 1 ? 'point' : 'points'}` : 'no'}`,
     `Quality: ${at.quality}`,
     `WebGL: ${at.renderer || 'unknown'}`,
     `Layout: ${at.layout}, ${at.building ? 'Build' : `Operate, ${at.camera} camera`}`,

@@ -193,7 +193,7 @@ export class Workbench {
  <dl><div><dt>Version</dt><dd>${safe(build.version)}</dd></div><div><dt>Commit</dt><dd>${safe(shortCommit(build.commit))}${build.modified ? ' with changes' : ''}</dd></div><div><dt>Built</dt><dd>${safe(built)}</dd></div></dl>
  <h3>Bug report details</h3>
  <p>Paste these at the top of a defect report. They name this build, the browser, the screen and the graphics card. They contain no layouts or personal files.</p>
- <textarea id="report" readonly rows="${report.split('\n').length}" aria-label="Bug report details" spellcheck="false">${safe(report)}</textarea>
+ <textarea id="report" readonly rows="${report.split('\n').length + 3}" aria-label="Bug report details" spellcheck="false">${safe(report)}</textarea>
  <footer><p id="copied" role="status"></p><button type="button" class="primary" data-action="copy-report">${icon(ClipboardCopy, 18)}<span>Copy details for a bug report</span></button></footer>`,
     )
   }

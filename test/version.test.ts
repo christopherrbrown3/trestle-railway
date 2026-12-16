@@ -64,6 +64,11 @@ test('browsers and systems are named from their user agents', () => {
   assert.equal(browserName(agents.chromePhone), 'Chrome 159.0.7000.12')
   assert.equal(browserName(agents.firefoxWindows), 'Firefox 150.0')
   assert.equal(browserName(agents.edgeWindows), 'Edge 159.0.3000.5')
+  // Automated playtesters often run headless Chrome.
+  assert.equal(
+    browserName(agents.chromeMac.replace('Chrome/', 'HeadlessChrome/')),
+    'Headless Chrome 159.0.0.0',
+  )
   assert.equal(browserName('curl/8'), 'Unknown browser')
   assert.equal(systemName(agents.chromeMac), 'macOS')
   // An iPad asks for the desktop page as a Mac, but has a multi-touch screen.
@@ -125,6 +130,20 @@ test('the copied details name the build, browser, screen, quality and graphics c
   assert.equal(building[2], 'Built: unknown')
   assert.equal(building[6], 'Screen: 1680 × 1050, window 1680 × 871 landscape, pixel ratio 1.8')
   assert.equal(building[7], 'Touch: no')
+  const one = reportText(release, {
+    url: '',
+    userAgent: agents.chromePhone,
+    touchPoints: 1,
+    screen: { width: 1, height: 1 },
+    viewport: { width: 1, height: 1 },
+    pixelRatio: 1,
+    quality: 'Auto',
+    renderer: '',
+    layout: '',
+    camera: '',
+    building: false,
+  })
+  assert.match(one, /^Touch: yes, 1 point$/m)
   assert.equal(building[9], 'WebGL: unknown')
   assert.equal(building[10], 'Layout: Wintertal, Build')
 })
