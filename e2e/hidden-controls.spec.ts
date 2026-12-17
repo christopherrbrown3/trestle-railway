@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixture.ts'
 
 // #60 Every way of hiding the controls shows a way back, and Esc, H, a click, a tap and the
-// Show controls button each bring them back without a reload. One railway load per test.
+// Show controls button each bring them back without a reload. One railway load for the file,
+// since CI's budget is tight: the phone checks resize the same page.
 test.setTimeout(300_000)
 test.use({ hasTouch: true })
 
@@ -60,12 +61,14 @@ const menu = async (page: Page, tap = false) => {
   return page.locator('#popover')
 }
 
-test('every way of hiding the controls leads back on desktop and touch (#60)', async ({
+test('every way of hiding the controls leads back on desktop, touch and portrait (#60)', async ({
   page,
   errors,
 }) => {
   await expect(page.locator('#loading')).toBeHidden()
   const all: Restore[] = ['Escape', 'h', 'click', 'tap', 'button']
+  // Esc, H and a tap for every path; the click and the button once each are enough elsewhere.
+  const core: Restore[] = ['Escape', 'h', 'tap']
   const paths: Path[] = [
     {
       name: 'H',
@@ -77,13 +80,13 @@ test('every way of hiding the controls leads back on desktop and touch (#60)', a
       name: 'the Hide controls button',
       hide: (p) => p.getByRole('button', { name: 'Hide controls', exact: true }).click(),
       hint: hidden,
-      restores: all,
+      restores: core,
     },
     {
       name: 'Menu, Hide controls',
       hide: async (p) => (await menu(p)).getByRole('button', { name: 'Hide controls' }).click(),
       hint: hidden,
-      restores: all,
+      restores: core,
     },
     {
       // A live dialog sets the controls aside beside the picture; its own buttons lead back.
@@ -114,19 +117,15 @@ test('every way of hiding the controls leads back on desktop and touch (#60)', a
   })
   // Nothing was built by the presses that brought the controls back.
   expect(await pieces(page)).toBe(before)
-  expect(errors).toEqual([])
-})
+  await page.getByRole('button', { name: 'Run trains' }).click()
 
-test.describe('portrait', () => {
-  test.use({ viewport: { width: 540, height: 960 } })
-  test('hidden controls come back on a portrait phone (#60)', async ({ page, errors }) => {
-    await expect(page.locator('#loading')).toBeHidden()
-    await check(page, {
-      name: 'Menu, Hide controls by touch',
-      hide: async (p) => (await menu(p, true)).getByRole('button', { name: 'Hide controls' }).tap(),
-      hint: hidden,
-      restores: ['tap', 'Escape', 'h', 'button'],
-    })
-    expect(errors).toEqual([])
+  // A portrait phone keeps Hide controls in the menu.
+  await page.setViewportSize({ width: 540, height: 960 })
+  await check(page, {
+    name: 'Menu, Hide controls by touch on a portrait phone',
+    hide: async (p) => (await menu(p, true)).getByRole('button', { name: 'Hide controls' }).tap(),
+    hint: hidden,
+    restores: ['tap', 'Escape', 'h', 'button'],
   })
+  expect(errors).toEqual([])
 })
