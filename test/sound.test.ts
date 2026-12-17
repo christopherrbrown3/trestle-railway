@@ -78,6 +78,8 @@ class FakeContext {
   })
 }
 let context: FakeContext | undefined
+/** Timers the code under test has set, run by hand. An id is its place in the list plus one. */
+const timers: (() => void)[] = []
 Object.assign(globalThis, {
   AudioContext: class {
     constructor() {
@@ -86,7 +88,12 @@ Object.assign(globalThis, {
       return context
     }
   },
-  window: { setTimeout: () => 0 },
+  window: {
+    setTimeout: (run: () => void) => timers.push(run),
+    clearTimeout: (id: number) => {
+      if (id) timers[id - 1] = () => {}
+    },
+  },
 })
 const { AudioDesk } = await import('../src/sound.ts')
 
@@ -155,4 +162,24 @@ test('muting carries to the next layout, and a reset never turns sound on', asyn
   const fresh = new AudioDesk()
   fresh.reset()
   assert.equal(fresh.enabled, false)
+})
+
+test('the horn straight after muting keeps sound running', async () => {
+  const audio = new AudioDesk()
+  await audio.set(true)
+  const ac = context as FakeContext
+  let suspended = false
+  ac.suspend = async () => {
+    suspended = true
+  }
+  await audio.set(false)
+  // The device is slow to resume, and the mute's delayed suspend comes due meanwhile.
+  let resumed: () => void = () => {}
+  ac.resume = () => new Promise((done) => (resumed = done))
+  const horn = audio.horn(false)
+  for (const run of timers.splice(0)) run()
+  resumed()
+  await horn
+  assert.equal(audio.enabled, true)
+  assert.equal(suspended, false, 'the mute no longer suspends the sound turned back on')
 })

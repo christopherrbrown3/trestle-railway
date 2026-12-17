@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixture.ts'
+import { expect, noticed, test } from './fixture.ts'
 
 // Software graphics can need minutes of wall clock; keep the budget scoped to this file.
 // Each test loads the railway once, since a load costs most of a CI minute.
@@ -231,7 +231,7 @@ test('hidden controls keep a way back (#70) and a saved name keeps one entry (#7
   await page.locator('#modal button[type=submit]').click()
   await page.getByRole('button', { name: 'Replace', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.locator('#notice')).toHaveText('Replaced Valley line')
+  await noticed(page, 'Replaced Valley line')
   expect(await saved(page)).toBe(1)
   await saveAs('Valley line')
   await expect(dialog).toBeHidden()

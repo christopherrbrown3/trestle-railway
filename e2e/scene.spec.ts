@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, frames, test } from './fixture.ts'
+import { expect, frames, noticed, notices, recordNotices, test } from './fixture.ts'
 
 // Software graphics can need minutes of wall clock; keep the budget scoped to this file.
 test.setTimeout(180_000)
@@ -48,8 +48,9 @@ test('tapping a train drives it, and hidden controls say how to come back', asyn
     )
     .toBeLessThan(1)
   const target = await other(page)
+  let seen = (await notices(page)).length
   await page.mouse.click(target.x, target.y)
-  await expect(page.locator('#notice')).toHaveText(`Driving ${target.name}`)
+  await noticed(page, `Driving ${target.name}`, seen)
   expect(await page.evaluate(() => (window.trestle.game as unknown as Running).active)).toBe(
     target.id,
   )
@@ -57,9 +58,10 @@ test('tapping a train drives it, and hidden controls say how to come back', asyn
 
   // Hiding the controls leaves a short note on how to bring them back.
   const desk = page.getByRole('region', { name: 'Train controller' })
+  seen = (await notices(page)).length
   await page.keyboard.press('h')
   await expect(desk).toBeHidden()
-  await expect(page.locator('#notice')).toContainText('Tap the scene, or press H or Esc')
+  await noticed(page, /Tap the scene, or press H or Esc/, seen)
   await page.keyboard.press('Escape')
   await expect(desk).toBeVisible()
   await expect(page.locator('#notice')).toBeHidden()
@@ -74,20 +76,22 @@ test('a device that cannot play sound says so once, and the horn stays quiet aft
     AudioContext.prototype.resume = () =>
       Promise.reject(new DOMException('Failed to start the audio device', 'NotAllowedError'))
   })
+  await recordNotices(page)
   await page.goto(probe)
   await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90000 })
   await expect(page.locator('#loading')).toBeHidden()
-  const notice = page.locator('#notice')
   const horn = page.getByRole('button', { name: 'Horn', exact: true })
+  const before = (await notices(page)).length
   await horn.click()
-  await expect(notice).toHaveText('Sound is not available on this device. The railway runs silently.')
-  await expect(notice).toBeHidden({ timeout: 8000 })
+  await noticed(page, 'Sound is not available on this device. The railway runs silently.', before)
+  // A second horn adds no message, however long the first one stayed up.
+  const once = (await notices(page)).length
   await horn.click()
   await frames(page, 3)
-  await expect(notice).toBeHidden()
+  expect((await notices(page)).slice(once)).toEqual([])
   // The speaker is an explicit request, so it reports again.
   await page.getByRole('button', { name: 'Sound', exact: true }).click()
-  await expect(notice).toContainText('Sound is not available')
+  await noticed(page, /Sound is not available/, once)
 })
 
 test('every Track control stays on screen on a phone', async ({ page, errors }) => {
