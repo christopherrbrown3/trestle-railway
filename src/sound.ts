@@ -261,7 +261,10 @@ export class AudioDesk {
   enabled = false
   /** Set once the device has refused to start, so the horn does not repeat the complaint. */
   refused = false
+  /** The pending suspend after muting, cancelled by anything that turns sound back on. */
+  private quieting = 0
   async set(enabled: boolean) {
+    window.clearTimeout(this.quieting)
     if (enabled) {
       try {
         this.stage ??= new Soundstage()
@@ -276,8 +279,9 @@ export class AudioDesk {
     if (this.stage) {
       const { ac, level } = this.stage
       follow(level.gain, enabled ? 0.83 : 0, ac.currentTime, 0.029)
+      // Turning sound on again within the fade cancels this, even before resume() settles.
       if (!enabled)
-        window.setTimeout(() => {
+        this.quieting = window.setTimeout(() => {
           if (!this.enabled) void ac.suspend()
         }, 200)
     }

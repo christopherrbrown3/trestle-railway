@@ -1,4 +1,4 @@
-import { expect, frames, test } from './fixture.ts'
+import { expect, frames, noticed, test } from './fixture.ts'
 
 // Software graphics can need minutes of wall clock; keep the budget scoped to this file.
 test.setTimeout(180_000)
@@ -183,9 +183,7 @@ test('a different layout opens running in its own light, not paused from the las
     'aria-pressed',
     'false',
   )
-  await expect(page.locator('#notice')).toHaveText(
-    'Wintertal is ready. Sound is off. Tap the speaker to turn it on.',
-  )
+  await noticed(page, 'Wintertal is ready. Sound is off. Tap the speaker to turn it on.')
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   const where = () => page.evaluate(() => window.trestle.game.layout.trains[0].cursor.s)
   const start = await where()

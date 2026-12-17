@@ -85,7 +85,11 @@ test.describe('on a phone held upright', () => {
       'User agent',
     ])
     expect(text).toContain('window 390 × 844 portrait')
-    expect(text).toMatch(/Touch: yes/)
+    // The report states what the browser reports. Playwright's WebKit emulates touch without
+    // setting maxTouchPoints, which real Safari on an iPhone or iPad does (5 points).
+    const points = await page.evaluate(() => navigator.maxTouchPoints)
+    if (browserName !== 'webkit') expect(points).toBeGreaterThan(0)
+    expect(text).toContain(points > 0 ? `Touch: yes, ${points} point` : 'Touch: no')
     // The browser-test build draws on economy.
     expect(text).toContain('Quality: Economy')
     expect(text).toMatch(/WebGL: (?!unknown).+/)

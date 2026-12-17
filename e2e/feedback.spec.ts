@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { encodeLayout } from '../src/library/index.ts'
 import { RailGraph, switchLocked } from '../src/rail/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
-import { expect, frames, test } from './fixture.ts'
+import { expect, frames, noticed, notices, recordNotices, test } from './fixture.ts'
 
 // Coarse pointers get wider controls, leaving less room for the layout name.
 test.use({ hasTouch: true })
@@ -63,6 +63,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
       return this.context.destination
     } as typeof AudioNode.prototype.connect
   })
+  await recordNotices(page)
   await page.goto(probe)
   await expect(page.getByLabel('Model railway')).toHaveAttribute('data-ready', 'true', {
     timeout: 90_000,
@@ -74,18 +75,18 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   const notice = page.locator('#notice')
   const throttle = page.locator('#power')
   await expect(sound).toHaveAttribute('aria-pressed', 'false')
+  let seen = (await notices(page)).length
   await page.getByRole('button', { name: 'Horn', exact: true }).click()
   await expect(sound).toHaveAttribute('aria-pressed', 'true')
-  await expect(notice).toBeVisible()
-  await expect(notice).toHaveText(/horn|sound/i)
+  await noticed(page, /horn|sound/i, seen)
   await sound.click()
   await expect(sound).toHaveAttribute('aria-pressed', 'false')
   await expect(notice).toBeHidden()
   const power = await throttle.inputValue()
+  seen = (await notices(page)).length
   await page.keyboard.press('q')
   await expect(sound).toHaveAttribute('aria-pressed', 'true')
-  await expect(notice).toBeVisible()
-  await expect(notice).toHaveText(/horn|sound/i)
+  await noticed(page, /horn|sound/i, seen)
   await expect(throttle).toHaveValue(power)
 
   // Leave the switch list open for several simulated seconds, so its refresh is scheduled
@@ -111,6 +112,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
     speed: 0,
   })
   expect(switchLocked(new RailGraph(board.network), board.trains, 'home')).toBe(true)
+  seen = (await notices(page)).length
   await page.locator('[data-action=layouts]').click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import file', exact: true }).click()
@@ -124,8 +126,7 @@ test('feedback: a long name stays safe, a muted horn says so, an occupied switch
   // #46 Sound stays on in the next layout and the arrival message says so. The scene
   // itself starts fresh: the last layout's horn timer no longer holds the new one back.
   await expect(sound).toHaveAttribute('aria-pressed', 'true')
-  await expect(notice).toBeVisible()
-  await expect(notice).toHaveText(/Sound is on\.$/)
+  await noticed(page, /Sound is on\.$/, seen)
   const hornTimer = () =>
     page.evaluate(
       () =>
