@@ -51,6 +51,23 @@ test('dialogs keep focus (#69), Enter stays on its control (#72) and WASD drives
   await expect(dialog).toBeHidden()
   await expect(layouts).toBeFocused()
 
+  // The close event runs a task after the dialog shuts. Focus moved on before then stays put,
+  // so a quick Tab or a busy main thread never sends the next Enter back to Layouts.
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  const kept = await page.evaluate(async () => {
+    const modal = document.querySelector<HTMLDialogElement>('#modal')
+    const next = document.querySelector<HTMLElement>('[data-action=menu]')
+    if (!modal || !next) throw new Error('missing the dialog or the menu')
+    const closed = new Promise((done) => modal.addEventListener('close', done, { once: true }))
+    modal.close()
+    next.focus()
+    await closed
+    await new Promise((done) => setTimeout(done))
+    return document.activeElement?.getAttribute('data-action')
+  })
+  expect(kept).toBe('menu')
+
   // A dialog opened from the menu returns focus to the menu button, not to the page.
   const menu = page.getByRole('button', { name: 'Menu' })
   await menu.focus()
