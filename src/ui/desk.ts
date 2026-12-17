@@ -234,6 +234,10 @@ export class Desk {
     window.clearTimeout(this.resting)
     this.resting = window.setTimeout(() => this.restore.classList.add('resting'), RESTING)
   }
+  /** Whether the controls are hidden, so a press on the scene or Esc should bring them back. */
+  get concealed() {
+    return this.hidden
+  }
   reveal() {
     if (!this.hidden) return false
     this.hide()
