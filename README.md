@@ -131,7 +131,7 @@ Keys work once no dialog is open. Tap the scene first if a control has the focus
 | Drag | Orbit, or look around in the cab | Use the active tool |
 | Pinch or scroll | Zoom | Zoom |
 | Two fingers or Shift + drag | Pan in Overview or Close-up | Move the view |
-| Tap | Centre the view, or restore hidden controls | Use the active tool |
+| Tap | Centre the view, or restore hidden controls | Use the active tool, or restore hidden controls |
 
 A second finger during a stroke cancels it, so you can move the view without leaving a mark.
 

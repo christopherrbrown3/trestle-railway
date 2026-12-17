@@ -62,6 +62,16 @@ const notes = {
     'Sharper shadows and up to 5.1 megapixels, with live water reflections where supported. Best for photographs.',
 }
 
+/** Whether the key goes into a text field, where letters belong to the text. */
+function typing(e: KeyboardEvent) {
+  const t = e.target
+  return (
+    t instanceof HTMLTextAreaElement ||
+    (t instanceof HTMLElement && t.isContentEditable) ||
+    (t instanceof HTMLInputElement && !['range', 'checkbox', 'radio'].includes(t.type))
+  )
+}
+
 /** The quiet build line at the foot of the Controls guide, with the way to the details. */
 function versionFooter() {
   return `<footer class="build"><span data-version>Trestle ${safe(versionLabel(build))}</span><button type="button" data-action="about">${icon(Info, 18)}<span>About and bug report</span></button></footer>`
@@ -95,7 +105,9 @@ export class Workbench {
     const editor = this.editor
     gestures(canvas, game.rig, {
       panMode: () => game.building,
-      begin: (x, y) => game.building && editor.begin(x, y),
+      // While the controls are hidden, a press on the scene is a tap that brings them back,
+      // rather than a stroke for an editor nobody can see.
+      begin: (x, y) => game.building && !this.desk.concealed && editor.begin(x, y),
       end: () => editor.end(),
       tap: (x, y) => {
         if (this.desk.reveal()) return
@@ -130,9 +142,21 @@ export class Workbench {
     return true
   }
   private shortcut(e: KeyboardEvent) {
-    if (this.panels.dialog.open) return
+    const plain = !(e.metaKey || e.ctrlKey || e.altKey)
+    if (this.panels.dialog.open) {
+      // Picture settings hides the controls beside the live picture, so H brings them back
+      // there too, as it does everywhere else. Esc closes any dialog by itself.
+      if (plain && e.key.toLowerCase() === 'h' && this.panels.dialog.matches('.live') && !typing(e)) {
+        e.preventDefault()
+        this.panels.close()
+      }
+      return
+    }
+    // Esc brings hidden controls back before the editor sees it, so a selection or the
+    // crosshair cannot keep them away.
+    if (plain && e.key === 'Escape' && this.panels.pop.hidden && this.desk.reveal()) return
     if (this.game.building && this.editor.key(e)) return
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (!plain) return
     if (e.key === 'Escape') {
       if (!this.panels.pop.hidden) this.panels.dismiss(true)
       else this.desk.reveal()
@@ -140,13 +164,7 @@ export class Workbench {
     }
     if (e.target instanceof HTMLInputElement && e.key.startsWith('Arrow')) return
     // Letters typed into a text field stay there.
-    if (
-      e.target instanceof HTMLTextAreaElement ||
-      (e.target instanceof HTMLElement && e.target.isContentEditable) ||
-      (e.target instanceof HTMLInputElement &&
-        !['range', 'checkbox', 'radio'].includes(e.target.type))
-    )
-      return
+    if (typing(e)) return
     if (e.key === ' ' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))
       return
     const cmd =
