@@ -235,13 +235,13 @@ npm run dev                                           # http://127.0.0.1:5173/
 | --- | --- |
 | `npm run dev` | Development server on loopback |
 | `npm run verify` | Biome, TypeScript, Node unit tests, production build and asset budgets |
-| `npm run e2e` | Playwright tests in Chromium and WebKit, covering the production build and a separate test build |
+| `npm run e2e` | Playwright tests in Chromium and WebKit, covering the production build and a separate test build. Set `TRESTLE_E2E_PORT` to move its two servers off ports 4273 and 4274 |
 | `node scripts/showcase.mjs --teaser` | Render the README GIF at 720 and 960 px. Needs Google Chrome and [gifski](https://gif.ski/) |
 | `node scripts/showcase.mjs` | Render the 44 second film. Needs Google Chrome and FFmpeg |
 | `node scripts/release.mjs` | Package the verified `dist/` as a private ZIP |
 | **Publish Trestle** in Actions | Publish one reviewed `main` commit to the public site, by hand |
 
-Every pull request runs the **Railway checks**: `npm run verify`, then the Playwright tests in Chromium. Pull requests use auto-merge and land once the checks pass on a branch that is up to date with `main`. Native Safari on a real Mac is a separate check. [Contributing](AGENTS.md) explains branches, evidence and the release rules.
+Every pull request runs the **Railway checks**: `npm run verify` and the Playwright tests in Chromium, split into two shards, and the `@smoke` tests in Playwright WebKit, all side by side. The required `verify` check passes only when all of them pass. Pull requests use auto-merge and land once the checks pass on a branch that is up to date with `main`. Native Safari on a real Mac is a separate check. [Contributing](AGENTS.md) explains branches, evidence and the release rules.
 
 ## Documentation
 
