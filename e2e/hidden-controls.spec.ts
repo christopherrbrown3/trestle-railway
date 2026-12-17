@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixture.ts'
+import { expect, noticed, notices, test } from './fixture.ts'
 
 // #60 Every way of hiding the controls shows a way back, and Esc, H, a click, a tap and the
 // Show controls button each bring them back without a reload. One railway load for the file,
@@ -27,8 +27,12 @@ function scene(page: Page) {
   return { x: Math.round(size.width * 0.72), y: Math.round(size.height * 0.45) }
 }
 
+/** Notices logged before the current step hid the controls. */
+let before = 0
 const hidden = async (page: Page) => {
-  await expect(page.getByRole('status').filter({ hasText: 'Controls hidden' })).toBeVisible()
+  // The notice hides itself after a few seconds, which a busy software renderer can spend
+  // before this check, so read it from the log of notices shown since the step began.
+  await noticed(page, /^Controls hidden/, before)
   await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible()
 }
 
@@ -44,6 +48,7 @@ async function check(page: Page, path: Path) {
   const top = page.locator('#top')
   for (const how of path.restores) {
     await test.step(`${path.name}, then ${how}`, async () => {
+      before = (await notices(page)).length
       await path.hide(page)
       await expect(top).toBeHidden()
       await path.hint(page)
