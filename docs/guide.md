@@ -146,7 +146,7 @@ If you try to open another layout or start a blank board with unsaved changes, T
 
 ## Photographs and picture settings
 
-**Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene, press H or Esc, or use the **Show controls** button at the top right to bring them back. That button fades after a few seconds without input and returns when you move the mouse, press a key or touch the screen.
+**Save photograph** or P downloads a PNG of the current view without the controls. **Hide controls** clears the screen for your own screenshot. Tap the scene, press H or Esc, or use the **Show controls** button at the top right to bring them back. That button fades after a few seconds without input and returns when you move the mouse, press a key or touch the screen. This works the same in Build: while the controls are hidden, a tap or click on the scene brings them back rather than using the tool, and Esc brings them back before it clears a selection. Picture settings also sets the controls aside beside the live picture; Done, Close, Esc, H or a tap on the scene closes it and brings them back.
 
 Open **Picture settings** from the menu to change the graphics quality. You can see the result while you adjust it. Close the panel with the cross or tap outside it.
 
@@ -166,7 +166,7 @@ Fine and Studio can show the train and the valley reflected in the lake while yo
 | Drag | Orbit, or look around in the cab | Use the active tool |
 | Pinch or scroll | Zoom | Zoom |
 | Two fingers or Shift + drag | Pan in overview or close-up | Move the view |
-| Tap | Centre the view, or restore hidden controls | Use the active tool |
+| Tap | Centre the view, or restore hidden controls | Use the active tool, or restore hidden controls |
 
 A second finger during a stroke cancels it, so you can move the view without leaving a mark.
 
