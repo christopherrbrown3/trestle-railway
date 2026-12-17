@@ -15,6 +15,8 @@ export default defineConfig<Probe>({
   // Fail with evidence before the 12 minute CI job limit cancels the run.
   globalTimeout: process.env.CI ? 540000 : 0,
   workers: 1,
+  // CI shards by test rather than by file, which keeps the shards close in length.
+  fullyParallel: true,
   // One line per test with its duration, so CI logs show where the time budget goes.
   reporter: 'list',
   expect: { timeout: 12000 },
