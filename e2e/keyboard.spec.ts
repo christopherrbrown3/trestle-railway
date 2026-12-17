@@ -22,10 +22,9 @@ const saved = (page: Page) =>
     () => Object.keys(localStorage).filter((key) => key.startsWith('trestle.layout.')).length,
   )
 
-test('dialogs keep focus (#69), Enter stays on its control (#72) and WASD drives (#44, #58)', async ({
-  page,
-  errors,
-}) => {
+test('dialogs keep focus (#69), Enter stays on its control (#72) and WASD drives (#44, #58)', {
+  tag: '@smoke',
+}, async ({ page, errors }) => {
   await expect(page.locator('#loading')).toBeHidden()
   const dialog = page.locator('#modal[open]')
 

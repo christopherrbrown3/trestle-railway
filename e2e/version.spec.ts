@@ -25,6 +25,7 @@ async function stamp(page: Page, origin: string) {
 
 plain(
   'the production build publishes version.json that matches its meta tags and commit',
+  { tag: '@smoke' },
   async ({ page }) => {
     const { json, line, commit } = await stamp(page, '')
     expect(Object.keys(json)).toEqual(['version', 'commit', 'builtAt', 'modified'])
@@ -45,12 +46,9 @@ plain(
 test.describe('on a phone held upright', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-  test('the menu names the build and the About dialog copies the bug report details', async ({
-    page,
-    probe,
-    errors,
-    browserName,
-  }) => {
+  test('the menu names the build and the About dialog copies the bug report details', {
+    tag: '@smoke',
+  }, async ({ page, probe, errors, browserName }) => {
     const { line, json } = await stamp(page, probe)
     await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90000 })
     await expect(page.locator('#loading')).toBeHidden()
@@ -118,10 +116,9 @@ test.describe('on a phone held upright', () => {
   })
 })
 
-test('the Controls guide ends with the build line and reaches the bug report by keyboard', async ({
-  page,
-  errors,
-}) => {
+test('the Controls guide ends with the build line and reaches the bug report by keyboard', {
+  tag: '@smoke',
+}, async ({ page, errors }) => {
   await expect(page.locator('#loading')).toBeHidden()
   const line = await page.locator('meta[name=trestle-version]').getAttribute('content')
   await page.keyboard.press('?')

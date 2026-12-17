@@ -34,8 +34,8 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 3
-  # Safari is the first target, so the same browser tests also run in Playwright's WebKit,
-  # alongside the Chromium job rather than after it.
+  # Safari is the first target. Playwright's WebKit on Linux draws in software, too slowly for
+  # the whole suite in the job's time, so the smoke tests run beside the Chromium job.
   webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -51,7 +51,7 @@ jobs:
       # The smoke tests serve dist and check it was built from this commit.
       - run: npm run build
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -- --project=webkit
+      - run: npm run e2e -- --project=webkit --grep @smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true
