@@ -142,12 +142,18 @@ export class Panels {
     window.clearTimeout(this.timer)
     this.notify.hidden = true
   }
-  /** Return focus to whatever opened the dialog, or to the same control if it was redrawn. */
+  /**
+   * Return focus to whatever opened the dialog, or to the same control if it was redrawn. The
+   * close event arrives a task after the dialog shuts, so focus that has already moved to a
+   * control (by the browser's own restore, or by a person moving on) stays where it is.
+   */
   private restoreFocus() {
     const action = this.previousAction
     let target = this.previous
     this.previous = undefined
     this.previousAction = undefined
+    const now = document.activeElement
+    if (now instanceof HTMLElement && now !== document.body && !this.dialog.contains(now)) return
     if (!target?.isConnected || !target.getClientRects().length)
       target = action
         ? (reachable(document).find((node) => node.dataset.action === action) ?? undefined)
