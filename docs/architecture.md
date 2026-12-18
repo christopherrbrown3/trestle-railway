@@ -20,7 +20,7 @@ Trestle is a static web app. Vite builds strict TypeScript, Three.js with WebGL 
 | `scripts/` | Asset budgets, the edit profiler, gallery covers, the release packager and the launcher |
 | `.github/workflows/` | Railway checks on every pull request and the manual Pages publish |
 
-Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md), [rendering edits](edits.md) and [assets](assets.md).
+Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](library.md), [stock](stock.md), [village](village.md), [materials](materials.md), [rendering edits](edits.md) and [assets](assets.md). The [Appalachian expansion plan](expansions/appalachian.md) sets the pull requests and contracts for #65. Until those land, this page describes the current build.
 
 ## Shared contract
 
@@ -61,3 +61,4 @@ The [private project](https://github.com/users/christopherrbrown3/projects/4) tr
 - **First crossing** · #1 to #5. Graphics, rail graph, the electric and coach, the gorge and arches, a complete ride.
 - **The workshop** · #6 to #9. Construction, local saving, the village, Wintertal, consists, audio and atmosphere.
 - **Release** · #10, #11 and #41. Independent tests, visual critique, stabilization, first paint on small screens, the private package, the public site and cleanup.
+- **Appalachian expansion** · #65, planned. Laurel Gap, steam and American diesel stock, bridge styles and a themed scenery tray. The [plan](expansions/appalachian.md) lists the decisions it assumes.

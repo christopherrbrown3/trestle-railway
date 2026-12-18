@@ -252,7 +252,7 @@ Every pull request runs the **Railway checks**: `npm run verify` and the Playwri
 | Art and assets | [Design system](DESIGN.md) · [Art references](docs/references.md) · [Materials](docs/materials.md) · [Stock](docs/stock.md) · [Village](docs/village.md) · [Sources and licenses](docs/assets.md) |
 | Quality | [Release checks](docs/release-checks.md) · [Sound checks](docs/sound-checks.md) · [Light on the water](docs/water.md) · [Showcase recording](docs/showcase.md) |
 | Visual reviews | [First crossing](docs/first-crossing.md) · [Ride and cab](docs/running-review.md) · [Workshop](docs/workshop-review.md) · [Construction](docs/construction-review.md) |
-| Product | [Product brief](PRODUCT.md) · [Pull requests](https://github.com/christopherrbrown3/trestle-railway/pulls) |
+| Product | [Product brief](PRODUCT.md) · [Appalachian expansion plan](docs/expansions/appalachian.md) · [Pull requests](https://github.com/christopherrbrown3/trestle-railway/pulls) |
 
 ## How it was made
 
