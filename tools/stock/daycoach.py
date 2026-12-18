@@ -18,7 +18,7 @@ def shell(stations, bottom, top, roof=False):
          JET if roof else PAINT,"Satin" if roof else "Enamel")
 
 
-def saloon(stations, number):
+def saloon(stations, number, round_end=False):
     back,front = stations[0][0],stations[-1][0]
     mid,length = (back+front)/2,front-back
     couplers(25.90)
@@ -27,10 +27,14 @@ def saloon(stations, number):
     shell(stations,3.13,3.61)
     shell(stations,3.61,4.09,True)
     box((0,0.84,0),(13.57,0.68,2.42),BLACK)
-    box((mid,3.18,0),(length-0.45,0.08,2.35),CREAM,"Interior")
+    box((mid,3.18,0),(length-1.75,0.08,2.35),CREAM,"Interior")
     box((mid,3.126,0),(length-0.45,0.04,0.45),CREAM,"CeilingLights")
     for s in (-1,1):
         for (a,w),(b,v) in zip(stations,stations[1:]):
+            # Stop the continuous glazing at each vestibule.
+            if not round_end:
+                a = max(a,-10.865)
+            b = min(b,10.865)
             points = [(a,2.17,s*w),(b,2.17,s*v),(b,3.13,s*v),(a,3.13,s*w)]
             plate(points if s>0 else points[::-1],GLASS,"Glass")
             box((a,2.65,s*(w-0.032)),(0.094,0.97,0.09),PAINT,"Enamel")

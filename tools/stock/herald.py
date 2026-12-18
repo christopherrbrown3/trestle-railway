@@ -42,5 +42,5 @@ def lettering(p, number, height=0.23, color=GOLD, finish="Satin", road=True):
                     for (a,b),(u,v) in zip(points,points[1:]):
                         scale = k*0.48/((u-a)**2+(v-b)**2)**0.5
                         dx,dy = (u-a)*scale,(v-b)*scale
-                        plate([(a-dx+dy,b-dy-dx,0),(a-dx-dy,b-dy+dx,0),
-                               (u+dx-dy,v+dy+dx,0),(u+dx+dy,v+dy-dx,0)],color,finish)
+                        plate([(a-dx-dy,b-dy+dx,0),(a-dx+dy,b-dy-dx,0),
+                               (u+dx+dy,v+dy-dx,0),(u+dx-dy,v+dy+dx,0)],color,finish)

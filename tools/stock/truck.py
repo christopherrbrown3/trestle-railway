@@ -23,7 +23,10 @@ def truck(pivot, spacing, radius=0.457, count=2, end="Front", segments=12):
     name = end+("Bogie" if end=="Front" else "Truck")
     span = (count-1)*spacing
     with part(name,(pivot,0,0)):
-        box((0,radius+0.21,0),(0.48,0.27,2.04),BLACK,CAST)
+        top = {"Pilot":1.80, "Trailing":1.46}.get(end,1.14)
+        # A six-wheel truck straddles its middle axle.
+        for x in ((-0.89,0.89) if count==3 else (0,)):
+            box((x,(radius+top)/2,0),(0.57,top-radius,1.98),BLACK,CAST)
         for s in (-1,1):
             box((0,radius+0.14,s*1.02),(span+0.46,0.26,0.23),STEEL,CAST)
     for i in range(count):
@@ -31,8 +34,7 @@ def truck(pivot, spacing, radius=0.457, count=2, end="Front", segments=12):
         with part(end+"Axle"+"ABC"[i],(x,radius,0),name):
             wheelset(radius,segments)
             for s in (-1,1):
-                disk_side = s*1.145
-                with place((0,0,disk_side),X*s,Y,Z*s):
+                with place((0,0,s*1.14),X*s,Y,Z*s):
                     disk((0,0,0),0.143,"726859",CAST,8)
 
 
@@ -42,6 +44,7 @@ def couplers(length, offset=0, finish="Satin", drawbar=None):
         marker(end+"Coupler",(x,0.876,0))
         with place((x,0.876,0),s*X,Y,s*Z):
             box((-0.44,0,0),(0.72,0.17,0.18),STEEL,finish)
+            box((-0.71,0.16,0),(0.39,0.41,0.45),BLACK,finish)
             if end==drawbar:
                 box((-0.08,0,0),(0.16,0.12,0.26),BLACK,finish)
             else:
