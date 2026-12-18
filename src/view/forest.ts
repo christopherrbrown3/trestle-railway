@@ -104,14 +104,18 @@ let sprites: ReturnType<typeof canopyTextures> | undefined
 function canopyTextures() {
   return { fir: sprig('fir', 4), leaf: sprig('leaf', 10), grass: sprig('grass', 15) }
 }
-function clusterGeometry(index: number, broad: boolean) {
+export function clusterGeometry(index: number, broad: boolean, bush = false) {
   const s = new Surface()
   const rng = random(index * 1023 + 165)
   const count = broad ? 55 : 76
   const ratio = 0.84 + rng() * 0.19
+  // A tree holds its lowest boughs above a bare trunk, but a bush is the leaf
+  // mass itself: start it at the foot of the instance so the shrub sits down.
+  const low = bush ? 0.02 : broad ? 0.35 : 0.17
+  const span = bush ? 0.91 : broad ? 0.58 : 0.83
   for (let i = 0; i < count; i++) {
     const progress = (i + rng()) / count
-    const h = (broad ? 0.35 : 0.17) + progress * (broad ? 0.58 : 0.83)
+    const h = low + progress * span
     const yaw = i * 2.4 + rng() * 0.78
     const reach = broad
       ? (0.9 + 2.75 * sin(progress * PI) ** 0.54) * (0.76 + rng() * 0.39)
@@ -197,7 +201,8 @@ export function forest(field: Field, maps: Maps) {
   const winter = field.layout.land === 'winter'
   sprites ??= canopyTextures()
   const bark = new Batch(),
-    green = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch(), new Batch()]
+    green = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch(), new Batch()],
+    shrubs = [new Batch(), new Batch(), new Batch()]
   const stones = [new Batch(), new Batch(), new Batch()]
   for (const piece of field.layout.pieces) {
     const { x, z, seed, yaw, scale, kind } = piece
@@ -239,7 +244,7 @@ export function forest(field: Field, maps: Maps) {
       continue
     }
     const bush = kind === 'shrub'
-    const broad = kind === 'birch' || bush
+    const broad = kind === 'birch'
     const f = bush ? 0.21 : 1
     const h = f * (0.8 + rng() * 0.44) * scale
     const w = (bush ? 0.47 : 0.77 + rng() * 0.51) * scale
@@ -254,7 +259,10 @@ export function forest(field: Field, maps: Maps) {
     const tint = new Color(col)
     tint.offsetHSL((rng() - 0.5) * 0.041, (rng() - 0.5) * 0.18, (rng() - 0.5) * 0.12)
     if (winter) tint.lerp(new Color(0xe4eff1), 0.22 + 0.73 * rng())
-    green[(broad ? 3 : 0) + (seed % 3)].put(v(x, y - 0.17, z), w, h, w, tint, turn)
+    // Trees sink deep to hide the cut of their trunks. A bush starts its leaf
+    // mass at the foot of the instance, so it is planted straight on the grade.
+    if (bush) shrubs[seed % 3].put(v(x, y, z), w, h, w, tint, turn)
+    else green[(broad ? 3 : 0) + (seed % 3)].put(v(x, y - 0.17, z), w, h, w, tint, turn)
     if (!bush) {
       bark.put(
         v(x, y + 4.14 * h, z),
@@ -270,6 +278,8 @@ export function forest(field: Field, maps: Maps) {
     leaves = foliage(sprites, 'leaf')
   for (let i = 0; i < green.length; i++)
     green[i].mount(root, i < 3 ? branches : leaves, true, clusterGeometry(i, i >= 3))
+  for (let i = 0; i < shrubs.length; i++)
+    shrubs[i].mount(root, leaves, true, clusterGeometry(3 + i, true, true))
   bark.mount(root, material({ map: maps.oak }), true, new CylinderGeometry(0.19, 1, 1, 7))
   const rocky = material({
     map: maps.rock,

@@ -11,6 +11,20 @@ This is a reference library. No photos or game art from these pages are shipped.
 | [Bernina line simulator gallery](https://trainsimworld.com/gb/berninalinie) | Look at framing and sightlines from below the deck. Darker foreground branches can frame a naturally backlit train across a ravine. Develop an independent railway, route and vehicles. |
 | [Innsdorf HOm](https://innsdorf.com/) | Think in scale metres. A train length, curve radius, platform and clearances must work together even on compressed geography. |
 
+## Laurel Gap
+
+These are the core references for the Appalachian expansion. The [Laurel Gap look](expansions/laurelgap-look.md#2-reference-library) holds the full library, grouped by subject, with the acceptance bar and review cameras that use it.
+
+| Reference | What to carry into the scene |
+| --- | --- |
+| [Virginia Museum of Transportation, O gauge exhibit](https://www.vmt.org/attractions/modeltrain) | A region's rail sites compressed onto one table. Take the subject and ambition, and aim higher on finish than a three-rail club layout. |
+| [Virginian & Ohio](https://en.wikipedia.org/wiki/Virginian_and_Ohio) · [Allegheny Midland](https://en.wikipedia.org/wiki/Tony_Koester) | Freelanced Appalachian coal railroads that feel real in every detail. Ridge & Hollow should feel the same. |
+| [N&W 611](https://en.wikipedia.org/wiki/Norfolk_and_Western_611) · [O. Winston Link](https://en.wikipedia.org/wiki/O._Winston_Link) | The streamlined J in excursion condition, and steam at night lit in pools with deep blacks. Shapes and colours only, never the marks. |
+| [Thurmond, New River Gorge](https://www.nps.gov/neri/learn/historyculture/thurmond.htm) · [Kaymoor](https://www.nps.gov/neri/learn/historyculture/kaymoor-coal-mining-methods-at-kaymoor.htm) | A railroad town on a narrow bench in a gorge, and a mine plant stepping down the gorge wall to its tipple. |
+| [Copper Creek Viaduct](https://www.american-rails.com/copper-creek-viaduct.html) | A regional steel trestle viaduct: towers of battered legs over a river, alternating tower and deck spans. |
+| [Sideling Hill road cut](https://mgs.md.gov/geology/geology_tour/sideling_hill_detail.html) | Bedded sandstone and shale in a cut. Vary bed thickness and recess the shale under lit ledges. |
+| [Fall colours in the Smokies](https://www.nps.gov/grsm/planyourvisit/fallcolor.htm) · [mountain laurel](https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=52) | Colour by species and elevation, in drifts. Dark evergreen thickets under the hardwoods. |
+
 ## Acceptance at the table
 
 1. Start at the outer bend with the engine sharp, light across the face of the bridge and different depths of scenery. Inspect the arch underside, narrow handrails, letterforms, window reflections, pantograph, bogies, couplers and shadows. Capture the same view at successive revisions.
