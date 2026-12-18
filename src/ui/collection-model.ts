@@ -105,7 +105,12 @@ export function when(updated: number, now = Date.now(), locale?: string) {
 export function boardSummary(layout: Layout) {
   const lengths = layout.network.tracks.length
   const trains = layout.trains.length
-  const land = { alpine: 'Alpine', plain: 'Meadow', winter: 'Winter' }[layout.land]
+  const land = {
+    alpine: 'Alpine',
+    plain: 'Meadow',
+    winter: 'Winter',
+    appalachian: 'Appalachian',
+  }[layout.land]
   const parts = [
     `${land} board ${layout.width} × ${layout.depth} m`,
     lengths ? `${lengths} ${lengths === 1 ? 'track' : 'tracks'}` : 'no track yet',
@@ -118,9 +123,10 @@ const GROUND = {
   alpine: ['#3f5a3b', '#56704a'],
   plain: ['#5f7448', '#7c8c58'],
   winter: ['#c9d3d6', '#e8edee'],
+  appalachian: ['#8a5a2b', '#9a8a4f'],
 } as const
-const PLANTS = new Set<Kind>(['pine', 'larch', 'birch', 'shrub'])
-const STONE = new Set<Kind>(['boulder'])
+const PLANTS = new Set<Kind>(['pine', 'larch', 'birch', 'shrub', 'oak', 'maple', 'poplar', 'laurel'])
+const STONE = new Set<Kind>(['boulder', 'outcrop', 'coalpile'])
 const BUILT = new Set<Kind>(objects.filter((k) => !PLANTS.has(k) && !STONE.has(k)))
 
 function n(value: number) {
