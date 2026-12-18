@@ -13,11 +13,11 @@ The plan proceeds on the recommended answer to each question. A different answer
 | D3 | Physical phone | No phone has ever been tested. Supply one model for Q1 or accept WebKit emulation. | Q1 scope. |
 | D4 | Budget for later expansions | This expansion leaves about 2 MiB under the 28 MiB cap. Old West and City will need a higher cap, locally served mesh compression or per-world loading. | Nothing now. |
 | D5 | Bell control | A Bell pedal beside the horn, shown only when the driven locomotive has a bell. Key B. The horn pedal reads Whistle for steam. | T9 UI only. |
-| D6 | Names and release | Keep the working name Laurel Gap. Release as 1.2.0 after the playtest. The owner runs Publish Trestle. | L2, R1 text. |
+| D6 | Names and release | Keep the working name Laurel Gap. It ships as 2.0.0, because each expansion bumps the major version. The producer runs Publish Trestle after the playtest. | L2, R1 text. |
 
 ## 1. Pull requests
 
-Each pull request is small, focused and linked to #65 as "Part of #65", and only R1 closes it. Branches are `christopherrbrown3/lg-<id>-<slug>`. Merge `main` into a branch to update it. Each one ends with the producer handoff: branch, exact SHA, tests, evidence and gaps.
+Each pull request is small, focused and linked to #65 as "Part of #65", and only R1 closes it. Branches are `christopherrbrown3/lg-<id>-<slug>`. Merge `main` into a branch to update it. Each one ends with the producer handoff: branch, exact SHA, tests, evidence and gaps. The producer merges each pull request once its checks pass. The owner never merges or publishes by hand.
 
 **Hidden until ready.** T1 registers every new id at once, with a `ready: false` flag on its registry row. Production builds hide anything that is not ready. Dev builds, `vite --mode e2e` builds and Node tests show everything. That rule lives in one constant, `preview` in `src/preview.ts`. L2 flips every flag in one commit, so `main` never shows half an expansion.
 
@@ -49,8 +49,8 @@ Each pull request is small, focused and linked to #65 as "Part of #65", and only
 | **L1** | Claude | Laurel Gap: terrain, track, trains, planting and the town | `src/world/laurelgap.ts`, *`test/laurelgap.test.ts`*, *`docs/laurelgap.md`*, `docs/references.md` rows | T1, T3. Merges after T5, T6 |
 | **L2** | Claude | Open Laurel Gap: gallery entry, cover, flip every `ready` flag, player guide | `src/ui/collection.ts` entry, *`public/routes/laurelgap.jpg`*, `scripts/route-covers.mjs`, `test/collection.test.ts`, `e2e/scene.spec.ts`, `e2e/pictures.spec.ts`, `docs/guide.md`, `docs/assets.md` row | every T, K and B PR, and L1 |
 | **Q1** | Claude + test runner | Budgets, soak and Safari check on the finished scene | `scripts/stress.mjs`, `scripts/check-safari.mjs` (Laurel Gap steps), `docs/stress-test.md` section (text only) | L2 |
-| **Q2** | Owner, Claude | Playtest round, then one focused PR per fix | as each fix needs | Q1 |
-| **R1** | Claude | Release 1.2.0: version, README, release checks. Closes #65 | `package.json`, `package-lock.json`, `README.md`, `docs/release-checks.md` | Q2 |
+| **Q2** | Muse, Claude | Muse, the playtest agent, runs the playtest round, and the owner may join. Claude workers then fix what it finds, one focused PR per fix | as each fix needs | Q1 |
+| **R1** | Claude | Release 2.0.0: version, README, release checks. Closes #65 | `package.json`, `package-lock.json`, `README.md`, `docs/release-checks.md` | Q2 |
 
 ### Lanes and waves
 
@@ -296,7 +296,7 @@ The fit at a 45 m radius uses the swing of a chord across a curve, `P²/8R` inwa
 **Decision: bump the format to 2, and have the writer stamp the lowest format that can hold the layout.** A layout that uses nothing new is still written as format 1, byte for byte as today.
 
 - Trestle 1.1.2 already refuses any unknown field or value. So optional fields alone would not help old builds, which would fail with a confusing "unexpected field" message. With the bump, an old build says "This layout uses format 2 from a newer Trestle."
-- Writing format 2 for every layout would make every layout saved after the upgrade unreadable if the owner rolled the site back with Publish Trestle. Stamping the lowest format keeps untouched layouts, exports and saved shelf records opening in 1.1.2.
+- Writing format 2 for every layout would make every layout saved after the upgrade unreadable if the producer rolled the site back with Publish Trestle. Stamping the lowest format keeps untouched layouts, exports and saved shelf records opening in 1.1.2.
 - The reader stays strict. It repairs nothing, and format 1 still means exactly what 1.1.2 accepts.
 
 | Field | New values | Absent means | Needs format |
