@@ -28,10 +28,14 @@ def tyre(r, n, driver=False):
     if lod.full:
         profile = [(0.613,lip),(0.613,r+0.014),*profile,(0.785,r-0.012),
                    (0.785,r-0.057),(0.78,r-0.063),(0.78,lip)]
+    elif lod.near:
+        profile += [(0.779 if driver else 0.793,lip)]
     else:
-        profile += [(0.779,lip)]
+        profile = [profile[0],*profile[2:]]
+        if driver:
+            profile.append((0.779,lip))
     revolve((0,0,0),profile,TYRE,CAST,n,False)
-    if lod.near:
+    if lod.full or (driver and lod.near):
         revolve((0,0,0),[(0.612,lip+0.012),(0.786,lip+0.01),(0.793,lip-0.026),
                          (0.622,lip-0.026)],WEB,CAST,n,False)
 
@@ -70,22 +74,39 @@ def suspension(span, spacing, count, radius, end):
         box((x,(h+top)/2,0),(0.41,top-h,2*z),JET,CAST)
     for s in (-1,1):
         with place((0,0,0),s*X,Y,s*Z):
+            # The bottom brake pull rod is part of the truck's outline.
+            if not lod.full:
+                rail((-span/2+0.02,0.235,z-0.12),(span/2-0.02,0.235,z-0.12),0.022,WEB,CAST)
             box((0,top-0.114,z),(span+0.43,0.176,0.205),IRON,CAST,
                 r=0.048 if lod.near else 0,n=1)
             for i in range(count):
                 x = i*spacing-span/2
-                box((x,h+0.126,z),(0.47,top-h-0.018,0.247),IRON,CAST,
-                    r=lod(0.088,0.063,0),n=2)
+                if not lod.full:
+                    for side in (-1,1):
+                        a = x+side*(radius+0.06)
+                        if lod.near:
+                            box((a,h+0.11,0.84),(0.071,0.50,0.07),IRON,CAST)
+                            box((a,h,0.719),(0.084,0.233,0.125),"544b40",CAST)
+                            rod((a,h+0.18,z),(a,h+0.18,0.875),0.046,STEEL,CAST,4)
+                            rod((a,h+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,5)
+                        else:
+                            rod((a,h-0.14,0.84),(a,h+0.19,z),0.049,IRON,CAST,3)
+                            rod((a,h+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,3)
+                reach = 0 if lod.near else 0.115
+                box((x,h+0.126,z+reach/2),(0.47,top-h-0.018,0.247+reach),IRON,CAST,
+                    r=lod(0.088,0.063,0),n=2 if lod.full else 1)
                 if not lod.near:
-                    disk((x,h,z+0.128),0.164,WEB,CAST,8)
+                    disk((x,h,z+0.24),0.164,WEB,CAST,8)
                     continue
                 # Cast pedestals with a raised retaining flange and axlebox lid.
                 for side in (-1,1):
                     box((x+side*0.224,h+0.059,z+0.067),(0.062,0.46,0.17),TRIM,CAST)
                 box((x,h-0.164,z+0.072),(0.55,0.063,0.16),WEB,CAST)
                 revolve((x,h,z+0.11),[(0,0.183),(0.068,0.183),(0.092,0.157)],
-                        WEB,CAST,lod(16,10,8))
-                disk((x,h,z+0.203),0.124,JET,CAST,lod(16,10,8))
+                        WEB,CAST,lod(16,8,8))
+                disk((x,h,z+0.203),0.124,JET,CAST,lod(16,8,8))
+                if not lod.full:
+                    revolve((x,h,z+0.204),[(0,0.093),(0.03,0.087)],TRIM,CAST,8)
                 if lod.full:
                     revolve((x,h,z+0.205),[(0,0.096),(0.026,0.084)],TRIM,CAST,12)
                     studs((x,h,z+0.206),0.143,8,0.015,EDGE,CAST)
@@ -130,9 +151,16 @@ def truck(pivot, spacing, radius=0.457, count=2, end="Front"):
     span = (count-1)*spacing
     with part(name,(pivot,0,0)):
         suspension(span,spacing,count,radius,end)
-    for i in range(count):
-        with part(end+"Axle"+"ABC"[i],(span/2-i*spacing,radius,0),name):
-            axle(radius)
+        for i in range(count):
+            p = (span/2-i*spacing,radius,0)
+            # At distance a plain disc can ride on its truck. Keep each axle
+            # pivot for a seamless switch back to independently rolling wheels.
+            if not lod.near:
+                with place(p):
+                    axle(radius)
+            with part(end+"Axle"+"ABC"[i],p,name):
+                if lod.near:
+                    axle(radius)
 
 
 def driver(i, s):
@@ -240,12 +268,22 @@ def link(name, a, b, s, width, depth, start_radius, end_radius):
     delta = b-a
     with part(name,a,"Body"):
         marker((name,name+"End"),delta)
+        if not lod.near and not name.startswith(("MainRod","EccentricRod")):
+            return
         with place((0,0,0),s*X,Y,s*Z):
             p = Vector((s*delta.x,delta.y,0))
             web((0,0,0),p,width,depth)
             bearing((0,0,0),start_radius,depth*1.17,6 if width>0.15 else 0)
             bearing(p,end_radius,depth*1.13)
-            if name.startswith("CombinationLever") and lod.near:
+            if not lod.near and name.startswith("MainRod"):
+                # At distance the shoe can ride on the wrist end. The main
+                # rod's small tilt remains inside the guide clearance.
+                box(p,(0.397,0.311,0.18),WEB,"Alloy")
+                rail(p,p+X*(1.71*s),0.063,SILVER)
+                rail(p+Z*0.054,p+Z*0.21,0.087,NICKEL)
+                bearing(p+Z*0.21,0.107,0.086)
+                web(p+Z*0.21,p+Vector((0.63*s,-0.11,0.21)),0.081,0.068)
+            if name.startswith("CombinationLever"):
                 # Clevis and valve cross-pin, visible above the spindle guide.
                 pin = p*0.157
                 rail(pin-Z*0.173,pin+Z*0.017,0.034,EDGE)
@@ -271,52 +309,61 @@ def baker(side, s, axle, eccentric, wrist):
         delta = lower-pivot
         marker((name,name+"End"),delta)
         marker((name,name+"Die"),(0,0,0))
-        with place((0,0,0),s*X,Y,s*Z):
-            p = Vector((delta.x*s,delta.y,0))
-            mid = p*0.6
-            if lod.near:
-                # Hooked bottom of the J-link, pin shared with the eccentric rod.
-                contour = [(-0.048,0),(0.044,0),(0.046,-0.197),
-                           (0.10,-0.333),(0.066,-0.44),(-0.026,-0.448),
-                           (-0.06,-0.394),(0.004,-0.341),(-0.051,-0.224)]
-                v = p.normalized()
-                with place((0,0,0),Z.cross(v),-v,Z):
-                    slab([(x*s,y) for x,y in contour],-0.112,-0.052,NICKEL,"Alloy")
-                for z in (-0.149,0.063):
-                    web(Z*z,mid+Z*z,0.067,0.037,NICKEL)
-                bearing(mid+Z*0.061,0.067,0.072)
-                rail(p-Z*0.118,p+Z*0.06,0.045,EDGE)
-            else:
-                web((0,0,0),p,0.077,0.054)
-            bearing((0,0,0.045),0.087,0.09)
+        if lod.near:
+            swing_bar(delta,s)
 
     foot = wrist+Vector((0.63,-0.11,s*0.21))
     top = joint(pivot,foot,2.51,1.02)
     link("RadiusRod"+side,pivot,top,s,0.086,0.059,0.097,0.073)
     link("CombinationLever"+side,top,foot,s,0.079,0.07,0.074,0.068)
+    if lod.near:
+        hanger(pivot,s)
+    else:
+        box((pivot.x,1.905,s*1.326),(0.878,0.636,0.206),IRON,CAST)
+        box((pivot.x,1.425,s*1.301),(0.41,0.453,0.085),WEB,CAST)
+
+
+def swing_bar(delta,s):
+    with place((0,0,0),s*X,Y,s*Z):
+        p = Vector((delta.x*s,delta.y,0))
+        mid = p*0.6
+        # Hooked bottom of the J-link, pin shared with the eccentric rod.
+        contour = [(-0.048,0),(0.044,0),(0.046,-0.197),
+                   (0.10,-0.333),(0.066,-0.44),(-0.026,-0.448),
+                   (-0.06,-0.394),(0.004,-0.341),(-0.051,-0.224)]
+        v = p.normalized()
+        with place((0,0,0),Z.cross(v),-v,Z):
+            slab([(x*s,y) for x,y in contour],-0.112,-0.052,NICKEL,"Alloy")
+        for z in (-0.149,0.063):
+            web(Z*z,mid+Z*z,0.067,0.037,NICKEL)
+        bearing(mid+Z*0.061,0.067,0.072)
+        rail(p-Z*0.118,p+Z*0.06,0.045,EDGE)
+        bearing((0,0,0.045),0.087,0.09)
+
+
+def hanger(pivot,s):
     with place((pivot.x,pivot.y,0),X*s,Y,Z*s):
         # Fixed hanger, U-shaped reversing yoke, reach rod and forward rocker.
         box((0,0.474,1.09),(1.21,0.167,0.53),JET,CAST)
         for u in (-0.361,0.406):
             rail((u*s,0.486,1.23),(u*s,0.034,1.23),0.067,IRON,CAST)
             rail((u*s,0.06,1.23),(0,0,1.23),0.065,WEB,CAST)
-        if lod.near:
-            slab([(s*x,y) for x,y in [(-0.464,0.492),(-0.392,-0.047),(-0.29,-0.04),
-                  (-0.255,0.237),(0.31,0.34),(0.326,0.01),(0.46,0.01),
-                  (0.502,0.492)]],1.103,1.207,IRON,CAST)
-            for z in (1.108,1.427):
-                tube([(-0.362*s,0.04,z),(-0.184*s,0.085,z),
-                      (0,0.30,z),(0.218*s,0.49,z)],0.047,WEB,CAST)
-                rail((0,0,z),(0,0.31,z),0.043,WEB,CAST)
-            rail((0,0.29,1.11),(0,0.29,1.428),0.059,WEB,CAST)
-            rail((0.22*s,0.485,1.41),(-3.56*s,0.438,1.41),0.029,EDGE,CAST)
-            slab([(s*x,y) for x,y in [(0,-0.047),(0.373,-0.049),(0.457,0.014),
-                 (0.448,0.311),(0.337,0.302),(0.31,0.093),(0.031,0.063)]],
-                 1.224,1.28,EDGE,CAST)
-            for u,v,z in ((0.395,0.052,1.30),(0.401,0.291,1.30),(-0.355,0.047,1.46),
-                          (0.003,0.284,1.46),(0.204,0.469,1.46)):
-                revolve((u*s,v,z-0.074),[(0,0.075),(0.092,0.068)],TRIM,CAST,lod(16,8,6))
-                bolt(u*s,v,z+0.019,0.038,NICKEL,CAST)
+        slab([(s*x,y) for x,y in [(-0.464,0.492),(-0.392,-0.047),(-0.29,-0.04),
+              (-0.255,0.237),(0.31,0.34),(0.326,0.01),(0.46,0.01),
+              (0.502,0.492)]],1.103,1.207,IRON,CAST)
+        for z in (1.108,1.427):
+            tube([(-0.362*s,0.04,z),(-0.184*s,0.085,z),
+                  (0,0.30,z),(0.218*s,0.49,z)],0.047,WEB,CAST)
+            rail((0,0,z),(0,0.31,z),0.043,WEB,CAST)
+        rail((0,0.29,1.11),(0,0.29,1.428),0.059,WEB,CAST)
+        rail((0.22*s,0.485,1.41),(-3.56*s,0.438,1.41),0.029,EDGE,CAST)
+        slab([(s*x,y) for x,y in [(0,-0.047),(0.373,-0.049),(0.457,0.014),
+             (0.448,0.311),(0.337,0.302),(0.31,0.093),(0.031,0.063)]],
+             1.224,1.28,EDGE,CAST)
+        for u,v,z in ((0.395,0.052,1.30),(0.401,0.291,1.30),(-0.355,0.047,1.46),
+                      (0.003,0.284,1.46),(0.204,0.469,1.46)):
+            revolve((u*s,v,z-0.074),[(0,0.075),(0.092,0.068)],TRIM,CAST,lod(16,8,6))
+            bolt(u*s,v,z+0.019,0.038,NICKEL,CAST)
 
 
 def cylinder(s):
@@ -359,11 +406,10 @@ def cylinder(s):
             for u in (-0.072,0.072):
                 bolt(u,0.281,1.582,0.008,NICKEL,CAST)
         # Drain cocks on both ends feed the outlet at the rig marker.
-        if lod.near:
-            for x in (-0.455,0.455):
-                rail((x,-0.377,1.228),(x,-0.483,1.228),0.043,BRASS,CAST)
-                tube([(x,-0.461,1.228),(-0.037*s,-0.461,1.228),
-                      (-0.037*s,-0.49,1.37)],0.024,EDGE,CAST)
+        for x in (-0.455,0.455):
+            rail((x,-0.377,1.228),(x,-0.483,1.228),0.043,BRASS,CAST)
+            tube([(x,-0.461,1.228),(-0.037*s,-0.461,1.228),
+                  (-0.037*s,-0.49,1.37)],0.024,EDGE,CAST)
     marker("Cock"+("R" if s>0 else "L"),(6.14,0.399,s*1.37))
     # Twin slide bars and the forward valve spindle.
     for y in (0.682,1.096):
@@ -409,20 +455,25 @@ def motion(side, s):
                 bearing(p,0.267,0.165,6)
     link("MainRod"+side,pin,wrist,s,0.201,0.122,0.242,0.143)
     with part("Crosshead"+side,wrist,"Body"):
-        with place((0,0,0),s*X,Y,s*Z):
-            box((0,0,-0.029),(0.397,0.311,0.183),WEB,"Alloy",r=0.05,n=1)
-            rail((s*0.146,0,0),(s*1.71,0,0),0.063,SILVER)
-            for y in (-0.14,0.14):
-                box((0,y,0),(0.417,0.057,0.226),EDGE,"Alloy")
-            rail((0,0,0.054),(0,0,0.21),0.087,NICKEL)
-            web((0,0,0.21),(0.63*s,-0.11,0.21),0.081,0.068)
-            bearing((0,0,0.21),0.107,0.086,4)
-            if lod.full:
-                for x in (-0.16,0.16):
-                    for y in (-0.14,0.14):
-                        bolt(x,y,0.114,0.014)
+        if lod.near:
+            crosshead(s)
     baker(side,s,axle,eccentric,wrist)
     cylinder(s)
+
+
+def crosshead(s):
+    with place((0,0,0),s*X,Y,s*Z):
+        box((0,0,-0.029),(0.397,0.311,0.183),WEB,"Alloy",r=0.05,n=1)
+        rail((s*0.146,0,0),(s*1.71,0,0),0.063,SILVER)
+        for y in (-0.14,0.14):
+            box((0,y,0),(0.417,0.057,0.226),EDGE,"Alloy")
+        rail((0,0,0.054),(0,0,0.21),0.087,NICKEL)
+        web((0,0,0.21),(0.63*s,-0.11,0.21),0.081,0.068)
+        bearing((0,0,0.21),0.107,0.086,4)
+        if lod.full:
+            for x in (-0.16,0.16):
+                for y in (-0.14,0.14):
+                    bolt(x,y,0.114,0.014)
 
 
 def running_gear():
@@ -443,9 +494,11 @@ def running_gear():
                 u = x-0.972
                 box((u,0.974,s*0.712),(0.112,0.38,0.154),TRIM,CAST)
                 rail((u,0.812,s*0.825),(u-0.048,1.915,s*0.825),0.049,WEB,CAST)
-                if lod.full:
-                    for v in (0.84,1.309,1.764):
-                        rail((u,v,s*0.734),(u,v,s*0.886),0.06,EDGE,CAST)
+                for v in ((0.84,1.309,1.764) if lod.full else (0.84,)):
+                    rail((u,v,s*0.734),(u,v,s*0.886),0.06,EDGE,CAST)
+        else:
+            for x in DRIVERS:
+                rail((x-0.972,0.795,s*0.843),(x-1.02,1.915,s*0.82),0.058,WEB,CAST)
         motion(side,s)
     truck(6.36,1.80,end="Pilot")
     truck(-5.95,1.60,0.533,end="Trailing")

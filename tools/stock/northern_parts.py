@@ -4,7 +4,7 @@ from mathutils import Vector
 
 from geometry import (
     X, Y, Z, NICKEL, PAINT, STEEL, box, disk, loft, marker,
-    panel, pipe, place, plate, revolve, rod, surface,
+    panel, parts, pipe, place, plate, revolve, rod, surface,
 )
 from lettering import OUTLINES
 
@@ -42,6 +42,29 @@ class Detail:
 
 lod = Detail()
 lod.select("full")
+
+
+def simplify_fittings():
+    """Batch fixed fittings only. Never join across a pivot or into Chassis."""
+    if lod.full:
+        return
+    body = parts["Body"].batches
+    if not lod.near:
+        # From a distance the light and stripe still respond independently.
+        # Leave the windows open and omit the fittings hidden inside the cab.
+        for finish in ("Glass","DialGlass","Instruments","CeilingLights","Interior","Firebox"):
+            body.pop(finish,None)
+        groups = {"Alloy":"Satin"}
+    else:
+        # Keep the moving needles, water level, controls and all axles working.
+        groups = {"Alloy":"Satin","DialGlass":"Glass","Instruments":"Interior"}
+    for source,target in groups.items():
+        detail = body.pop(source)
+        batch = body[target]
+        offset = len(batch.vertices)
+        batch.vertices.extend(detail.vertices)
+        batch.colors.extend(detail.colors)
+        batch.faces.extend(tuple(i+offset for i in face) for face in detail.faces)
 
 
 def outline(points):
@@ -95,7 +118,7 @@ def baluster(points, radius=0.018, color=EDGE, finish="Alloy"):
         left,right = (a-b).normalized()*d,(c-b).normalized()*d
         # Two consecutive square bends can align the transported normal with
         # the next tangent. Keep intermediate knots even in the smaller meshes.
-        knots += [b+left,b+(left+right)*0.25,b+right] if lod.full else [b+left,b+right]
+        knots += [b+left,b+(left+right)*0.25,b+right] if lod.near else [b+left,b+right]
     tube(knots+[v[-1]],radius,color,finish)
 
 
@@ -174,9 +197,9 @@ def coupler(length, direction, offset=0):
                 slab([(0,0.138),(-0.067,0.18),(-0.246,0.119),(-0.27,-0.096),
                       (-0.1,-0.186),(-0.071,-0.139),(-0.153,-0.018),
                       (-0.106,0.04),(-0.028,0.02),(0,0.054)],-0.128,0.128,"624f40")
+                tube([(-0.13,0.08,-0.1),(-0.13,0.08,-0.26),(-0.18,0.2,-0.32)],0.015,"9e856b")
                 if lod.near:
                     revolve((-0.13,0.082,0.127),[(0,0.038),(0.025,0.038)],TRIM,"Alloy",10)
-                    tube([(-0.13,0.08,-0.1),(-0.13,0.08,-0.26),(-0.18,0.2,-0.32)],0.015,"9e856b")
                     for z in (-0.101,0.101):
                         box((-0.225,0,z),(0.21,0.24,0.03),"766452",r=0.044)
 

@@ -31,8 +31,8 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 7.92 / 2.25 / 0.67 MiB | 155,479 / 40,829 / 9,867 |
-| [northerntender.glb](../tools/stock/northerntender.py) · [rebuild both at all three levels](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 2.90 / 0.73 / 0.24 MiB | 60,250 / 13,038 / 2,979 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.60 MiB base + 3.69 MiB detail | 155,479 / 44,637 / 9,891 |
+| [northerntender.glb](../tools/stock/northerntender.py) · [rebuild both with northern_levels.py after build.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.55 MiB base + 1.48 MiB detail | 60,250 / 13,701 / 2,953 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 

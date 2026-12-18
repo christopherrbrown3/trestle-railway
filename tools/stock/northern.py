@@ -8,7 +8,7 @@ from geometry import (
 from northern_cab import cab
 from northern_parts import (
     BELT, BRASS, CENTRE, EDGE, GOLD, IRON, JET, SEAM, SIDE, SILVER, TRIM,
-    baluster, belt, bolt, coupler, herald, lod, rail, sign, slab, studs, tube,
+    baluster, belt, bolt, coupler, herald, lod, rail, sign, simplify_fittings, slab, studs, tube,
 )
 from northern_running import DRIVERS, running_gear
 
@@ -40,9 +40,12 @@ def boiler():
                                   (0.572,r*0.65),(0.598,r*0.25)],IRON,"Satin",32)
                 revolve((0,0,0.592),[(0,0.221),(0.034,0.212)],TRIM,"Satin",20)
     for s in (-1,1):
+        for x in DRIVERS:
+            tube([(x-0.385,2.194,s*1.02),(x-0.882,1.86,s*0.944),
+                  (x-0.872,0.816,s*0.826),(x-0.59,0.147,s*0.741)],0.017,TRIM)
         if not lod.near:
-            tube([(-6.07,3.98,1.19*s),(7.42,3.94,1.152*s),
-                  (8.695,2.202,1.244*s),(8.845,1.19,1.17*s)],0.028,NICKEL)
+            tube([(-6.07,3.98,1.19*s),(7.42,3.94,1.152*s),(7.75,3.76,1.252*s),
+                  (8.37,2.826,1.29*s),(8.70,2.222,1.244*s),(8.845,1.19,1.17*s)],0.028,NICKEL)
             continue
         # Polished handrail steps down to the pilot at the smokebox.
         path = [(-5.833,3.843,1.147),(-5.724,3.987,1.215),(-3.035,3.997,1.204),(-0.22,3.957,1.178),
@@ -53,8 +56,7 @@ def boiler():
         for x,y,z in path[1:-1]+[(5.687,3.925,1.143),(4.12,3.925,1.143),
                                 (1.186,3.94,1.161),(-1.5,3.98,1.19),(-4.39,3.996,1.21)]:
             rail((x,y-0.088,s*(z-0.206)),(x,y,s*z),0.024,TRIM)
-            if lod.full:
-                rail((x-0.03,y,s*z),(x+0.03,y,s*z),0.038,EDGE)
+            rail((x-0.03,y,s*z),(x+0.03,y,s*z),0.038,EDGE)
         if lod.full:
             # External reach pipe, washout plugs and sand lines under the running board.
             tube([(-5.76,3.68,s*1.166),(-5.666,3.79,s*1.292),(-2.02,3.79,s*1.27),(0.734,3.746,s*1.237),
@@ -67,9 +69,6 @@ def boiler():
                     for y in (0.206,0.419,0.719):
                         z = sqrt(r*r-(3.067+y-AXIS)**2)-r
                         bolt(0,y,z+0.015,0.012,TRIM,"Satin")
-            for x in DRIVERS:
-                tube([(x-0.385,2.194,s*1.02),(x-0.882,1.86,s*0.944),
-                      (x-0.872,0.816,s*0.826),(x-0.59,0.147,s*0.741)],0.017,TRIM)
             for x in (-4.721,-2.39,3.47,6.327):
                 with place((x,3.529,s*(1.334 if x<0 else 1.236)),X*s,Y,Z*s):
                     box((0,0,0),(0.295,0.086,0.098),IRON,r=0.022,n=2)
@@ -83,7 +82,7 @@ def skyline():
                (0.914,4.628),(0.861,4.695),(0.761,4.756),(0.584,4.798),
                (0.313,4.824)]
         if not lod.full:
-            pts = pts[::2] if lod.near else [pts[i] for i in (0,2,4,8)]
+            pts = [pts[i] for i in ((0,1,2,4,5,6,8) if lod.near else (0,2,4,8))]
         row = [(-a*w,3.831+(b-3.831)*h,x) for a,b in pts]
         return row[::-1]+[(-a,b,c) for a,b,c in row]
     with place((0,0,0),-Z,Y,X):
@@ -98,8 +97,9 @@ def skyline():
     # Rolled ribs across the brow.
     if lod.near:
         for j in range(4):
+            m = lod(10,6,2)
             tube([(8.126-0.006*j*j-0.102*t*t,4.493+j*0.073-0.109*t*t,t*0.878)
-                  for t in (k/10 for k in range(-10,11))],0.018,TRIM)
+                  for t in (k/m for k in range(-m,m+1))],0.018,TRIM)
     else:
         for j in (0,2):
             tube([(8.126-0.006*j*j-0.102*t*t,4.493+j*0.073-0.109*t*t,t*0.878)
@@ -115,15 +115,21 @@ def skyline():
                 revolve((0,0,0),[(-0.024,0.093),(0,0.091),(0.003,0.072)],
                         NICKEL,"Alloy",lod(24,12,6),False)
                 rail((0,-0.029,-0.117),(s*0.159,-0.049,-0.112),0.037,TRIM)
-        if lod.full:
+        if lod.near:
             tube([(-5.764,4.084,1.129*s),(-3,4.084,1.091*s),
                   (2.64,4.084,1.081*s),(7.66,4.084,1.075*s)],0.012,TRIM)
+        if lod.full:
             for i in range(79):
                 x = -5.67+i*0.169
                 with place((x,4.103,(1.068+max(0,2.6-x)*0.009)*s),X*s,Y,Z*s):
                     bolt(0,0,0.005,0.012,TRIM,"Satin")
+        if lod.near:
             for x in (0.164,0.95):
                 with place((x,4.46,0.997*s),X*s,Y,Z*s):
+                    if not lod.full:
+                        box((0,0,-0.023),(0.72,0.373,0.047),IRON)
+                        bolt(0,0,0.018,0.027,EDGE)
+                        continue
                     frame((0,0,0),(0.72,0.373),0.017,TRIM,r=0.031,depth=0.047)
                     panel((0,0,-0.003),(0.691,0.345),"292d31",r=0.012)
                     bolt(0,0,0.018,0.027,EDGE)
@@ -139,8 +145,8 @@ def skyline():
                 revolve((x,0,0),[(-0.016,0.255),(0.012,0.255),(0.02,0.24)],IRON,"Satin",n)
                 if lod.full:
                     studs((x,0,0.02),0.21,8,0.009,TRIM)
-                    baluster([(x-0.073,0,0.021),(x-0.073,0,0.047),
-                              (x+0.073,0,0.047),(x+0.073,0,0.021)],0.007,EDGE)
+                baluster([(x-0.073,0,0.021),(x-0.073,0,0.047),
+                          (x+0.073,0,0.047),(x+0.073,0,0.021)],0.007,EDGE)
             panel((-3.377,0,0.008),(1.094,0.789),SEAM,r=0.114)
             for i in range(3):
                 revolve((-3.711+i*0.332,0,0),[(0,0.114),(0.042,0.114),
@@ -156,6 +162,11 @@ def skyline():
                         bolt(x+u,s*0.401,0.011,0.013,EDGE)
             for x in (-3.866,-3.56,-3.236,-2.925):
                 rail((x,-0.356,0.015),(x,0.356,0.015),0.011,TRIM)
+        elif lod.near:
+            for x in (-5.419,-2.126,0.146,2.898,4.489,5.68,7.217):
+                for s in (-1,1):
+                    box((x,s*0.412,0.002),(0.503,0.168,0.026),IRON)
+        if lod.near:
             frame((6.44,0,0.012),(1.112,0.971),0.029,TRIM,r=0.198,depth=0.051)
             for s in (-1,1):
                 for t in (-1,1):
@@ -211,9 +222,11 @@ def nose():
                     (0.026,0.04)],"919a9f","DialGlass",48)
             for s in (-1,1):
                 rail((0.224*s,0,1.351),(0.26*s,0,1.372),0.017,TRIM)
+        elif lod.near:
+            revolve((0,0,1.39),[(0,0.194),(0.026,0.04)],"919a9f","DialGlass",16)
+        if lod.near:
             baluster([(-0.072,1.187,0.33),(-0.066,1.267,0.349),
                       (0.066,1.267,0.349),(0.072,1.187,0.33)],0.018,EDGE)
-        if lod.near:
             # Grab iron follows the compound curve. The feet enter the door.
             line = [(x,-0.568,depth*sqrt(1-(x*x+0.568**2)/RADIUS**2)+0.094)
                     for x in (i*0.069 for i in range(-12,13))]
@@ -222,6 +235,11 @@ def nose():
                 d = depth*sqrt(1-(x*x+y*y)/RADIUS**2)
                 rail((x,y,d-0.023),(x,y,z),0.023,EDGE)
                 rail((x,y,d-0.026),(x,y,d+0.032),0.044,EDGE)
+        else:
+            tube([(x,-0.568,depth*sqrt(1-(x*x+0.568**2)/RADIUS**2)+0.094)
+                  for x in (i*0.207 for i in range(-4,5))],0.021,SILVER)
+            for x in (-0.828,0.828):
+                rail((x,-0.568,0.693),(x,-0.568,0.902),0.023,EDGE)
         # Put the fictional clipped shield between the lamp and grab iron.
         with place((0,-0.375,1.324),X,Y*0.948+Z*0.318,Z*0.948-Y*0.318):
             herald((0,0,0),0.246)
@@ -276,31 +294,35 @@ def valance():
                 for path in (lower[7:],upper[7:]):
                     tube([(x*s,y,-0.018) for x,y in path],0.012,IRON)
                 tube([(x*s,y,-0.009) for x,y in skirt[1:-1]],0.018,IRON)
+                for x in (-8.8,-6.121,-4.739,-3.253,-1.64,1.564,3.188,4.82,6.494):
+                    for y in (low+0.058,high-0.058):
+                        bolt(x*s,y,0.002,0.011,"aa7552")
+                    if lod.full and x<-3.4:
+                        box((x*s,1.967,-0.011),(0.021,0.527,0.017),TRIM)
+                        for i in range(4):
+                            bolt(x*s,1.739+0.135*i,-0.002,0.017,TRIM)
                 if lod.full:
-                    for x in (-8.8,-6.121,-4.739,-3.253,-1.64,1.564,3.188,4.82,6.494):
-                        for y in (low+0.058,high-0.058):
-                            bolt(x*s,y,0.002,0.011,"aa7552")
-                        if x<-3.4:
-                            box((x*s,1.967,-0.011),(0.021,0.527,0.017),TRIM)
-                            for i in range(4):
-                                bolt(x*s,1.739+0.135*i,-0.002,0.017,TRIM)
                     for x in (-7.367,-4.109):
                         panel((x*s,2.127,-0.009),(1.34,0.109),SEAM,r=0.052)
                     for x in (-6.36,5.94):
                         frame((x*s,CENTRE,0.001),(0.575,0.455),0.009,"8c4939",r=0.028)
-                    for x,y in ((8.817,0.872),(8.842,1.035),(8.35,1.507)):
-                        bolt(x*s,y,0.002,0.019,EDGE)
+                for x,y in ((8.817,0.872),(8.842,1.035),(8.35,1.507)):
+                    bolt(x*s,y,0.002,0.019,EDGE)
         if lod.full:
             with place((0,2.91,s*1.47),X,-Z,Y):
                 # Expanded-metal tread punched in staggered rows.
                 for i in range(112):
                     for j in (-1,0,1):
                         panel((-5.791+i*0.114+abs(j)*0.048,j*0.082,0),(0.066,0.028),SEAM)
+        if lod.near:
+            # The builder's plates stand proud of the jacket in high front views.
             with place((7.219,3.282,1.26*s),s*X,Y,s*Z):
-                revolve((0,0,0),[(-0.072,0.144),(0.008,0.143)],BRASS,"Alloy",36)
-                disk((0,0,0.009),0.134,SEAM,"Satin",36)
-                sign("RHRR",(0,0.036,0.011),0.051,GOLD,2)
-                sign("917",(0,-0.041,0.012),0.044,CREAM,2)
+                n = lod(36,14,0)
+                revolve((0,0,0),[(-0.072,0.144),(0.008,0.143)],BRASS,"Alloy",n)
+                disk((0,0,0.009),0.134,SEAM,"Satin",n)
+                if lod.full:
+                    sign("RHRR",(0,0.036,0.011),0.051,GOLD,2)
+                    sign("917",(0,-0.041,0.012),0.044,CREAM,2)
                 for u in (-0.111,0.111):
                     bolt(u,0,0.01,0.008,GOLD)
 
@@ -344,16 +366,21 @@ def pilot():
                         rail(((9.382-0.028*j)*s,
                               0.376+j*0.094,0.318),((9.487-0.025*j)*s,
                               0.376+j*0.094,0.343),0.022,TRIM)
-        if lod.full:
+        if lod.near:
             # Front air and signal hoses, capped angular cocks, and locking pins.
             baluster([(9.27,0.924,0.413*s),(9.504,0.814,0.433*s),
                       (9.646,0.474,0.503*s),(9.637,0.302,0.638*s),
                       (9.527,0.342,0.735*s)],0.032,SEAM)
             rail((9.458,0.85,0.429*s),(9.592,0.632,0.475*s),0.051,TRIM)
             rail((9.527,0.342,0.735*s),(9.589,0.411,0.78*s),0.049,EDGE)
+        else:
+            tube([(9.33,0.932,s*0.41),(9.6,0.63,s*0.46),(9.64,0.321,s*0.63),
+                  (9.56,0.379,s*0.77)],0.041,SEAM)
+        if lod.full:
             with place((9.583,0.759,0.766*s),-Z,Y,X):
                 for j in range(7):
                     bolt(0.095*s,-0.412+j*0.113,0.021-0.027*j,0.014,TRIM)
+        if lod.near:
             # Paired seam at the centre fold, where the lower apron opens.
             tube([(9.335,1.204,0.039*s),(9.11,1.664,0.039*s),
                   (8.784,2.102,0.039*s)],0.012,TRIM)
@@ -363,8 +390,8 @@ def pilot():
     if lod.near:
         tube([(9.61,0.235,-0.898),(9.629,0.235,0),(9.61,0.235,0.898)],0.027,TRIM)
         tube([(9.366,1.181,-0.884),(9.419,1.186,0),(9.366,1.181,0.884)],0.023,TRIM)
-        baluster([(9.384,1.173,-0.812),(9.453,1.264,-0.812),
-                  (9.45,1.264,0.812),(9.38,1.173,0.812)],0.021,EDGE)
+    baluster([(9.384,1.173,-0.812),(9.453,1.264,-0.812),
+              (9.45,1.264,0.812),(9.38,1.173,0.812)],0.021,EDGE)
 
 
 def auxiliaries():
@@ -374,9 +401,11 @@ def auxiliaries():
     box((-5.08,1.868,0),(2.479,1.281,1.879),IRON,r=0.128)
     box((-5.27,1.27,0),(1.76,0.13,1.53),"e56222","Firebox")
     marker("FireboxGlow",(-5.27,1.20,0))
-    if not lod.near:
-        return
     for s in (-1,1):
+        if not lod.near:
+            # The reservoir projects under the sweeping cab skirt.
+            rail((-7.61,1.51,s*1.16),(-4.59,1.51,s*1.16),0.212,IRON)
+            continue
         with place((7.283,1.012,s*0.82),X,-Z,Y):
             for i,r in ((0,0.152),(1,0.189)):
                 x = 0.378*i-0.17
@@ -393,7 +422,11 @@ def auxiliaries():
                     (1.211,0.219),(1.274,0.181),(1.319,0.098)],IRON,"Satin",lod(26,12,8))
             for x in (-1.301,-0.182,0.852):
                 revolve((0,0,x),[(0,0.227),(0.078,0.227)],TRIM,"Alloy",lod(20,10,6),False)
-        for i in range(lod(4,2,0)):
+        if not lod.full:
+            for i in (1,2):
+                z = (1.387-i*0.074)*s
+                tube([(-8.926,1.243,z),(-8.61,1.243,z),(-8.39,1.52,z)],0.022,TRIM)
+        for i in ((0,1,2,3) if lod.full else (0,3)):
             z = (1.387-i*0.074)*s
             baluster([(-8.926,1.243,z),(-8.61,1.243,z),(-8.39,1.52,z),
                       (-7.519,1.52,z),(-4.563,1.269,z),(-4.17,1.269,z),
@@ -421,3 +454,4 @@ def build():
         auxiliaries()
         cab()
         running_gear()
+        simplify_fittings()

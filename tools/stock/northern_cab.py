@@ -85,12 +85,12 @@ def shell():
             box((-7.461,2.772,s*1.516),(2.729,0.677,0.044),LINING,"Interior")
             box((-7.933,3.133,s*1.536),(1.534,0.046,0.183),TEAK,"Interior")
             box((-8.654,3.315,s*1.28),(0.131,1.836,0.565),LINING,"Interior")
-            baluster([(-8.859,2.302,1.327*s),(-9.011,2.38,1.327*s),
-                      (-9.011,3.821,1.327*s),(-8.825,3.948,1.327*s)],0.021,EDGE)
-            for i in range(4):
-                box((-8.679,0.528+i*0.326,s*1.209),(0.417,0.064,0.492),TRIM)
-            for x in (-8.871,-8.477):
-                rail((x,0.495,s*1.328),(x,1.776,s*1.328),0.032,IRON)
+        baluster([(-8.859,2.302,1.327*s),(-9.011,2.38,1.327*s),
+                  (-9.011,3.821,1.327*s),(-8.825,3.948,1.327*s)],0.021,EDGE)
+        for i in range(4):
+            box((-8.679,0.528+i*0.326,s*1.209),(0.417,0.064,0.492),TRIM)
+        for x in (-8.871,-8.477):
+            rail((x,0.495,s*1.328),(x,1.776,s*1.328),0.032,IRON)
     # Rolled, projecting cab roof with a separate underside.
     with place((0,0,0),-Z,Y,X):
         left = [(1.631,4.138),(1.62,4.286),(1.56,4.432),(1.392,4.568),
@@ -111,6 +111,11 @@ def shell():
                     if lod.full:
                         for j in range(4):
                             box(((0.542+j*0.118)*s,4.829,x),(0.057,0.016,0.463),TRIM)
+                    else:
+                        box((0.719*s,4.829,x),(0.411,0.016,0.463),TRIM)
+        else:
+            for s in (-1,1):
+                box((s*0.716,4.776,-7.901),(0.499,0.1,1.341),IRON)
     if lod.full:
         for i in range(12):
             box((-7.494,2.411,(i-5.5)*0.248),(2.778,0.028,0.234),
@@ -160,7 +165,8 @@ def gauge(name, p, r, maximum):
         elif name=="BoilerGauge":
             panel((r*0.763,r*0.319,0.016),(r*0.166,r*0.073),"cf4128",DIAL)
         with local_part(name,(0,0,0.019),"Body"):
-            needle(r)
+            if lod.near:
+                needle(r)
         if lod.near:
             revolve((0,0,0),[(0.019,r*0.094),(0.022,r*0.083)],RIM,"Alloy",12)
             revolve((0,0,0),[(0.024,r*0.96),(0.028,r*0.738),
@@ -204,7 +210,8 @@ def plumbing():
     box((0.369,3.556,0.063),(0.12,0.605,0.096),IRON,"Alloy")
     panel((0.369,3.556,0.114),(0.072,0.551),"bdd6be",DIAL)
     with local_part("WaterGlass",(0.369,3.286,0.139),"Body"):
-        box((0,0.27,0),(0.046,0.54,0.038),"46c9ba","DialGlass")
+        if lod.near:
+            box((0,0.27,0),(0.046,0.54,0.038),"46c9ba","DialGlass")
     if not lod.near:
         return
     for s in (-1,1):
@@ -329,13 +336,14 @@ def controls():
                     bolt(0,0,0.029,0.023,NICKEL)
             rail((x+0.034,y-0.071,z),(x+0.32,y-0.071,z),0.032,IRON)
         with part(name,(x,y,z),"Body"):
+            if not lod.near:
+                continue
             box((0,h/2,0),(0.039,h,0.031),NICKEL,"Alloy",r=0.012 if lod.full else 0)
-            if lod.near:
-                rail((0,h,0),(0,h,0.154),0.018,NICKEL)
-                revolve((0,h,0),[(0.019,0.024),(0.033,0.031),(0.141,0.033),
-                        (0.16,0.021)],TEAK if name!="Reverser" else JET,"Alloy",lod(16,8,6))
-                if lod.full:
-                    bolt(0,h,0.162,0.013,BRASS)
+            rail((0,h,0),(0,h,0.154),0.018,NICKEL)
+            revolve((0,h,0),[(0.019,0.024),(0.033,0.031),(0.141,0.033),
+                    (0.16,0.021)],TEAK if name!="Reverser" else JET,"Alloy",lod(16,8,6))
+            if lod.full:
+                bolt(0,h,0.162,0.013,BRASS)
 
 
 def cab():
