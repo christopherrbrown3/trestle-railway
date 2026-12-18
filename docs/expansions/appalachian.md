@@ -1,6 +1,6 @@
 # Laurel Gap, the Appalachian expansion
 
-This is the working contract for [#65](https://github.com/christopherrbrown3/trestle-railway/issues/65). Nothing in it is built yet. Astra 6.3 (in Codex) builds every Blender asset in `tools/stock`. Claude workers write the TypeScript. Every number here comes from the code on `main` at `a65613f` (1.1.2): 16.38 MiB build, 265 KiB of gzipped JavaScript, 215 Node tests. Change this file only with the producer's approval, in its own pull request.
+This is the working contract for [#65](https://github.com/christopherrbrown3/trestle-railway/issues/65). Nothing in it is built yet. Astra 6.3 (in Codex) builds every Blender asset in `tools/stock` and its sibling `tools/scenery`. Claude workers write the TypeScript. Every number here comes from the code on `main` at `a65613f` (1.1.2): 16.38 MiB build, 265 KiB of gzipped JavaScript, 215 Node tests. Change this file only with the producer's approval, in its own pull request.
 
 ## Decisions
 
@@ -9,9 +9,11 @@ This is the working contract for [#65](https://github.com/christopherrbrown3/tre
 | D1 | Gauge, and which trains run where | **Any train runs on any layout at full prototype size, and overhang on tight curves is accepted.** Each layout keeps its own track gauge: Laurel Gap is standard, and the Swiss layouts stay metre. Every vehicle's running gear follows the rails of the layout it is on (section 2.5). | owner | Nothing refuses a train for its gauge or overhang. At most a soft note appears. T3, T3b and T7 carry the work. No existing GLB is rebuilt |
 | D2 | Road name and mark | **Ridge & Hollow Railroad, RHRR** (section 6). Railinc's register needs an account and was not checked | owner | Lettering, heralds and numbers in B2–B5 |
 | D3 | Physical phone | **The owner tests Laurel Gap on the owner's own phone before release.** The producer asks for it when Q1 starts, with the checklist in 5.4. Automated runs keep WebKit emulation | owner | Q1 |
-| D4 | Budget for later expansions | Open. This expansion leaves about 2 MiB under the 28 MiB cap. Old West and City will need a higher cap, locally served mesh compression or per-world loading | — | Nothing now |
+| D4 | Budget for later expansions | Open. This expansion leaves about 2 MiB under the 46 MiB cap, with locally served mesh compression already in the plan (2.7.5). Old West and City will still need per-world loading | — | Nothing now |
 | D5 | Bell control | **A Bell button beside the horn, key B, shown only when the driven locomotive has a bell.** The horn button reads Whistle for steam | producer | T9 |
 | D6 | Names and release | **Keep the name Laurel Gap. It ships as 2.0.0**, because each expansion bumps the major version. The producer runs Publish Trestle after the playtest | owner | L2, R1 |
+| D7 | Build cap | **Raise the build cap from 28 MiB to 46 MiB.** The expansion stays at or below 44 MiB and 390 KiB of gzipped JavaScript, under the unchanged 480 KiB hard cap. The measured detail budgets (2.7) need those bytes, and today's five GLBs stay untouched | producer | 2.7, 5.2 |
+| D9 | Content-Security-Policy | **The page's Content-Security-Policy gains only `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'`, so the meshopt decoder and the BasisU transcoder run from the site's own origin. Nothing loads from anywhere else** | producer | T13 |
 
 ### Why the running gear follows the rails (D1)
 
@@ -36,9 +38,10 @@ Each pull request is small, focused and linked to #65 as "Part of #65", and only
 | PR | Worker | Scope | Owns (new files in italics) | Depends on |
 | --- | --- | --- | --- | --- |
 | **A0** | Claude | This plan | `docs/expansions/appalachian.md`, index links | — |
+| **A3** | Qwen4 (local) or Claude | Review-shots capture script: builds the `lichtensee`, `twin` and `bench` worlds, later `laurelgap`, and renders the fixed cameras of the [Laurel Gap look](laurelgap-look.md#4-fixed-review-cameras) into ignored `output/review/` | *`scripts/review-shots.mjs`*, its notes in [look](laurelgap-look.md#capture-script-and-where-shots-live) section 4 | T1 |
 | **T1** | Claude | Format 2 and the expansion vocabulary. All new ids, gauge and style fields, validation, frozen format 1 vocabulary, stub rows in every registry, `preview` flag | `src/world/types.ts`, `src/rail/types.ts`, `src/library/layout.ts`, *`src/preview.ts`*, *`src/world/laurelgap.ts`* (flat stub) and its dispatch line in `src/world/elevation.ts`, the land label in `src/ui/collection-model.ts`, *`src/village/appalachian/*.ts`* (box stand-ins), new rows in `src/editor/scenery.ts`, `src/ui/editor.ts` (`MARKS`, palette filter), `src/ui/consist-model.ts` (`ROSTER`, roster filter), `src/village/index.ts`, *`test/fixtures/format1/`*, `test/layout*.test.ts`, `test/library-*.test.ts`, `docs/library.md` | A0 |
 | **T2** | Claude | Rig contract test and stand-in stock, including the rule that `Chassis` appears only on running gear | *`test/fixtures/rig.ts`*, *`test/rig.test.ts`*, *`scripts/stock-stats.mjs`*, `test/vehicles.test.ts`, `test/assets.test.ts` (per-rig node checks) | T1 |
-| **T3** | Claude | Track gauge per layout: rails, ties, ballast, cut widths, tunnel and arch widths and scenery clearance from the layout's gauge, no catenary on standard gauge. Soft rail-tools notes for curves, spacing and board edge by gauge, and for two bridge tracks closer than 8 m | `src/view/track.ts`, `src/world/field.ts`, `viaduct()` and `bore()` in `src/view/engineering.ts`, `siteProblem` in `src/editor/scenery.ts`, warnings in `src/build/rail-curves.ts` and `src/build/rail-tools.ts`, `buildRail` call in `src/view/railway.ts`, `docs/architecture.md` scale contract | T1 |
+| **T3** | Claude | Track gauge per layout: rails, ties, ballast, cut widths, tunnel and arch widths and scenery clearance from the layout's gauge, no catenary on standard gauge. Timber ties in varied tones with a small jitter in spacing and angle, tie plates and spike heads, the ballast shoulder profile, and ties sitting down in the ballast. Soft rail-tools notes for curves, spacing and board edge by gauge, and for two bridge tracks closer than 8 m | `src/view/track.ts`, `src/world/field.ts`, `viaduct()` and `bore()` in `src/view/engineering.ts`, `siteProblem` in `src/editor/scenery.ts`, warnings in `src/build/rail-curves.ts` and `src/build/rail-tools.ts`, `buildRail` call in `src/view/railway.ts`, `docs/architecture.md` scale contract | T1 |
 | **T3b** | Claude | Choose the gauge for a blank board, hidden until L2 | `src/ui/collection.ts`, `src/ui/collection-model.ts`, `src/world/lichtensee.ts` (`emptyLayout(gauge)`) | T3 |
 | **T4** | Claude | Themed scenery tray and the bridge-style picker in Track and Select | `src/ui/editor.ts` (tray and structure controls), `src/ui/editor.css`, `e2e/editor.spec.ts` | T1 |
 | **T5** | Claude | Steel trestle and girder bridges, with the per-style dispatch | *`src/view/bridges/steel.ts`*, `structures()` in `src/view/engineering.ts`, `BRIDGE_COST.steel` row | T1, merges after T3 |
@@ -47,18 +50,21 @@ Each pull request is small, focused and linked to #65 as "Part of #65", and only
 | **T8** | Claude | Smoke, steam, firebox and cabs: emitters from markers, firebox glow, steam backhead, mph dials | `src/view/weather.ts`, *`src/stock/cab.ts`*, `weather.engine` call in `src/view/railway.ts` | T7 |
 | **T9** | Claude | Synthesised steam and American diesel sound, bell and whistle | `src/sound.ts`, `src/ui/desk.ts`, `src/ui/workbench.ts` (key B), `Listening` block in `src/view/railway.ts`, `scripts/check-sound.mjs`, `test/sound.test.ts`, `docs/sound-checks.md` | T7 |
 | **T10** | Claude | Consists for the new stock: tender pairing, every vehicle offered on every layout, a soft overhang note, side profiles, two liveries, and the test that every train places and runs on every bundled layout | `src/ui/consist-model.ts` (all but `ROSTER` rows), `src/ui/consist.ts`, `src/editor/trains.ts`, `test/consist.test.ts`, *`test/every-train.test.ts`* | T1 |
-| **T11** | Claude | Appalachian look: soil, rock strata, river, golden hour, ridge backdrop | `src/view/landscape.ts`, `src/view/sky.ts`, `src/view/operating.ts` | T1 |
-| **K1** | Claude | Autumn forest kit: oak, maple, poplar, laurel, outcrop, coal pile (all instanced), autumn tints on Appalachian land | `src/view/forest.ts`, own `SCENERY` rows | T1 |
+| **T11** | Claude | Appalachian look: soil, rock strata, river (olive-brown pools, riffles and foam around rocks and piers, a wet band at the waterline), golden hour, ridge backdrop | `src/view/landscape.ts`, `src/view/sky.ts`, `src/view/operating.ts` | T1 |
+| **T12** | Claude | Packing (2.7.5): the raw GLB export from `tools/stock/build.py`, and `tools/stock/pack.mjs`, which writes the two packed files for each vehicle with meshopt compression and KTX2 maps, from pinned devDependencies and no network call at build time | *`tools/stock/pack.mjs`*, the raw-export step in `tools/stock/build.py` | B1. Merges after B1 and before B2, so B2–B5 commit packed files |
+| **T13** | Claude | The runtime level picker and the decoders (2.7.2, 2.7.5): a level per car once a frame after the poses, the bundled meshopt decoder, the BasisU transcoder copied into `public/basis/`, and the Content-Security-Policy change (D9). A test checks that the copies match `node_modules` | the level picker in *`src/stock/levels.ts`*, *`public/basis/`*, the CSP in `index.html`, and its test | T7, T12 |
+| **K1** | Claude | Autumn forest kit: oak, maple, poplar, laurel, outcrop, coal pile (all instanced), autumn tints on Appalachian land. New crown, shrub and outcrop generators, not new tints on today's trees, which fail the bar ([look](laurelgap-look.md#5-pipeline-verdict) section 5). Colour varies inside each crown, foliage has a back-light term and shrubs touch the ground. Expect a larger PR than a retint | `src/view/forest.ts`, own `SCENERY` rows | T1 |
 | **K2** | Claude | Coal town buildings: company house, company store, clapboard church, plus the shared Appalachian village finishes | `src/village/appalachian/{camphouse,store,chapel}.ts`, finishes in `src/village/workshop.ts`, `tools/village/surfaces.mjs`, `public/village/*.webp` (new maps), own footprint and `PIECE_COST` rows, `docs/village.md` | T1 |
-| **K3** | Claude | Depot with canopied platform, and the coal tipple that straddles a siding | `src/village/appalachian/{depot,tipple}.ts`, `restingLift` and the straddle rule in `src/editor/scenery.ts`, own rows | T3, K2 |
-| **K4** | Claude | Trackside details: water tank, signal, crossing sign, mail cart | `src/village/appalachian/{tank,signal,crossbuck,mailcart}.ts`, own rows | T1, K2 finishes |
+| **K3** | Claude | Depot with canopied platform, and the coal tipple that straddles a siding: the straddle rule, a procedural stand-in tipple, and the cached GLB loader that shows B6's tipple once it lands | `src/village/appalachian/{depot,tipple}.ts`, `restingLift` and the straddle rule in `src/editor/scenery.ts`, own rows | T3, K2 |
+| **K4** | Claude | Trackside details: water tank, signal, crossing sign, mail cart. The signal is a new American searchlight or semaphore model and does not reuse today's colour-light signal | `src/village/appalachian/{tank,signal,crossbuck,mailcart}.ts`, own rows | T1, K2 finishes |
 | **K5** | Claude | Scenery plates for all 32 kinds | `scripts/scenery-plates.mjs`, `public/scenery.png` (only owner), `docs/scenery-plates.md`, ledger row | K1–K4 |
 | **B1** | Astra | Blockout rigs for all six models through the real pipeline, built to standard gauge, with every node, marker and material named and `Chassis` only on running gear, under 3,000 triangles each | *`tools/stock/{northern,northerntender,daycoach,observation,widecab,hopper}.py`*, *`tools/stock/truck.py`*, *`tools/stock/herald.py`*, `tools/stock/build.py` (registers all six, only edit), `FINISH` in `tools/stock/geometry.py`, `public/stock/<id>.glb` | T1. Merges after T2 |
 | **B2** | Astra | Northern and tender, finished | `northern.py`, `northerntender.py`, their GLBs, `docs/stock.md` rows | B1 |
 | **B3** | Astra | Wide-cab diesel, finished | `widecab.py`, GLB, row | B1 |
 | **B4** | Astra | Day coach and observation car, finished | `daycoach.py`, `observation.py`, GLBs, rows | B1 |
 | **B5** | Astra | Coal hopper, loaded and empty | `hopper.py`, GLB, row | B1 |
-| **L1** | Claude | Laurel Gap: terrain, track, trains, planting and the town. Adds Laurel Gap to the every-train test | `src/world/laurelgap.ts`, *`test/laurelgap.test.ts`*, `test/every-train.test.ts`, *`docs/laurelgap.md`*, `docs/references.md` rows | T1, T3. Merges after T5, T6 |
+| **B6** | Astra | Coal tipple, finished, in Blender through `tools/scenery`, a sibling of `tools/stock` that reuses its `geometry.py`, `finish.py` and export path. At most 14,000 triangles at full detail, 8 draw calls and one embedded 512² map, with the same three detail levels and file split as the stock (A1, section 2). Origin at rail top on the siding's centre line, legs outside the 2.6 m clear half-width, a `Glow` material for its lamps, no external URIs. Its GLB, about 0.7 MiB, counts inside A1's expansion total. Beyond 2.8's limits, B6 also edits `tools/scenery` and the tipple GLB | *`tools/scenery/`* (`build.py`, `tipple.py`), *`public/village/tipple.glb`*, `docs/assets.md` row | K3 (footprint and straddle rule). After B5 in the Blender lane |
+| **L1** | Claude | Laurel Gap: terrain, track, trains, planting and the town. Adds Laurel Gap to the every-train test | `src/world/laurelgap.ts`, *`test/laurelgap.test.ts`*, `test/every-train.test.ts`, *`docs/laurelgap.md`*, `docs/references.md` rows, the Laurel Gap camera rows in `scripts/review-shots.mjs` | T1, T3, A3. Merges after T5, T6 |
 | **L2** | Claude | Open Laurel Gap: gallery entry, cover, flip every `ready` flag, player guide | `src/ui/collection.ts` entry, *`public/routes/laurelgap.jpg`*, `scripts/route-covers.mjs`, `test/collection.test.ts`, `e2e/scene.spec.ts`, `e2e/pictures.spec.ts`, `docs/guide.md`, `docs/assets.md` row | every T, K and B PR, and L1 |
 | **Q1** | Claude, test runner, owner | Budgets, soak and Safari check on the finished scene, and the owner's phone check (5.4) | `scripts/stress.mjs`, `scripts/check-safari.mjs` (Laurel Gap steps), `docs/stress-test.md` section (text only) | L2 |
 | **Q2** | Muse, Claude | Muse, the playtest agent, runs the playtest round, and the owner may join. Claude workers then fix what it finds, one focused PR per fix | as each fix needs | Q1 |
@@ -70,18 +76,18 @@ Lanes run side by side. A lane merges in the order shown, and each pull request 
 
 - **Format and UI:** T1 → T4 → T10 → T3b
 - **Track and bridges:** T3 → T5 → T6
-- **Stock runtime:** T2 → T7 → T8 → T9
-- **Look and kit:** T11, K1, K2 → K3, K4 → K5
-- **Blender (Astra, one Blender process at a time, reserved with the producer):** B1 → B2 → B3 → B4 → B5
+- **Stock runtime:** T2 → T7 → T8 → T9 → T12 → T13
+- **Look and kit:** A3 (merges first and blocks nothing; until it lands, workers capture by hand at the look's positions), T11, K1, K2 → K3, K4 → K5
+- **Blender (Astra, one Blender process at a time, reserved with the producer):** B1 → B2 → B3 → B4 → B5 → B6
 - **Layout:** L1 → L2 → Q1 → Q2 → R1
 
 | Wave | Opens when | Pull requests |
 | --- | --- | --- |
 | 1 | A0 merged | T1. Astra starts B1 locally from this contract |
-| 2 | T1 merged | T2, T3, T4, T10, T11, K1, K2, K4 |
-| 3 | T2, T3 merged | B1 merge, T5, K3, T3b, T7, L1 begins |
-| 4 | B1, T5, T7 merged | T6, T8, T9, B2 → B5 |
-| 5 | Kits, stock and bridges merged | K5, L1 merge, then L2 |
+| 2 | T1 merged | A3 first, then T2, T3, T4, T10, T11, K1, K2, K4 |
+| 3 | T2, T3 merged | B1 merge, T12, T5, K3, T3b, T7, L1 begins |
+| 4 | B1, T5, T7 merged | T6, T8, T9, B2 → B5 → B6. K3's stand-in tipple keeps L1 unblocked until B6 lands |
+| 5 | Kits, stock and bridges merged | K5, T13, L1 merge, then L2 |
 | 6 | L2 merged | Q1, Q2, R1 |
 
 ### Shared files
@@ -100,8 +106,9 @@ Where two pull requests must touch one file, each edits only its own rows or reg
 | `test/every-train.test.ts` | T10 creates it for Lichtensee, Wintertal and both blank boards. L1 adds Laurel Gap | T10, L1 |
 | `src/view/railway.ts` | T3 changes the `buildRail` call (gauge, no catenary). T7 changes the pose loop and passes the layout's gauge to each car. T8 changes the exhaust call. T9 changes the `Listening` object | T3, T7, T8, T9 |
 | `src/view/engineering.ts` | T3 changes widths inside `viaduct()` and `bore()`. T5 changes the dispatch in `structures()` | either order |
-| `tools/stock/build.py` | B1 registers all six models and their default paint. B2–B5 never edit it | B1 only |
+| `tools/stock/build.py` | B1 registers all six models and their default paint. T12 adds the raw export step (2.7.5). B2–B5 never edit it | B1, then T12 |
 | `public/scenery.png` | K5 only. It is a binary and cannot merge | K5 |
+| `scripts/review-shots.mjs` | A3 creates it. L1 adds the Laurel Gap camera rows | A3, L1 |
 | `docs/assets.md` | Each PR that ships a file adds its own row. Keep both rows when merging | any |
 | `docs/guide.md` | L2 writes the player text for everything that L2 turns on. R1 does the final pass | L2, R1 |
 | `docs/stock.md` | Each B PR edits its own table row. T7 adds the steam rig section | B order |
@@ -111,6 +118,7 @@ Where two pull requests must touch one file, each edits only its own rows or reg
 - Ids are lower case ASCII letters only (`[a-z]+`). `src/ui/editor.ts` reads actions as `ed-<verb>-<arg>` and splits on hyphens, so `company-house` would break the tray.
 - New review captures, videos and stress reports stay private under ignored `output/`. Only shipped assets and the gallery cover are committed. Record the browser, version and hardware, and keep WebKit or emulation results apart from Safari and physical devices.
 - No network calls at runtime. No downloaded art beyond the CC0 materials already listed in [assets](../assets.md), unless the producer approves and the ledger records it.
+- A visible change needs a visual review verdict under section 6 of the [Laurel Gap look](laurelgap-look.md#6-review-protocol) before merge. The verdict and its findings go into the handoff as text, without images.
 
 ## 2. Rolling-stock contract
 
@@ -138,7 +146,7 @@ Wheel radii are 0.889 m for the drivers, 0.457 m for the pilot, tender, coach an
 
 - One program per vehicle, `tools/stock/<id>.py` with `build()`, plus the shared modules `truck.py` (American trucks and wheelsets on standard gauge) and `herald.py` (lettering and heralds). Reuse `geometry.py`, `finish.py`, `chassis.py` and `lettering.py`.
 - Run `Blender --background --factory-startup --python-exit-code 1 --python tools/stock/build.py -- northern northerntender` and so on. `--fast` is for previews only, and a committed GLB comes from a full build. Two full builds must give identical bytes (SHA-256), as the current set does.
-- Output is glTF 2.0 binary with Y up, every map embedded as PNG, no external URIs, no animations, cameras or lights, and `COLOR_0` on every primitive. The editable scenes go to ignored `output/stock/<id>.blend`.
+- Output is glTF 2.0 binary with Y up, every map embedded as PNG, no external URIs, no animations, cameras or lights, and `COLOR_0` on every primitive. The editable scenes go to ignored `output/stock/<id>.blend`. This raw export is packed into the two committed files of 2.7 by `tools/stock/pack.mjs` (T12), with meshopt compression and KTX2 maps (2.7.5).
 - Lettering and heralds are original geometry or one embedded map. No N&W or Norfolk Southern names, heralds, lettering styles or numbers. Section 6 has the road name and numbers.
 
 ### 2.3 Units, axes, origin and fit
@@ -230,24 +238,123 @@ Every train runs on every layout, so a vehicle's running gear moves to the rails
 - The engine carries the headlight, smoke, sound, firebox and cab view. The tender carries the backup light and its coal. Running tender first means driving in reverse, so the tender's backup light turns white.
 - One train colour paints both stripes and the coaches. Several engines in one train (double heading) are allowed. Only the lead engine voices, as today.
 
-### 2.7 Budgets
+### 2.7 Detail levels and budgets
 
-Each vehicle stays within these limits. Today's powered stock is 30,000–40,000 triangles and 26 draw calls, and the existing test caps powered stock at 45,000 triangles and other stock at 20,000. Triangles count visible meshes, with one seating group shown. Draw calls are mesh nodes. GLB size runs at 45–60 bytes for each vertex.
+Each new vehicle is built at three levels of detail. **Full** is for close-ups, the cab and photographs on laptops and desktops. **Middle** is for the middle distance and is the highest level on phones and at Economy quality. **Far** is for distant trains. The numbers below come from a stress scene measured on the M2 (2.7.6). The full levels are set by what an M2 in Safari or WebKit can hold, as the product brief asks, and phones and Economy drop to the lighter levels. Today's powered stock is 30,000–40,000 triangles and 26 draw calls at a single level, and today's five GLBs stay exactly as they are.
 
-| Id | Triangles | Draw calls | Materials | Maps beyond the shared 256² patina | GLB |
-| --- | ---: | ---: | ---: | --- | ---: |
-| `northern` | 45,000 | 44 | 12 | one ≤ 512² | 2.4 MiB |
-| `northerntender` | 14,000 | 14 | 11 | one ≤ 512² | 0.8 MiB |
-| `daycoach` | 18,000 | 16 | 11 | one ≤ 512² | 1.0 MiB |
-| `observation` | 18,000 | 16 | 11 | one ≤ 512² | 1.0 MiB |
-| `widecab` | 36,000 | 28 | 11 | one ≤ 512² | 1.9 MiB |
-| `hopper` (loaded) | 10,000 | 8 | 8 | none | 0.6 MiB |
+#### 2.7.1 Files and the rig on every level
 
-- **Expansion stock:** 7.7 MiB of GLBs in total. The whole build stays at or below 26 MiB, 2 MiB under the 28 MiB cap, with at most 330 KiB of gzipped JavaScript.
-- **Both Laurel Gap trains at once:** at most 230,000 triangles and 200 draw calls, including sprites and particles.
+- **Two files for each vehicle.** The base file `public/stock/<id>.glb` holds the whole rig and the middle and far levels. Every device loads it. The detail file `public/stock/<id>-detail.glb` holds the full level. Only a setting that allows full detail loads it (2.7.2), after the first picture of a layout that shows the vehicle, one file at a time. The middle level stands in until the detail file arrives. If it fails to load, the middle level stays and the console gets a warning, with no error sheet.
+- **One rig.** Every pivot node (`Body`, the trucks, axles, drivers, rods, valve gear, levers and `Cab`) and every marker exists once, in the base file. Each level hangs its own meshes under the same pivots: full `<Part>_<Finish>`, middle `<Part>_<Finish>_Mid` and far `<Part>_<Finish>_Far`. The detail file repeats the pivot tree as empties with the same names and transforms, to within 0.1 mm, so that T13 can graft each full mesh onto the matching pivot of every car. The runtime drives pivots only, so every level moves together, and T7's lateral offset on the rods (2.5) moves every level.
+- **Materials are shared.** All three levels use the same finishes, no more than 12 materials for `northern`, 11 for the other vehicles and 8 for `hopper`. Each car keeps one material for each finish, shared by its levels. Its cloned `Enamel`, lamps and the warped `Chassis` (2.5) therefore work on every level with no extra shader program. Every level follows the `Chassis` rule in 2.5.
+- **What each level must keep.** Drivers, side and main rods, crossheads and truck frames have meshes at every level, because their motion reads from a distance. Valve-gear links, cab levers and gauge needles may have no far mesh. Parts under `Cab` need full and middle meshes, because phones see the middle level in the cab.
+- **Silhouette.** The middle level stays within 2 cm of the full level's silhouette, and the far level within 10 cm. At the switch sizes in 2.7.2 that is less than one device pixel, so a switch never moves an edge visibly. `stock-stats` checks it by comparing the bounding box of every pivot's meshes at each level with those at full detail.
+- **Single-level files.** A base file whose meshes carry no level suffix and that has no detail file is one level used at every distance. That covers today's five GLBs and B1's blockouts, so neither changes.
+
+#### 2.7.2 Picking a level
+
+T13 picks a level for each car once a frame, after the poses.
+
+**Size on screen.** p is the car's length projected at its centre, in device pixels: length × canvas height ÷ (2 tan(fov/2) × distance from the camera). The car draws full detail when p ≥ 520, middle when p ≥ 110 and far below that. In the following camera at Auto on the M2 (2059 × 1067 pixels, 34° and 44 m), the Northern spans about 760 px broadside and draws full detail, while a coach 150 m away spans about 300 px and draws middle.
+
+**Highest level allowed.** The setting and the device cap the level and set the whole-scene limit.
+
+| Setting | Device | Highest level | Stock on screen at once |
+| --- | --- | --- | --- |
+| Studio, Fine | any | full | 1,200,000 triangles and 500 draw calls |
+| Auto | laptop, desktop or tablet | full | 750,000 triangles and 400 draw calls |
+| Auto | phone: a coarse pointer and a shorter screen side under 600 CSS px | middle | 150,000 triangles and 160 draw calls |
+| Economy | any | middle | 150,000 triangles and 160 draw calls |
+
+Auto also moves to the phone row while its adaptive resolution is at 0.85 or lower, and moves back once the resolution recovers. A device that is struggling therefore sheds detail on the stock before it loses more resolution. A device that never reaches full detail never downloads a detail file.
+
+**Whole-scene limit.** Visible cars are taken from the largest p down. Each keeps its level while the running totals stay inside the row's limits. Otherwise it drops a level, with far as the floor.
+
+**Special cases.** In the cab view, the driven locomotive takes the highest level allowed whatever its size. A car outside the view, which only casts a shadow, draws far, or middle within 60 m of the camera.
+
+**No popping.** Beyond the silhouette rule in 2.7.1:
+
+- A car moves to a finer level at 1.1 times the threshold, and back to a coarser one at the threshold divided by 1.1.
+- It changes level at most once every 0.5 s. A camera cut or a layout change picks again at once.
+- The whole car switches in a single frame, never part by part.
+- The levels share their atlases and map slots. The middle and far levels use half-size copies, and once the detail file arrives every level samples the full-size maps in place of those copies. Shading therefore does not jump.
+- If Q1's captures still show a pop, T13 adds a 0.25 s screen-door cross-fade as a follow-up, measured against 2.7.4.
+
+#### 2.7.3 Budgets per level
+
+Triangles count visible meshes, with one seating group shown. Draw calls are mesh nodes, before the shadow pass doubles them.
+
+| Id | Full triangles | Full draw calls | Middle triangles | Middle draw calls | Far triangles | Far draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `northern` | 300,000 | 96 | 45,000 | 40 | 10,000 | 16 |
+| `northerntender` | 80,000 | 32 | 14,000 | 14 | 3,000 | 6 |
+| `daycoach` | 90,000 | 40 | 18,000 | 16 | 4,000 | 6 |
+| `observation` | 100,000 | 44 | 18,000 | 16 | 4,000 | 6 |
+| `widecab` | 180,000 | 64 | 36,000 | 28 | 8,000 | 10 |
+| `hopper` (loaded) | 30,000 | 16 | 10,000 | 8 | 2,000 | 4 |
+
+Maps are embedded as KTX2 (`KHR_texture_basisu`). Colour, roughness and lettering maps use ETC1S. Normal maps use UASTC with zstd, because ETC1S artifacts show badly on normals. Lettering and heralds may use UASTC if the visual review shows ETC1S artifacts on them. Normal maps carry hard-surface detail (seams, rivets, louvres and bevels), and grain and noise belong in the colour maps, which compress far better. Lettering and heralds live in the base file at full size, so every level reads them. The shared 256² patina stays.
+
+| Id | Maps in the detail file | Maps in the base file | `<id>-detail.glb` | `<id>.glb` |
+| --- | --- | --- | ---: | ---: |
+| `northern` | two 2048² colour (boiler, smokebox and running boards; cab and backhead), one 1024² normal | the colour maps at 1024², the normal at 512², one 1024² lettering, herald and number boards | 5.75 MiB | 1.80 MiB |
+| `northerntender` | one 2048² colour, one 1024² normal | colour at 1024², normal at 512², one 512² lettering | 2.55 MiB | 0.80 MiB |
+| `daycoach` | one 2048² colour (body), one 1024² colour (interior), one 1024² normal | colour at 1024² and 512², normal at 512², one 512² lettering | 2.75 MiB | 0.95 MiB |
+| `observation` | as `daycoach` | as `daycoach`, with the drumhead herald in the lettering map | 2.85 MiB | 0.95 MiB |
+| `widecab` | one 2048² colour (body and cab), one 1024² colour (cab interior), one 1024² normal | colour at 1024² and 512², normal at 512², one 512² lettering | 3.95 MiB | 1.30 MiB |
+| `hopper` | one 1024² colour, one 512² normal | colour at 512², normal at 256², one 512² lettering | 0.85 MiB | 0.45 MiB |
+
+The byte caps are measured rates with no rounding down. Geometry packs to 13 bytes a triangle at full detail (16 for the boxy tender), 15.5 at middle and 21 at far. A map is budgeted at 0.70 MiB for ETC1S at 2048², 0.20 at 1024² and 0.07 at 512², and at 0.60 MiB for UASTC at 1024² and 0.20 at 512², with lettering at 0.30 and 0.10. Every file stays under the build's 6 MiB limit for a single file.
+
+#### 2.7.4 Whole scene
+
+- **Stock on screen:** the limits in the table in 2.7.2, which the picker holds at every camera. Interpolating 2.7.6, 750,000 triangles and 400 draw calls cost about 3 ms a frame in WebKit on the M2, and 1.2 million about 5–6 ms. Lichtensee itself takes 9.5–14 ms before the laptop heats.
+- **Sprites and particles:** at most 8 more draw calls.
 - **Smoke and steam:** each emitter is one `Points` draw call with a procedural disc and no texture. A steam engine has at most 96 stack particles, 32 for the cylinder cocks and 16 for the whistle. Economy quality halves those. A diesel keeps today's 54. Point size is capped at 96 px, and the scene holds at most 400 particles.
 - Cab-only parts may sit under a `Cab` empty so that T8 can hide them outside the cab camera.
 - Following the rails (2.5) costs each car one cloned `Chassis` material and one depth material. It adds no shader program, node or draw call.
+
+#### 2.7.5 Packing, decoders and download size
+
+- **Packing (T12).** Blender exports a raw GLB with PNG maps to `output/stock/raw/<id>.glb`, and `tools/stock/pack.mjs` writes the two packed files into `public/stock`. It uses `EXT_meshopt_compression` and `KHR_mesh_quantization` with float positions, 8-bit normals and colours, and float texture coordinates. Float positions cost 1–4 % more than 16-bit ones and leave every mesh node without a transform, so tests and the warp read vehicle coordinates as they do today. It keeps every named node, marker and material and encodes the maps as above. The suggested tools are glTF Transform with the meshoptimizer encoder, and ktx2-encoder for BasisU. All three are MIT licensed and pinned as devDependencies, so a build makes no network call once they are installed. gltfpack 1.3 and ktx2-encoder 0.6 each gave identical bytes on two runs, so the rule of two matching builds holds.
+- **Decoders (T13), all served from the site's own origin.** The meshopt decoder is bundled, with its WebAssembly inside the module, and decodes on the main thread with no workers. `KTX2Loader` uses the BasisU transcoder (`basis_transcoder.js` and `.wasm`) copied from three 0.187.0 into `public/basis/`, under Apache-2.0. A test checks that the copies match `node_modules`. The transcoder runs in a same-origin worker file, never a `blob:` URL. The Content-Security-Policy gains only `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'` (D9).
+- **Build size.** At the caps the expansion's stock is 6.25 MiB of base files and 18.70 MiB of detail files, 24.95 MiB in all, against the 7.7 MiB planned before A1. The decoders add 0.56 MiB and about 56 KiB of gzipped JavaScript. The build becomes 16.38 + 24.95 + 0.56 + 1.9 for the other expansion assets = 43.8 MiB. So the expansion stays at or below 44 MiB and 390 KiB of gzipped JavaScript, under a 46 MiB cap and the unchanged 480 KiB (D7).
+- **What a player downloads.** Stock loads only for the vehicles a layout shows. A laptop opening Laurel Gap fetches 6.8 MiB of base files and decoders before its trains draw, then up to 18.7 MiB of detail files in the background. Phones and Economy fetch the 6.8 MiB and never a detail file. meshopt data about halves again if the host gzips `.glb` responses (the Northern measured 1.97 MiB packed and 0.97 MiB gzipped), while KTX2 barely shrinks.
+- **Memory.** With every full level loaded, expect about 40 MB of geometry and 25–40 MiB of maps on the GPU. ETC1S transcodes to 4 or 8 bits a texel and UASTC to 8. Phones hold about 10 MB of geometry and 8 MiB of maps. A 2048² map decoded from PNG would take 21 MiB on its own.
+- **Later expansions (D4).** At this standard, Old West and City would each add about 25 MiB to the build, though not to each player's download. A whole-build cap would pass 80 MiB by the third world. Per-world loading fixes that: a core budget for the app and the Swiss worlds, a budget for each world's own files, and scenery maps loaded when a world opens rather than at start. Packing today's five GLBs the same way would save about 4.6 MiB. It changes shipped files, so it is its own PR after 2.0.0, with before-and-after captures.
+
+#### 2.7.6 How the numbers were measured
+
+A dev-only stress scene, which is not committed, ran the real `Railway` on Lichtensee with its terrain, forest, village, sun shadows and lens pass. It hid Lichtensee's four vehicles and placed both Laurel Gap consists on and beside the viaduct as box stand-ins. Each stand-in had the candidate triangles, draw calls and materials, a cloned livery for each car, and cast and received shadows. Each figure is the median of three pairs of 24-frame bursts, drawn back to back with one sync per burst. Each pair alternated without and with the stand-ins, because this fanless laptop heats up and its absolute frame times drift by up to two times. The difference is what the budgets use.
+
+Machine: Apple M2 MacBook Air (Mac14,2), 8-core GPU and 16 GB, on macOS 27.0, through Playwright 1.66.0. Other workers' browsers and a Blender build were running, and one CPU core was busy with another process. Desktop ran at 1680 × 871 at 2×, where Auto draws 2059 × 1067 with 4× MSAA at its top level. Phone emulation ran at 390 × 844 at 3× with touch: Auto draws 604 × 1308, and Economy 390 × 844 with no multisampled target. None of this is real Safari or a real phone.
+
+| Both trains at one level | Triangles, meshes | WebKit 27.2 desktop | Chromium 160 (Metal) desktop | WebKit phone, Auto | WebKit phone, Economy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Lichtensee alone (baseline, ms) | — | 7.2–24 | 9.6–17 | 4.3–5.8 | 3.4–3.8 |
+| Far set | 42,000, 58 | +0.1 | +2.0 | +0.2 | +0.4 |
+| Today's caps, all cars | 205,000, 182 | +0.3–0.6 | +1.2–2.3 | +0.3–0.5 | +0.8 |
+| Provisional full | 890,000, 312 | +3.0–5.8 | +2.9–5.1 | +1.0–1.4 | +1.1–1.8 |
+| Full, twice the triangles | 1,790,000, 312 | +8.2 | +4.8 | — | — |
+| Full, four times the triangles | 3,600,000, 312 | +9.8 | +6.8 | — | — |
+| Full, twice the draw calls | 880,000, 624 | +5.4 | +3.7 | — | — |
+| Full, four times the draw calls | 880,000, 1,248 | +5.2 | +4.2 | — | — |
+| Full with 2048² maps on every car | 890,000, 312 | +3.5 | +3.7 | — | — |
+
+For today's caps the ranges cover the photo, follow, close, cab and overview cameras, and for the provisional full set every camera but overview. The other rows use the photo camera. The baseline is lowest in the cab and rises through a run as the laptop heats. What follows from the table:
+- Triangles dominate the cost of full detail, at about 3.5–4 ms per million stock triangles in WebKit including the shadow pass.
+- Draw calls up to about 600 add under 2.5 ms, but at 1,248 Chromium spent 4.3 ms a frame on the CPU.
+- 2048² maps cost no frame time. Their cost is download and memory.
+- The phone figures run on the M2's GPU, so they cannot size the phone level. Phones are held to the cost of today's stock instead, and the owner's phone check (5.4) is the real test.
+
+Bytes came from packing the five shipped GLBs and B2's work-in-progress Northern and tender. Today's files carry 44 bytes a vertex, or 53–71 bytes a triangle. Packed, B2's 155,000-triangle Northern fell from 7.9 MiB to 1.97 MiB, which is 12.7 bytes a triangle. Maps came from CC0 photographs, a worst case, and from a drawn hard-surface normal map and lettering atlas, a best case.
+
+| Map | PNG | ETC1S | UASTC with zstd |
+| --- | ---: | ---: | ---: |
+| 1024² photograph, colour or normal | 1.9–2.6 MiB | 175 KiB | 1.3 MiB |
+| 2048² photograph, colour or normal | 5.0–8.1 MiB | 0.55–1.05 MiB | 4.5–4.8 MiB |
+| 1024² drawn normal map | 67 KiB | — | 74 KiB |
+| 1024² drawn lettering | 85 KiB | 27 KiB | 80 KiB |
 
 ### 2.8 Stand-ins and handoff
 
@@ -299,7 +406,7 @@ The fit uses the swing of a chord across a curve: `P²/8R` inward at the middle 
 | `outcrop` | Sandstone outcrop | trees | `forest.ts` stones | 0 | blocky, bedded, set into the slope |
 | `coalpile` | Coal pile | details | `forest.ts` stones | 0 | black heap, no clearance to buildings |
 | `depot` | Brick station | buildings | `village/appalachian/depot.ts` | 1.0 | faces the line, platform edge at 1.75 m, canopy 36 m |
-| `tipple` | Coal tipple | buildings | `village/appalachian/tipple.ts` | 0.85 | `straddle: true`. Snaps centred over the nearest siding with the legs outside the 2.6 m clearance |
+| `tipple` | Coal tipple | buildings | B6's `public/village/tipple.glb` (Blender), loaded by `village/appalachian/tipple.ts`, with K3's procedural stand-in until B6 lands | 0.85 | `straddle: true`. Snaps centred over the nearest siding with the legs outside the 2.6 m clearance |
 | `camphouse` | Company house | buildings | `village/appalachian/camphouse.ts` | 0.22 | level site. The seed picks paint and porch |
 | `store` | Company store | buildings | `village/appalachian/store.ts` | 0.45 | |
 | `chapel` | Clapboard church | buildings | `village/appalachian/chapel.ts` | 0.50 | |
@@ -367,17 +474,20 @@ Rules for T1:
 | Coal loop | about 1.2 km, low along the river. A short deck-girder crossing passes under the viaduct. It runs beside the passenger loop as double track at 5.0 m centres past the depot, so the two loops never share track and both trains run together |
 | Branch | from the coal loop up a hollow, over a 60–90 m timber trestle 10–14 m high, to the tipple siding |
 | Geometry | radius at least 60 m on the loops and 45 m on the branch. Grades at most 2.0 % on the loops and 3.5 % on the branch |
-| Trains | a passenger train (`northern`, `northerntender`, two `daycoach`, `observation`) and a coal train (`widecab`, six `hopper`), both moving at opening |
+| Trains | a passenger train (`northern`, `northerntender`, two `daycoach`, `observation`) and a coal train (`widecab`, six `hopper`), both moving at opening. The passenger train opens on the viaduct, so the `gorge` and `night` cameras and the cover show it |
 | Town | the depot with its canopied platform, store, chapel, 10–14 company houses stepped up a hillside on flattened terraces, the tipple over the siding with coal piles, the water tank, signals, crossing signs at a road crossing, and a mail cart |
-| Planting | about 2,500 trees in the section 4 mix, laurel thickets on steep banks, outcrops on the ridges |
+| Planting | about 2,500 trees in the section 4 mix, laurel thickets on steep banks, outcrops on the ridges. A closed canopy on slopes, with species in ecological drifts: red maple by water, poplar on lower slopes and in coves, oak on ridges, hemlock in ravines with laurel and rhododendron beneath ([look](laurelgap-look.md#colour-and-value)) |
 | Budget | at most 20 station equivalents, 12 vehicles, 5,000 weighted track metres and 4,000 pieces |
 | Opening | golden hour. The overview frames the viaduct with the sun raking across its face |
+| Cameras | exact positions for the ten review cameras, from the rules in the [look](laurelgap-look.md#layout-cameras) section 4, written into A3's table in `scripts/review-shots.mjs` and into `docs/laurelgap.md` |
 
 ## 4. Look and sound brief
 
-The museum layout and photographs stay external references, linked in [references](../references.md) and never shipped. The tables are starting values to tune in review captures.
+The museum layout and photographs stay external references, linked in [references](../references.md) and never shipped. The tables are starting values to tune in review captures. The [Laurel Gap look](laurelgap-look.md) sets the art direction, the acceptance bar for each asset class, the fixed review cameras and the build verdict for each kit piece.
 
 ### 4.1 Palette
+
+The palette values are perceived colours measured on a sunlit part of a capture, and leaf maps must be neutral: today's green leaf map turns the hemlock value almost black.
 
 | Subject | Colours (sRGB) | Notes |
 | --- | --- | --- |
@@ -398,6 +508,7 @@ On Appalachian land, T11 bands steep terrain (slope above about 35°) and the cu
 ### 4.3 Light and sky
 
 - `openingHour` returns about 0.8 on Appalachian land, between the day and sunset palettes of `Sky.setTime`, tuned in review. The sun sits 8–12° high, with long shadows and warm light raking the trestle.
+- Foliage carries a back-light or translucency term for golden hour, so backlit crowns glow at the edges.
 - The sky replaces the Alps backdrop on Appalachian land with a procedural gradient and four ridge silhouettes from one-dimensional noise, 1.5–5° above the horizon in the ridge colours, with haze toward the horizon.
 - For reflections, render that sky once into an environment map with `PMREMGenerator`. Keep `alps.jpg` only if close-ups of the glossy stock show no Alpine peaks.
 - At night the firebox, lamps and cab glow carry the scene, as Wintertal's lamps do. No extra lights.
@@ -428,19 +539,19 @@ Every PR passes `npm run verify`, the Chromium suite and the WebKit smoke tests 
 | --- | --- | --- | --- |
 | T1 | format suite in 3.4, totality of every registry (each kind has a `SCENERY` and `MARKS` row, each vehicle a `ROSTER` row), `preview` hides unready ids in production | import the format 1 fixtures, production build shows no new id | — |
 | T2 | the rig tables against the stand-ins, the wheel, bounds and assets tests by gauge and rig for every id that has a GLB, and `Chassis` only on parts centred on the centre line | — | — |
-| T3 | rails, ties and ballast for each gauge, clearance, soft notes that never refuse an edit, no catenary on standard gauge | lay track on a standard-gauge board | standard and metre track side by side, Safari 27, M2 |
+| T3 | rails, ties and ballast for each gauge, clearance, soft notes that never refuse an edit, no catenary on standard gauge | lay track on a standard-gauge board | standard and metre track side by side on the `twin`, Safari 27, M2 |
 | T3b | blank board in each gauge | create a standard-gauge board | dialog at 390 × 844 in emulation |
 | T4 | theme filtering, shared kinds, plate fallback | theme switch, 44 px targets with touch emulation, keyboard focus, style picker | tray at 390 × 844 and 1366 × 850 |
-| T5, T6 | deck at rail level, tower and bent spacing, vertex count for each metre, budget weights | lay each style | arch, steel and timber over the same gap, Safari 27 |
+| T5, T6 | deck at rail level, tower and bent spacing, vertex count for each metre, budget weights | lay each style | arch, steel and timber over the same gap on the `twin`, Safari 27 |
 | T7 | drivers roll with travel, side rods within 1 mm of the crank pins, main rod length constant to 1 cm, crosshead on its guide, valve gear pins within 1.5 cm, trucks on the rail at a 45 m radius, `offset` and `trucks` in `trainPoses`. The warp puts every model's treads within 1 mm of the rails on both gauges, keeps axles continuous, moves the rods by Δ, and matches in the shadow pass | a Swiss train on a standard-gauge board, and the Northern stand-in on Lichtensee | wheels on the rails at both gauges, rods at four phases |
 | T8 | emitters at the markers, particle caps for each quality, firebox against throttle and night, mph and psi dials, the No. 241 fallback outlet | night run with no console errors | day smoke, night firebox, cab |
 | T9 | four beats for each turn at 2, 8 and 20 m/s, none at throttle 0, horn and whistle partials, bell period, nodes released | `scripts/check-sound.mjs` rows for each new voice in WebKit and Chrome, Bell pedal and key B | measured table in [sound checks](../sound-checks.md) |
 | T10 | pairing on add, remove and move, every vehicle in the roster on every layout, the overhang note, a profile for each kind. `test/every-train.test.ts` places a train led by each locomotive with every car kind behind it on every bundled layout and both blank boards, then runs it for 120 simulated seconds: it validates, stays on the track and never stalls | build a steam train on Lichtensee and a Swiss train on a standard-gauge board, remove the tender | consist dialog with the overhang note |
-| T11 | opening hour, strata bands repeatable from the seed | open an Appalachian board | golden hour, a strata cut |
-| K1–K4 | each model inside its footprint, vertex count under its cap written into `PIECE_COST`, tipple straddle rule, depot lift | place each kind | each model, through `tools/village/study.html` |
+| T11 | opening hour, strata bands repeatable from the seed | open an Appalachian board | golden hour and a strata cut on the `twin` |
+| K1–K4 | each model inside its footprint, vertex count under its cap written into `PIECE_COST`, tipple straddle rule, depot lift | place each kind | bench and `twin` shots from A3's script, not through the study page, which has an Alpine backdrop and no terrain |
 | K5 | plate count matches `objects`, strip size | tray plates for every kind | the strip |
 | B1–B5 | `test/rig.test.ts` and `test/vehicles.test.ts` for the id, matching hashes from two builds | — | review sheet, private |
-| L1 | `test/laurelgap.test.ts`: both loops lap without conflict in both directions, the branch and siding, radius and grade limits, trains fit, budget, water under the viaduct, tunnel cover, level terraces. Laurel Gap joins the every-train test | — | overview, cab ride, the gorge |
+| L1 | `test/laurelgap.test.ts`: both loops lap without conflict in both directions, the branch and siding, radius and grade limits, trains fit, budget, water under the viaduct, tunnel cover, level terraces. Laurel Gap joins the every-train test | — | all ten cameras on `laurelgap` against `twin` |
 | L2 | gallery entry, cover present, every flag ready | `@smoke` in WebKit: open Laurel Gap, run, cab view, Build > Trains lists the new stock, the tray shows Appalachian, a Swiss train runs on Laurel Gap and the Northern runs on Lichtensee | cover, Safari 27 run |
 | Q1 | — | stress and Safari checks in 5.2, and the owner's phone check in 5.4 | text record |
 
@@ -450,7 +561,7 @@ Q1 measures Laurel Gap against Wintertal in the same run on the same machine, an
 
 | Check | Tool | Limit |
 | --- | --- | --- |
-| Build size | `npm run build` (`scripts/budget.mjs`) | 28 MiB and 480 KiB hard. This expansion: at most 26 MiB and 330 KiB |
+| Build size | `npm run build` (`scripts/budget.mjs`) | 46 MiB and 480 KiB hard (D7). This expansion: at most 44 MiB and 390 KiB |
 | Each GLB | `test/rig.test.ts`, `scripts/stock-stats.mjs` | the table in 2.7 |
 | Layout budget | `test/laurelgap.test.ts` | the targets in 3.5 |
 | Frame rate, Safari | `scripts/check-safari.mjs` in Safari 27 on the M2, 1680 × 871, Auto quality | median at least 55 fps and p95 at most 25 ms in the overview and following cameras |
