@@ -21,9 +21,9 @@ import {
 } from '../src/ui/consist-model.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 
-test('the roster offers every STOCK kind, with both locomotives as leads', () => {
+test('the roster offers every STOCK kind, with every locomotive as a lead', () => {
   assert.deepEqual([...KINDS].sort(), Object.keys(STOCK).sort())
-  assert.deepEqual(LOCOMOTIVES, ['electric', 'diesel'])
+  assert.deepEqual(LOCOMOTIVES, ['electric', 'diesel', 'northern', 'widecab'])
   assert.equal(label('diesel'), 'Diesel No. 241')
   assert.equal(label('flatbed'), 'Timber flatbed R 126')
   for (const kind of KINDS) assert.ok(label(kind))
