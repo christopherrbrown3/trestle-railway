@@ -589,7 +589,12 @@ export class Editor {
         return this.render()
       case 'consist': {
         const opened = this.opened
-        const chosen = await configureTrain(this.panels, this.consist, false)
+        const chosen = await configureTrain(
+          this.panels,
+          this.consist,
+          false,
+          game.layout.gauge ?? 'metre',
+        )
         // A different layout opened while the dialog was up; its own starter stands.
         if (!chosen || this.opened !== opened) return this.render()
         this.consist = chosen
@@ -677,7 +682,12 @@ export class Editor {
         const id = sel.id
         if (arg === 'turn') return this.commit((d) => turnTrain(d, id))
         if (arg === 'edit') {
-          const chosen = await configureTrain(this.panels, trainOf(game.layout, id), true)
+          const chosen = await configureTrain(
+            this.panels,
+            trainOf(game.layout, id),
+            true,
+            game.layout.gauge ?? 'metre',
+          )
           // Confirming without a change leaves the train and the undo history alone.
           const current = game.layout.trains.find((t) => t.id === id)
           if (chosen && !(current && sameDraft(chosen, current)))

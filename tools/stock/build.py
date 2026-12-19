@@ -18,6 +18,7 @@ from finish import WEATHERED, glaze, patina, unwrap, warm_light, warmth, weather
 ARGS = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 OUT = ROOT / "output/stock"
 PUBLIC = ROOT / "public/stock"
+RAW = OUT / ("preview/raw" if "--fast" in ARGS else "raw")
 SAMPLES = 40
 RAYS = []
 for i in range(SAMPLES):
@@ -161,7 +162,7 @@ def repeat_bogie(obj,parent=None):
         repeat_bogie(child,copy)
 
 
-def export(kind):
+def export(kind, destination, scenes):
     paint = {"diesel":"19466a", "boxcar":"534338", "flatbed":"455746",
              "northern":"6f2a20", "northerntender":"6f2a20", "daycoach":"6f2a20",
              "observation":"6f2a20", "widecab":"1d1e20", "hopper":"1d1e20"}.get(kind,"b72724")
@@ -199,7 +200,7 @@ def export(kind):
     for group in groups:
         tris = sum(len(obj.data.loop_triangles) for obj in groups[group].children if obj.type=="MESH")
         print(f"{kind:10} {group:14} {tris:6} triangles")
-    filename = PUBLIC / (kind+".glb")
+    filename = destination / (kind+".glb")
     bpy.ops.export_scene.gltf(filepath=str(filename),export_format="GLB",export_yup=True,
                               export_vertex_color="ACTIVE",export_all_vertex_colors=False,
                               export_animations=False,export_cameras=False,export_lights=False,
@@ -208,7 +209,7 @@ def export(kind):
     for m in mats.values():
         editable_material(m)
     if "--fast" not in ARGS:
-        bpy.ops.wm.save_as_mainfile(filepath=str(OUT/(kind+".blend")))
+        bpy.ops.wm.save_as_mainfile(filepath=str(scenes/(kind+".blend")))
     buf = filename.read_bytes()
     gltf = json.loads(buf[20:20+int.from_bytes(buf[12:16],"little")])
     paint = next(m for m in gltf["materials"] if m["name"]=="Enamel")
@@ -219,25 +220,52 @@ def export(kind):
     print(f"{filename.name} {len(buf)/1048576:.2f} MiB, {len(gltf['meshes'])} unique meshes")
 
 
-def run():
+def selected(names):
+    requested = {arg for arg in ARGS if not arg.startswith("--")}
+    unknown = requested-set(names)
+    if unknown:
+        raise ValueError(f"Unknown stock: {sorted(unknown)}")
+    return [name for name in names if not requested or name in requested]
+
+
+def run(kinds=None, destination=None, scenes=None):
+    """Build one level. Older workshop callers set PUBLIC and OUT per level."""
     import electric, coach, diesel, boxcar, flatbed
     import northern, northerntender, daycoach, observation, widecab, hopper
-    PUBLIC.mkdir(parents=True,exist_ok=True)
-    OUT.mkdir(parents=True,exist_ok=True)
+    destination = destination or PUBLIC
+    scenes = scenes or OUT
+    destination.mkdir(parents=True,exist_ok=True)
+    scenes.mkdir(parents=True,exist_ok=True)
     models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build,
               "boxcar":boxcar.build, "flatbed":flatbed.build,
               "northern":northern.build, "northerntender":northerntender.build,
               "daycoach":daycoach.build, "observation":observation.build,
               "widecab":widecab.build, "hopper":hopper.build}
-    selected = set(ARGS) & models.keys()
-    for name,construct in models.items():
-        if selected and name not in selected:
-            continue
+    for name in selected(models) if kinds is None else kinds:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         reset()
-        construct()
-        export(name)
+        models[name]()
+        export(name,destination,scenes)
+
+
+def main():
+    """Only complete three-level inputs belong in the Node packer's raw folder."""
+    import northern_levels, passenger_levels, widecab
+    single = ("electric","coach","diesel","boxcar","flatbed","hopper")
+    kinds = selected([*single,*northern_levels.BUDGETS,*passenger_levels.CARS,"widecab"])
+    plain = [kind for kind in kinds if kind in single]
+    if plain:
+        run(plain,RAW.parent/"single")
+    for author,names in ((northern_levels,northern_levels.BUDGETS),
+                         (passenger_levels,passenger_levels.CARS)):
+        group = [kind for kind in kinds if kind in names]
+        if group:
+            author.run(group,raw=True)
+    if "widecab" in kinds:
+        widecab.run(raw=True)
 
 
 if __name__=="__main__":
-    run()
+    # The level authors import the workshop by name. Share the CLI's state.
+    sys.modules["build"] = sys.modules[__name__]
+    main()

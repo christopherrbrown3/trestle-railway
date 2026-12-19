@@ -1,6 +1,9 @@
 """Export the two lightweights with shared pivots and optional detail meshes.
 
-Run after any general build.py export. Blender 5.2.1 LTS, Basis Universal
+Append -- --raw to export the combined PNG-backed inputs for npm run stock:pack
+using only Blender 5.2.1 LTS. Optionally name daycoach or observation.
+
+The direct build uses Blender 5.2.1 LTS, Basis Universal
 1.16.3, gltfpack 1.3.0. On Apple Silicon, from the repository root:
 
     mkdir -p output/encoder
@@ -24,7 +27,7 @@ import build
 from daycoach import CENTRES, LENGTH, RADIUS, SPACING, TILES, UV, artwork
 from northern_parts import lod
 from stock_levels import Export
-from widecab import WideCabPackage, encode
+from widecab import WideCabPackage, encode, raw_maps
 
 CARS = {"daycoach": ((90000,40),2.75), "observation": ((100000,44),2.85)}
 
@@ -140,14 +143,14 @@ def coordinates(source):
 
 class CarPackage(WideCabPackage):
     """B3 packaging, with the workshop's dimmable interior and lit drumhead."""
-    def __init__(self, source, maps, rig):
-        super().__init__(source,maps,rig)
+    def __init__(self, source, maps, rig, *, png=False):
+        super().__init__(source,maps,rig,png=png)
         for m in self.doc["materials"]:
             if m["name"]=="Interior":
                 m["emissiveTexture"] = dict(index=list(maps).index("Lining"),texCoord=1)
             if m["name"]=="Instruments":
                 m["emissiveFactor"] = [.14,.092,.042]
-                if rig:
+                if rig and not png:
                     m["emissiveTexture"] = dict(index=list(maps).index("Boards"))
 
 
@@ -200,31 +203,40 @@ def check_rig(kind, full, mid, far):
                 raise ValueError(f"{kind}: {name} bounds differ by {error:.5f} m")
 
 
-def run():
+def run(kinds=None, *, raw=False):
+    kinds = kinds or build.selected(CARS)
     fast = "--fast" in build.ARGS
     out = build.OUT
-    root = out/"preview" if fast else build.PUBLIC
+    root = build.RAW if raw else (out/"preview" if fast else build.PUBLIC)
     out.mkdir(exist_ok=True,parents=True)
     with TemporaryDirectory(dir=out) as tmp:
         folder = Path(tmp)
         exports = {}
-        for kind,(budget,_) in CARS.items():
-            build.ARGS = [kind]+(["--fast"] if fast else [])
+        for kind in kinds:
+            budget,_ = CARS[kind]
             levels = []
             for level,limit in (("full",budget),("middle",(18000,16)),("far",(4000,6))):
                 lod.select(level)
-                build.OUT = out if lod.full else out/level
-                build.PUBLIC = folder/level
-                build.run()
-                source = Export(build.PUBLIC/f"{kind}.glb",limit)
+                build.run([kind],folder/level,out if lod.full else out/level)
+                source = Export(folder/level/f"{kind}.glb",limit)
                 coordinates(source)
                 levels.append(source)
             check_rig(kind,*levels)
             exports[kind] = levels
 
-        # Both cars are painted from the same lot. One original and its filtered
-        # half-size copy are embedded in each car, without external dependencies.
         color,normal = skin()
+        if raw:
+            lining_map = lining()
+            for kind,(full,mid,far) in exports.items():
+                maps = raw_maps(folder,color,lining_map,normal,lettering(kind))
+                scene = CarPackage(full,maps,True,png=True)
+                (folder/f"{kind}.glb").write_bytes(scene.combined(full,mid,far))
+            root.mkdir(exist_ok=True,parents=True)
+            for kind in exports:
+                (folder/f"{kind}.glb").replace(root/f"{kind}.glb")
+            return
+
+        # The direct build embeds a filtered half-size copy in each base file.
         high,low = {},{}
         for name,image in (("Tinplate",color),("Lining",lining()),("Relief",normal)):
             n = len(image)//2
@@ -247,4 +259,4 @@ def run():
 
 
 if __name__=="__main__":
-    run()
+    run(raw="--raw" in build.ARGS)
