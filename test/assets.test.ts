@@ -306,8 +306,9 @@ test('the local asset store stays inside the distribution budget', () => {
   let total = 0
   for (const item of readdirSync(join(root, 'public'), { recursive: true, withFileTypes: true }))
     if (item.isFile()) total += statSync(join(item.parentPath, item.name)).size
+  // The expansion's stock and decoders fit under 42 MiB; the rest of the build keeps the remainder under the 46 MiB cap (plan decisions D7 and section 2.7).
   assert.ok(
-    total <= 24 * MiB,
-    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 24 MiB budget`,
+    total <= 42 * MiB,
+    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 42 MiB budget`,
   )
 })
