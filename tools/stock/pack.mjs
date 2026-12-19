@@ -4,8 +4,8 @@ import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Document, NodeIO } from '@gltf-transform/core'
 import { EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu } from '@gltf-transform/extensions'
-import { reorder, simplify } from '@gltf-transform/functions'
-import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
+import { prune, reorder } from '@gltf-transform/functions'
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import { ktx2 } from 'ktx2-encoder/gltf-transform'
 import sharp from 'sharp'
 
@@ -46,12 +46,41 @@ function quantizeNormalAndColor(doc) {
 async function pack(id, source = join(rawDir, `${id}.glb`), destination = outDir) {
   const detailDoc = await io.readBinary(await readFile(source))
   const baseDoc = await io.readBinary(await readFile(source))
-  const triangleCount = baseDoc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
-    .reduce((sum, p) => sum + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION')?.getCount() ?? 0) / 3, 0)
-  const target = Math.max(1, Math.ceil(triangleCount * 0.35))
-  if (triangleCount > target) await baseDoc.transform(
-    simplify({ simplifier: MeshoptSimplifier, ratio: target / triangleCount, error: 0.01 }),
-  )
+  const levelMaterials = new Map([['Full', new Set()], ['Mid', new Set()], ['Far', new Set()]])
+  const meshNodes = detailDoc.getRoot().listNodes().filter((node) => node.getMesh())
+  const names = meshNodes.map((node) => node.getName())
+  if (new Set(names).size !== names.length) throw new Error(`${id}: duplicate authored level mesh node names`)
+  for (const node of meshNodes) {
+    const name = node.getName()
+    const level = name.endsWith('_Mid') ? 'Mid' : name.endsWith('_Far') ? 'Far' : 'Full'
+    if (/_Full$/.test(name)) throw new Error(`${id}: use unsuffixed names for Full meshes: ${name}`)
+    for (const primitive of node.getMesh().listPrimitives())
+      levelMaterials.get(level).add(primitive.getMaterial()?.getName() ?? '')
+  }
+  for (const [level, materials] of levelMaterials)
+    if (!materials.size) throw new Error(`${id}: missing authored ${level} mesh nodes`)
+  const fullMaterials = [...levelMaterials.get('Full')].sort().join('|')
+  for (const level of ['Mid', 'Far'])
+    if ([...levelMaterials.get(level)].sort().join('|') !== fullMaterials)
+      throw new Error(`${id}: ${level} material set differs from Full`)
+  const retain = (doc, levels) => {
+    const levelNodes = doc.getRoot().listNodes().filter((node) => node.getMesh())
+    for (const node of levelNodes) {
+      const name = node.getName()
+      const level = name.endsWith('_Mid') ? 'Mid' : name.endsWith('_Far') ? 'Far' : 'Full'
+      if (!levels.has(level)) node.dispose()
+    }
+  }
+  retain(baseDoc, new Set(['Mid', 'Far']))
+  retain(detailDoc, new Set(['Full']))
+  await baseDoc.transform(prune())
+  await detailDoc.transform(prune())
+  const pivotMap = (doc) => new Map(doc.getRoot().listNodes().filter((node) => !node.getMesh())
+    .map((node) => [node.getName(), JSON.stringify([node.getTranslation(), node.getRotation(), node.getScale()])]))
+  const basePivots = pivotMap(baseDoc)
+  const detailPivots = pivotMap(detailDoc)
+  if (basePivots.size !== detailPivots.size || [...basePivots].some(([name, transform]) => detailPivots.get(name) !== transform))
+    throw new Error(`${id}: base and detail pivot trees/transforms differ`)
   quantizeNormalAndColor(detailDoc)
   quantizeNormalAndColor(baseDoc)
   for (const texture of baseDoc.getRoot().listTextures()) {
@@ -59,7 +88,9 @@ async function pack(id, source = join(rawDir, `${id}.glb`), destination = outDir
     if (!bytes) continue
     const isNormal = baseDoc.getGraph().listParentEdges(texture)
       .some((edge) => edge.getName() === 'normalTexture')
-    const limit = isNormal ? 512 : 1024
+    const lettering = /letter|herald|board/i.test(texture.getName())
+    const limit = isNormal ? (id === 'hopper' ? 256 : 512)
+      : lettering ? (id === 'northern' ? 1024 : 512) : (id === 'hopper' ? 512 : 1024)
     texture.setImage(new Uint8Array(await sharp(bytes).resize({ width: limit, height: limit, fit: 'inside', withoutEnlargement: true }).png().toBuffer()))
       .setMimeType('image/png')
   }
@@ -98,15 +129,20 @@ async function fixture() {
     .setNormalized(true).setBuffer(buffer)
   const colors = doc.createAccessor().setType('VEC4').setArray(new Uint8Array(Array(64).fill(255)))
     .setNormalized(true).setBuffer(buffer)
-  const index = doc.createAccessor().setType('SCALAR').setArray(indices).setBuffer(buffer)
-  const primitive = doc.createPrimitive().setAttribute('POSITION', position).setAttribute('NORMAL', normals)
-    .setAttribute('COLOR_0', colors).setAttribute('TEXCOORD_0', texcoords).setIndices(index)
-  const mesh = doc.createMesh('FixtureMesh').addPrimitive(primitive)
   const image = new Uint8Array(await readFile(join(root, 'public/materials/ballast.jpg')))
   const texture = doc.createTexture('fixture-color').setImage(image).setMimeType('image/jpeg')
   const material = doc.createMaterial('FixtureMaterial').setBaseColorTexture(texture)
-  primitive.setMaterial(material)
-  const scene = doc.createScene('FixtureScene').addChild(doc.createNode('Body').setMesh(mesh))
+  const body = doc.createNode('Body').setTranslation([2, 0.5, -1])
+  const addLevel = (name, triangleCount) => {
+    const index = doc.createAccessor().setType('SCALAR').setArray(indices.slice(0, triangleCount * 3)).setBuffer(buffer)
+    const primitive = doc.createPrimitive().setAttribute('POSITION', position).setAttribute('NORMAL', normals)
+      .setAttribute('COLOR_0', colors).setAttribute('TEXCOORD_0', texcoords).setIndices(index).setMaterial(material)
+    body.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(primitive)))
+  }
+  addLevel('Body_Enamel', 18)
+  addLevel('Body_Enamel_Mid', 4)
+  addLevel('Body_Enamel_Far', 2)
+  const scene = doc.createScene('FixtureScene').addChild(body)
   doc.getRoot().setDefaultScene(scene)
   await io.writeBinary(doc).then((bytes) => writeFile(input, bytes))
   const aDir = join(scratch, 'first')
@@ -118,9 +154,16 @@ async function fixture() {
   const detail = await io.readBinary(await readFile(join(aDir, 'fixture-detail.glb')))
   const count = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
     .reduce((sum, p) => sum + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION')?.getCount() ?? 0) / 3, 0)
-  if (count(base) >= count(detail)) throw new Error('base fixture must contain fewer triangles than detail')
-  if (!base.getRoot().listNodes().some((node) => node.getName() === 'Body')) throw new Error('base lost Body node')
-  if (!detail.getRoot().listNodes().some((node) => node.getName() === 'Body')) throw new Error('detail lost Body node')
+  const baseMeshNames = base.getRoot().listNodes().filter((node) => node.getMesh()).map((node) => node.getName()).sort()
+  const detailMeshNames = detail.getRoot().listNodes().filter((node) => node.getMesh()).map((node) => node.getName()).sort()
+  if (baseMeshNames.join() !== 'Body_Enamel_Far,Body_Enamel_Mid') throw new Error(`base level membership is wrong: ${baseMeshNames}`)
+  if (detailMeshNames.join() !== 'Body_Enamel') throw new Error(`detail level membership is wrong: ${detailMeshNames}`)
+  const bodyBase = base.getRoot().listNodes().find((node) => node.getName() === 'Body')
+  const bodyDetail = detail.getRoot().listNodes().find((node) => node.getName() === 'Body')
+  if (!bodyBase || !bodyDetail || JSON.stringify(bodyBase.getTranslation()) !== JSON.stringify([2, 0.5, -1]) ||
+      JSON.stringify(bodyBase.getTranslation()) !== JSON.stringify(bodyDetail.getTranslation()))
+    throw new Error('base/detail lost or changed the authored Body pivot transform')
+  if (count(base) !== 6 || count(detail) !== 18) throw new Error(`fixture triangle counts do not match authored Mid/Far/Full levels: base=${count(base)}, detail=${count(detail)}`)
   for (const doc of [base, detail]) for (const primitive of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
     const accessor = primitive.getAttribute('POSITION')
     if (!accessor || accessor.getType() !== 'VEC3' || accessor.getComponentType() !== 5126)
