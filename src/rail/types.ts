@@ -225,7 +225,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
   },
   northerntender: {
     length: 14.07,
-    wheelbase: 9.3,
+    wheelbase: 8.3,
     maxSpeed: 22,
     gauge: 'standard',
     role: 'tender',
