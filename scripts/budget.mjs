@@ -15,5 +15,5 @@ for (const item of readdirSync('dist', { recursive: true, withFileTypes: true })
 console.log(
   `Total ${(total / 1048576).toFixed(2)} MiB, JavaScript ${Math.ceil(scripts / 1024)} KiB gzip`,
 )
-if (total > 28 * 1024 * 1024 || scripts > 480 * 1024)
-  throw new Error('Check asset and script budgets')
+if (total > 46 * 1024 * 1024 || scripts > 480 * 1024)
+  throw new Error('Check the 46 MiB asset and 480 KiB script budgets')

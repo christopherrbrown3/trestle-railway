@@ -1,32 +1,46 @@
 import {
   Armchair,
   Brush,
+  Building2,
   Church,
   Copy,
+  Cross,
   Crosshair,
+  Droplets,
   Fence,
+  Flag,
+  Flower2,
   Grid3x3,
   Hotel,
   House,
+  Houses,
   type IconNode,
   LampFloor,
+  Layers,
+  Leaf,
   Luggage,
+  Mail,
   Minus,
   Mountain,
   MousePointer2,
+  Pickaxe,
   Play,
   Plus,
+  Pyramid,
   Redo2,
   RotateCcw,
   RotateCw,
   Rows3,
   Shrub,
+  Signpost,
   Spline,
+  Store,
   TrainFront,
   TrainTrack,
   Trash2,
   TreeDeciduous,
   TreePine,
+  Trees,
   Undo2,
   UserRound,
   Van,
@@ -74,6 +88,7 @@ import {
   trainOf,
   turnTrain,
 } from '../editor/trains.ts'
+import { offered } from '../preview.ts'
 import {
   type Cursor,
   type Point,
@@ -123,7 +138,10 @@ const STRUCTURES: [Structure, string][] = [
   ['bridge', 'Bridge'],
   ['tunnel', 'Tunnel'],
 ]
-const PALETTE: Kind[] = [...objects]
+/** The kinds this build offers. Production builds leave out the kinds that are not ready. */
+const PALETTE: Kind[] = offered([...objects], (kind) => SCENERY[kind].ready)
+/** Plates in public/scenery.png, one for each of the first kinds in `objects`. */
+const PLATES = 17
 /** Drawn plates for the scenery shelf while its photographed sheet is loading or missing. */
 const MARKS: Record<Kind, IconNode> = {
   pine: TreePine,
@@ -143,6 +161,21 @@ const MARKS: Record<Kind, IconNode> = {
   luggage: Luggage,
   lamp: LampFloor,
   fence: Fence,
+  oak: TreeDeciduous,
+  maple: Leaf,
+  poplar: Trees,
+  laurel: Flower2,
+  outcrop: Layers,
+  coalpile: Pyramid,
+  depot: Building2,
+  tipple: Pickaxe,
+  camphouse: Houses,
+  store: Store,
+  chapel: Cross,
+  tank: Droplets,
+  signal: Flag,
+  mailcart: Mail,
+  crossbuck: Signpost,
 }
 let plates: Promise<void> | undefined
 /** Load and decode the scenery sheet once, so its plates appear complete or not at all. */
@@ -170,6 +203,13 @@ const PLURAL: Record<Vehicle, string> = {
   coach: 'coaches',
   boxcar: 'boxcars',
   flatbed: 'flatbeds',
+  northern: 'northerns',
+  northerntender: 'tenders',
+  daycoach: 'day coaches',
+  observation: 'observation cars',
+  widecab: 'wide-cab diesels',
+  hopper: 'hoppers',
+  emptyhopper: 'empty hoppers',
 }
 export const buildHelp = [
   ['1 – 5', 'Select, track, scenery, terrain, trains'],
@@ -1560,11 +1600,11 @@ export class Editor {
             )
               .map(
                 (k) =>
-                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${PALETTE.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
+                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
               )
               .join('')}</div>`,
         )
-        return `<div class="ed-strip"><div class="ed-shelf" style="--plates:${PALETTE.length}">${groups.join('<i class="rule"></i>')}</div></div>
+        return `<div class="ed-strip"><div class="ed-shelf" style="--plates:${PLATES}">${groups.join('<i class="rule"></i>')}</div></div>
 <div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
       }
       case 'terrain':

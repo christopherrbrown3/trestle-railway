@@ -1,37 +1,51 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import test from 'node:test'
 import { Box3, type Group, Mesh, type Object3D, Texture, Vector3 } from 'three'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { GAUGE, STOCK } from '../src/rail/types.ts'
+import { GAUGES, STOCK, type Vehicle } from '../src/rail/types.ts'
 import { VehicleModel } from '../src/stock/index.ts'
+import { RIG, truckRestX } from './fixtures/rig.ts'
 
-const kinds = ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'] as const
-type Kind = (typeof kinds)[number]
+// Every stock model with a file on disk, in the registry's order. The expansion's
+// models join the wheel, bounds and rig checks as their GLBs land; an id without
+// one is skipped until the Blender lane builds it.
+const kinds = (Object.keys(STOCK) as Vehicle[]).filter((kind) =>
+  existsSync(new URL(`../public/stock/${kind}.glb`, import.meta.url)),
+)
 
-// Exercise the shipped glTF and its hierarchy. Only PNG decoding needs a browser.
-async function readModel(kind: Kind) {
+// Exercise the shipped glTF and its hierarchy. The packed files carry meshopt
+// geometry and KTX2 maps; only the mesh data is read here, so the loader's texture
+// hook stands in for the decoders a browser provides.
+async function readModel(kind: Vehicle) {
   const bytes = await readFile(new URL(`../public/stock/${kind}.glb`, import.meta.url))
   const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-  const gltf = await new GLTFLoader()
-    .register(() => ({ name: 'NodeTexture', loadTexture: async () => new Texture() }))
-    .parseAsync(data, '')
+  const loader = new GLTFLoader()
+  loader.setMeshoptDecoder(MeshoptDecoder)
+  loader.register(() => ({ name: 'KHR_texture_basisu', loadTexture: async () => new Texture() }))
+  const gltf = await loader.parseAsync(data, '')
   assert.ok(bytes.byteLength < 4 * 1024 * 1024)
   for (const image of gltf.parser.json.images) {
     assert.equal(image.uri, undefined, 'all maps must be embedded')
-    assert.equal(image.mimeType, 'image/png')
-    const payload = await gltf.parser.getDependency('bufferView', image.bufferView)
-    assert.deepEqual([...new Uint8Array(payload, 0, 4)], [137, 80, 78, 71])
+    if (image.mimeType === 'image/png') {
+      const payload = await gltf.parser.getDependency('bufferView', image.bufferView)
+      assert.deepEqual([...new Uint8Array(payload, 0, 4)], [137, 80, 78, 71])
+    } else {
+      assert.equal(image.mimeType, 'image/ktx2', `${kind} carries a map that is neither PNG nor KTX2`)
+    }
   }
   return gltf.scene
 }
 
-const sources: Record<Kind, Group> = {
-  electric: await readModel('electric'),
-  coach: await readModel('coach'),
-  diesel: await readModel('diesel'),
-  boxcar: await readModel('boxcar'),
-  flatbed: await readModel('flatbed'),
+const sources: Partial<Record<Vehicle, Group>> = {}
+for (const kind of kinds) sources[kind] = await readModel(kind)
+
+function source(kind: Vehicle) {
+  const group = sources[kind]
+  assert.ok(group, `${kind} has no model on disk`)
+  return group
 }
 
 function node(root: Object3D, name: string) {
@@ -56,73 +70,106 @@ function aligned(object: Object3D, tangent: Vector3) {
   near(new Vector3(0, 0, 1).applyQuaternion(object.quaternion).y, 0)
 }
 
+// The fit figures of sections 2.3 and 3.1, per gauge: the half-width and the top of
+// the stock, and the flange band inside the rail heads.
+const FIT = {
+  metre: { halfWidth: 2.2, top: 5, flange: [0.39, 0.43] },
+  standard: { halfWidth: 1.72, top: 4.95, flange: [0.61, 0.65] },
+} as const
+
+// The wheelset hangs under its axle at whichever level the file carries.
+function wheelMesh(axle: Object3D, name: string) {
+  for (const suffix of ['', '_Mid', '_Far']) {
+    const wheel = axle.getObjectByName(`${name}_Chassis${suffix}`)
+    if (wheel instanceof Mesh) return wheel
+  }
+  return assert.fail(`${name} carries no wheelset mesh`)
+}
+
+// One seating group shown, as the budgets count, section 2.7.3.
+function trianglesAt(group: Group, seat: number) {
+  const seats =
+    group.getObjectByName('Body')?.children.filter((item) => item.name.startsWith('Passengers')) ?? []
+  for (const seatNode of seats)
+    seatNode.visible = seatNode.name === (seat % 2 === 0 ? 'PassengersA' : 'PassengersB')
+  let triangles = 0
+  group.traverseVisible((item) => {
+    if (item instanceof Mesh) triangles += item.geometry.index.count / 3
+  })
+  for (const seatNode of seats) seatNode.visible = true
+  return triangles
+}
+
 for (const kind of kinds) {
   test(`${kind} fits the track, wheelbase, clearance and geometry budget`, () => {
-    const model = new VehicleModel(kind, sources[kind])
-    const bounds = new Box3().setFromObject(sources[kind], true)
-    near(bounds.min.x, -STOCK[kind].length / 2, 0.002)
-    near(bounds.max.x, STOCK[kind].length / 2, 0.002)
-    assert.ok(bounds.max.z < 2.2 && bounds.min.z > -2.2)
+    const row = STOCK[kind]
+    const fit = FIT[row.gauge]
+    const bounds = new Box3().setFromObject(source(kind), true)
+    near(bounds.min.x, -row.length / 2 - (row.offset ?? 0), 0.002)
+    near(bounds.max.x, row.length / 2 - (row.offset ?? 0), 0.002)
+    assert.ok(bounds.max.z < fit.halfWidth && bounds.min.z > -fit.halfWidth)
     if (kind === 'electric') near(bounds.max.y, 5)
-    else assert.ok(bounds.max.y < 5)
-    for (const [end, sign] of [
-      ['Front', 1],
-      ['Rear', -1],
-    ] as const) {
-      const bogie = node(model.root, `${end}Bogie`)
-      near(bogie.position.x, (sign * STOCK[kind].wheelbase) / 2)
-      for (const letter of ['A', 'B']) {
-        const axle = node(bogie, `${end}Axle${letter}`)
-        const wheel = mesh(axle, `${end}Axle${letter}_Chassis`)
-        const points = wheel.geometry.getAttribute('position')
-        for (const side of [-1, 1]) {
-          let runningSurface = Infinity
-          let flange = Infinity
-          for (let i = 0; i < points.count; i++) {
-            const y = points.getY(i) + axle.position.y
-            const z = points.getZ(i) * side
-            if (Math.abs(z - GAUGE / 2) < 0.069) runningSurface = Math.min(y, runningSurface)
-            if (z > 0.39 && z < 0.43) flange = Math.min(y, flange)
-          }
-          near(runningSurface, 0, 0.011)
-          assert.ok(flange < -0.01 && flange > -0.04)
+    else if (row.gauge === 'metre') assert.ok(bounds.max.y < 5)
+    else assert.ok(bounds.max.y <= fit.top)
+    // The trucks stand at their rest positions, the body pivots at the wheelbase.
+    RIG[kind].trucks.forEach((name, index) => {
+      near(node(source(kind), name).position.x, truckRestX(kind, index))
+    })
+    // The wheelsets tread the rails at the vehicle's own gauge, section 2.3.
+    for (const { name } of RIG[kind].axles) {
+      const axle = node(source(kind), name)
+      const wheel = wheelMesh(axle, name)
+      const points = wheel.geometry.getAttribute('position')
+      for (const side of [-1, 1]) {
+        let runningSurface = Infinity
+        let flange = Infinity
+        for (let i = 0; i < points.count; i++) {
+          const y = points.getY(i) + axle.position.y
+          const z = points.getZ(i) * side
+          if (Math.abs(z - GAUGES[row.gauge].gauge / 2) < 0.069)
+            runningSurface = Math.min(y, runningSurface)
+          if (z > fit.flange[0] && z < fit.flange[1]) flange = Math.min(y, flange)
         }
+        near(runningSurface, 0, 0.011)
+        assert.ok(flange < -0.01 && flange > -0.04)
       }
     }
-    for (const index of [0, 1]) {
-      let triangles = 0
-      model.setPassengers(index)
-      model.root.traverseVisible((item) => {
-        if (item instanceof Mesh) triangles += item.geometry.index.count / 3
-      })
-      assert.ok(triangles < (kind === 'electric' || kind === 'diesel' ? 45000 : 20000))
-    }
-    model.dispose()
+    // The base file holds the middle and far levels, so its cap is their sum; the
+    // Swiss files keep the caps they were built under.
+    const budgets = RIG[kind].budgets
+    const cap = budgets
+      ? budgets.middle.triangles + budgets.far.triangles
+      : kind === 'electric' || kind === 'diesel'
+        ? 45000
+        : 20000
+    for (const index of [0, 1]) assert.ok(trianglesAt(source(kind), index) < cap)
   })
 
-  test(`${kind} follows two graded tangents while wheels roll by signed distance`, () => {
-    const model = new VehicleModel(kind, sources[kind])
-    const front = { position: new Vector3(7, 2.8, -2), tangent: new Vector3(0.8, 0.04, 0.6) }
-    const rear = { position: new Vector3(1, 2.5, -5), tangent: new Vector3(1, 0.03, 0) }
-    for (const travel of [-2.7, 0, 9.4]) {
-      model.pose(front, rear, travel)
-      near(model.body.position.distanceTo(new Vector3(4, 2.65, -3.5)), 0)
-      aligned(model.body, front.position.clone().sub(rear.position))
-      for (const [end, pivot] of [
-        ['Front', front],
-        ['Rear', rear],
-      ] as const) {
-        const truck = node(model.root, `${end}Bogie`)
-        aligned(truck, pivot.tangent)
-        near(truck.position.distanceTo(pivot.position), 0)
-        for (const suffix of ['A', 'B']) {
-          const axle = node(truck, `${end}Axle${suffix}`)
-          near(axle.rotation.z * axle.position.y, -travel)
+  // The steam rig rolls its drivers and rods in T7; VehicleModel poses the bogie rigs.
+  if (RIG[kind].rig === 'bogie')
+    test(`${kind} follows two graded tangents while wheels roll by signed distance`, () => {
+      const model = new VehicleModel(kind, source(kind))
+      const front = { position: new Vector3(7, 2.8, -2), tangent: new Vector3(0.8, 0.04, 0.6) }
+      const rear = { position: new Vector3(1, 2.5, -5), tangent: new Vector3(1, 0.03, 0) }
+      for (const travel of [-2.7, 0, 9.4]) {
+        model.pose(front, rear, travel)
+        near(model.body.position.distanceTo(new Vector3(4, 2.65, -3.5)), 0)
+        aligned(model.body, front.position.clone().sub(rear.position))
+        for (const [end, pivot] of [
+          ['Front', front],
+          ['Rear', rear],
+        ] as const) {
+          const truck = node(model.root, `${end}Bogie`)
+          aligned(truck, pivot.tangent)
+          near(truck.position.distanceTo(pivot.position), 0)
+          for (const suffix of ['A', 'B']) {
+            const axle = node(truck, `${end}Axle${suffix}`)
+            near(axle.rotation.z * axle.position.y, -travel)
+          }
         }
       }
-    }
-    model.dispose()
-  })
+      model.dispose()
+    })
 }
 
 for (const [kind, color, eye] of [
@@ -130,8 +177,8 @@ for (const [kind, color, eye] of [
   ['diesel', 0x19466a, new Vector3(1.66, 2.972, 0.48)],
 ] as const) {
   test(`${kind} speedometer, headlamps and paint are isolated per locomotive instance`, () => {
-    const first = new VehicleModel(kind, sources[kind])
-    const second = new VehicleModel(kind, sources[kind])
+    const first = new VehicleModel(kind, source(kind))
+    const second = new VehicleModel(kind, source(kind))
     const needle = node(first.body, 'Speedometer_Instruments')
     const zero = needle.rotation.z
     first.setSpeed(-12.5)
@@ -162,10 +209,10 @@ for (const [kind, color, eye] of [
 
 test('coach lighting and seating vary independently, and release is idempotent', () => {
   let releases = 0
-  const coach = new VehicleModel('coach', sources.coach, () => {
+  const coach = new VehicleModel('coach', source('coach'), () => {
     releases++
   })
-  const other = new VehicleModel('coach', sources.coach)
+  const other = new VehicleModel('coach', source('coach'))
   coach.setPassengers(1)
   for (const label of ['PassengersA', 'PassengersB']) {
     assert.notEqual(node(coach.body, label).visible, node(other.body, label).visible)
@@ -189,7 +236,7 @@ test('coach lighting and seating vary independently, and release is idempotent',
 
 for (const kind of ['boxcar', 'flatbed'] as const) {
   test(`${kind} keeps wood finish when painted and shows rear markers only at the tail`, () => {
-    const model = new VehicleModel(kind, sources[kind])
+    const model = new VehicleModel(kind, source(kind))
     const timber = mesh(model.body, 'Body_Larch').material
     assert.ok(timber.map)
     const color = timber.color.clone()
@@ -218,7 +265,7 @@ test('all freight models fit the additional download budget', async () => {
 })
 
 test('flatbed carries a textured timber stack inside its loading gauge', () => {
-  const flatbed = sources.flatbed
+  const flatbed = source('flatbed')
   for (const name of ['Body_Bark', 'Body_Heartwood']) {
     const load = mesh(flatbed, name)
     assert.ok(load.material.map)
@@ -233,8 +280,8 @@ test('flatbed carries a textured timber stack inside its loading gauge', () => {
 
 for (const kind of ['electric', 'diesel'] as const) {
   test(`${kind} cab controls move independently and cylinder pressure builds and releases gradually`, () => {
-    const engine = new VehicleModel(kind, sources[kind])
-    const second = new VehicleModel(kind, sources[kind])
+    const engine = new VehicleModel(kind, source(kind))
+    const second = new VehicleModel(kind, source(kind))
     const control = { direction: 1 as const, brake: false, speed: 10, throttle: 0.65, lights: true }
     const pilot = (label: string, model = engine) =>
       mesh(model.body, `Pilot${label}_PilotLights`).material
@@ -270,9 +317,9 @@ for (const kind of ['electric', 'diesel'] as const) {
   })
 }
 test('only the outside ends carry lamps, reversing changes white head to red marker', () => {
-  const loco = new VehicleModel('electric', sources.electric)
-  const helper = new VehicleModel('diesel', sources.diesel)
-  const wagon = new VehicleModel('boxcar', sources.boxcar)
+  const loco = new VehicleModel('electric', source('electric'))
+  const helper = new VehicleModel('diesel', source('diesel'))
+  const wagon = new VehicleModel('boxcar', source('boxcar'))
   const nose = mesh(loco.body, 'Body_FrontLights').material
   const tail = mesh(wagon.body, 'Body_RearLights').material
   for (const dir of [1, -1] as const) {
