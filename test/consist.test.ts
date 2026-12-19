@@ -9,12 +9,15 @@ import {
   consistSvg,
   copyDraft,
   finish,
+  hasTightCurveOverhang,
   KINDS,
+  LIVERIES,
   LOCOMOTIVES,
   label,
   lead,
   move,
   problem,
+  profile,
   removeAt,
   summary,
   topSpeed,
@@ -59,6 +62,25 @@ test('ordering keeps the locomotive first and stays within the consist', () => {
   assert.deepEqual(removeAt(v, 0), v, 'the locomotive cannot be removed')
 })
 
+test('Northern and tender stay paired when adding, leading, removing and moving', () => {
+  assert.deepEqual(append(['electric'], 'northern'), ['electric', 'northern', 'northerntender'])
+  assert.deepEqual(lead(['electric', 'coach'], 'northern'), ['northern', 'northerntender', 'coach'])
+  assert.deepEqual(removeAt(['electric', 'northern', 'northerntender', 'coach'], 2), [
+    'electric',
+    'coach',
+  ])
+  assert.deepEqual(removeAt(['electric', 'northern', 'northerntender', 'coach'], 1), [
+    'electric',
+    'coach',
+  ])
+  assert.deepEqual(move(['electric', 'northern', 'northerntender', 'coach'], 3, -1), [
+    'electric',
+    'northern',
+    'northerntender',
+    'coach',
+  ])
+})
+
 test('adding stops at the per-train vehicle limit', () => {
   let v: Vehicle[] = ['electric']
   for (let i = 0; i < LIMITS.vehicles + 5; i++) v = append(v, 'coach')
@@ -90,6 +112,22 @@ test('length and speed follow STOCK', () => {
   assert.equal(topSpeed(v), Math.round(16 * 3.6))
   assert.equal(summary(v), '3 vehicles · 31 m · up to 58 km/h')
   assert.equal(summary(['electric']), '1 vehicle · 12 m · up to 76 km/h')
+})
+
+test('every roster kind has a side profile and the new liveries are available', () => {
+  for (const kind of KINDS) {
+    const drawing = profile(kind, '#6f2a20')
+    assert.match(drawing, /<path|<rect/)
+    assert.doesNotMatch(drawing, /NaN|undefined/)
+  }
+  assert.ok(LIVERIES.some((l) => l.name === 'Tuscan red' && l.color === '#6f2a20'))
+  assert.ok(LIVERIES.some((l) => l.name === 'Coal black' && l.color === '#1d1e20'))
+})
+
+test('tight-curve overhang is a soft, gauge-specific note condition', () => {
+  assert.equal(hasTightCurveOverhang(['northern'], 'metre'), true)
+  assert.equal(hasTightCurveOverhang(['northern'], 'standard'), false)
+  assert.equal(hasTightCurveOverhang(['electric'], 'metre'), false)
 })
 
 test('the consist drawing has one group per vehicle and escapes nothing from users', () => {
