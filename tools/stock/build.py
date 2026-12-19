@@ -17,7 +17,7 @@ from finish import WEATHERED, glaze, patina, unwrap, warm_light, warmth, weather
 
 ARGS = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 OUT = ROOT / "output/stock"
-PUBLIC = ROOT / "public/stock"
+RAW = OUT / "raw"
 SAMPLES = 40
 RAYS = []
 for i in range(SAMPLES):
@@ -199,7 +199,7 @@ def export(kind):
     for group in groups:
         tris = sum(len(obj.data.loop_triangles) for obj in groups[group].children if obj.type=="MESH")
         print(f"{kind:10} {group:14} {tris:6} triangles")
-    filename = PUBLIC / (kind+".glb")
+    filename = RAW / (kind+".glb")
     bpy.ops.export_scene.gltf(filepath=str(filename),export_format="GLB",export_yup=True,
                               export_vertex_color="ACTIVE",export_all_vertex_colors=False,
                               export_animations=False,export_cameras=False,export_lights=False,
@@ -222,7 +222,7 @@ def export(kind):
 def run():
     import electric, coach, diesel, boxcar, flatbed
     import northern, northerntender, daycoach, observation, widecab, hopper
-    PUBLIC.mkdir(parents=True,exist_ok=True)
+    RAW.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
     models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build,
               "boxcar":boxcar.build, "flatbed":flatbed.build,
