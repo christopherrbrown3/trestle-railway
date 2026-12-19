@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LIMITS, parseLayout } from '../src/library/index.ts'
+import { offered } from '../src/preview.ts'
 import { STOCK, type Vehicle } from '../src/rail/types.ts'
 import {
   append,
@@ -30,6 +31,11 @@ test('the roster offers every STOCK kind, with every locomotive as a lead', () =
   assert.equal(label('diesel'), 'Diesel No. 241')
   assert.equal(label('flatbed'), 'Timber flatbed R 126')
   for (const kind of KINDS) assert.ok(label(kind))
+  assert.deepEqual(
+    offered(Object.keys(STOCK) as Vehicle[], (kind) => STOCK[kind].ready, false),
+    Object.keys(STOCK).filter((kind) => STOCK[kind as Vehicle].ready),
+    'production continues to expose only rows marked ready',
+  )
 })
 
 test('a new train is valid and accepted by the layout library', () => {
@@ -128,6 +134,12 @@ test('tight-curve overhang is a soft, gauge-specific note condition', () => {
   assert.equal(hasTightCurveOverhang(['northern'], 'metre'), true)
   assert.equal(hasTightCurveOverhang(['northern'], 'standard'), false)
   assert.equal(hasTightCurveOverhang(['electric'], 'metre'), false)
+  const longTrain = {
+    name: 'Long train',
+    vehicles: ['northern', 'northerntender'] as Vehicle[],
+    color: '#6f2a20',
+  }
+  assert.equal(problem(longTrain), undefined, 'an overhang note does not block the consist')
 })
 
 test('the consist drawing has one group per vehicle and escapes nothing from users', () => {
