@@ -250,9 +250,9 @@ def run(kinds=None, destination=None, scenes=None):
 
 def main():
     """Only complete three-level inputs belong in the Node packer's raw folder."""
-    import northern_levels, passenger_levels, widecab
-    single = ("electric","coach","diesel","boxcar","flatbed","hopper")
-    kinds = selected([*single,*northern_levels.BUDGETS,*passenger_levels.CARS,"widecab"])
+    import northern_levels, passenger_levels, widecab, hopper_levels
+    single = ("electric","coach","diesel","boxcar","flatbed")
+    kinds = selected([*single,*northern_levels.BUDGETS,*passenger_levels.CARS,"widecab","hopper"])
     plain = [kind for kind in kinds if kind in single]
     if plain:
         run(plain,RAW.parent/"single")
@@ -263,6 +263,8 @@ def main():
             author.run(group,raw=True)
     if "widecab" in kinds:
         widecab.run(raw=True)
+    if "hopper" in kinds:
+        hopper_levels.run()
 
 
 if __name__=="__main__":

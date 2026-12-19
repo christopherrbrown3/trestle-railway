@@ -1,8 +1,8 @@
 """Ridge & Hollow 3001, a standard-gauge three-bay coal hopper.
 
-Run hopper_levels.py after any general build.py export. All geometry, lettering,
-surface maps and coal are original. Reference for the wider middle panels,
-end cage and slope sheets, not dimensions or branding:
+Build with build.py -- hopper and npm run stock:pack -- hopper. All geometry,
+lettering, surface maps and coal are original. The wider middle panels, end
+cage and slope sheets follow this reference. Dimensions follow plan 2.1.
 https://www.bowser-trains.com/docs/instructions/100%20Ton%20Hopper.pdf
 """
 from math import cos, pi, sin

@@ -140,9 +140,41 @@ function prepareGeometry(doc) {
     .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
 }
 
-// Only the Mid lettering uses the Boards atlas. Full lettering has geometry
-// and no UVs. The raw GLB carries this PNG unbound until the two files split.
+// The hopper has one draw for the entire body including its reporting marks.
+// Full shares Tinplate with the coal. Mid uses the printed sheet on the body.
+// Far shares the finish names but uses plain vertex colours and has no UVs.
+function bindHopperAtlases(doc, detail) {
+  const root = doc.getRoot()
+  const maps = new Map(root.listTextures().map((t) => [t.getName(), t]))
+  const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
+  const primitive = (name) => nodes.get(name)?.getMesh()?.listPrimitives()[0]
+  const relief = maps.get('Relief')
+  for (const name of ['Body_Enamel', 'Load_Coal']) {
+    const colour = maps.get(!detail && name === 'Body_Enamel' ? 'Boards' : 'Tinplate')
+    const near = primitive(detail ? name : `${name}_Mid`)
+    const material = near?.getMaterial()
+    if (
+      !colour ||
+      !relief ||
+      !material ||
+      material.getBaseColorTexture() ||
+      material.getNormalTexture()
+    )
+      throw new Error(`hopper: missing or mismatched atlas inputs for ${name}`)
+    if (!detail) {
+      const far = primitive(`${name}_Far`)
+      if (!far || far.getMaterial() !== material || far.getAttribute('TEXCOORD_0'))
+        throw new Error(`hopper: expected a map-free Far mesh for ${name}`)
+      far.setMaterial(material.clone())
+    }
+    material.setBaseColorTexture(colour).setNormalTexture(relief).setNormalScale(0.88)
+  }
+}
+
+// On the passenger cars and wide cab, only Mid lettering uses the Boards
+// atlas. Full lettering has geometry and no UVs.
 function bindAtlases(id, doc, detail) {
+  if (id === 'hopper') return bindHopperAtlases(doc, detail)
   const passenger = id === 'daycoach' || id === 'observation'
   if (!passenger && id !== 'widecab') return
   const materials = new Map(

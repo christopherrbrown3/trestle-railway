@@ -1,14 +1,14 @@
-"""Build the loaded/empty hopper pair after any general stock export.
+"""Export one rig with three authored levels for both hopper load states.
 
-Use Blender 5.2.1 LTS, gltfpack 1.3.0 and Basis Universal 1.16.3. Follow the
-encoder setup in passenger_levels.py or set BASISU and GLTFPACK. On macOS:
+Use Blender 5.2.1 LTS and the project's locked Node dependencies:
 
-    /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
-      --python-exit-code 1 --python tools/stock/hopper_levels.py
+    /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \\
+      --python-exit-code 1 --python tools/stock/build.py -- hopper
+    npm run stock:pack -- hopper
 
-Use -- --fast for an unbaked preview in output/stock/preview only.
+For a preview under output/stock/preview, append --fast to the Blender
+command and pass --preview to the packer.
 """
-from copy import deepcopy
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -22,8 +22,8 @@ from hopper import (
     CENTRES, END, LENGTH, OFFSET, POSTS, RADIUS, SIDE, SPACING, STENCILS, UV, artwork,
 )
 from northern_parts import lod
-from stock_levels import Export
-from widecab import WideCabPackage, encode
+from stock_levels import Export, Package
+from widecab import encode
 
 LEVELS = (("full",(30000,16)),("middle",(10000,8)),("far",(2000,4)))
 
@@ -122,16 +122,18 @@ def print_atlas(color):
 
 
 def maps(folder):
-    full,mid = {},{}
+    """Save both editable scenes' PNGs. The packer resizes the shared originals."""
+    textures = {}
     for name,texture in zip(("Tinplate","Relief"),skin(),strict=True):
         n = len(texture)//2
         half = np.rint(texture.reshape(n,2,n,2,3).mean(axis=(1,3))).astype(np.uint8)
-        full[name] = encode(folder,name,print_atlas(texture) if name=="Tinplate" else texture,
-                            name=="Relief")
-        mid[name] = encode(folder,name,half,name=="Relief")
+        normal = name=="Relief"
+        textures[name] = encode(folder,name,texture if normal else print_atlas(texture),
+                                normal,png=True)
+        encode(folder,name,half,normal,png=True)
         if name=="Tinplate":
-            mid["Boards"] = encode(folder,"Boards",print_atlas(half))
-    return full,mid
+            textures["Boards"] = encode(folder,"Boards",print_atlas(half),png=True)
+    return textures
 
 
 def coordinates(point,finish):
@@ -152,7 +154,7 @@ def coordinates(point,finish):
     return .97,.873
 
 
-def finish_scene(folder,path,fast):
+def finish_scene(folder,path,scenes,fast):
     """Fit the actual sheet and load maps to the editable scene before packing."""
     size = 1024 if lod.full else 512
 
@@ -214,35 +216,20 @@ def finish_scene(folder,path,fast):
     if not fast:
         for finish in ("Enamel","Coal","Chassis"):
             build.editable_material(bpy.data.materials[finish])
-        bpy.ops.wm.save_as_mainfile(filepath=str(build.OUT/"hopper.blend"))
+        bpy.ops.wm.save_as_mainfile(filepath=str(scenes/"hopper.blend"))
 
 
-class HopperPackage(WideCabPackage):
-    def __init__(self, source, textures, rig):
-        super().__init__(source,textures,rig)
-        for m in self.doc["materials"]:
-            paint = m["pbrMetallicRoughness"]
-            if m["name"]=="Chassis":
-                continue
-            # The skin and its reporting marks share one draw. Middle uses
-            # the printed copy, full uses the original with cut letters.
-            key = "Boards" if rig and m["name"]=="Enamel" else "Tinplate"
-            m["normalTexture"] = dict(index=list(textures).index("Relief"),scale=.88)
-            paint["baseColorTexture"] = dict(index=list(textures).index(key))
-
-    def distant(self, source):
-        # Plain vertex-coloured variants keep the far draws free of maps and UVs.
-        first = len(self.doc["meshes"])
-        self.add(source,"_Far")
-        materials = self.doc["materials"]
-        for mesh in self.doc["meshes"][first:]:
-            prim, = mesh["primitives"]
-            m = deepcopy(materials[prim["material"]])
-            if m["name"]!="Chassis":
-                m.pop("normalTexture",None)
-                del m["pbrMetallicRoughness"]["baseColorTexture"]
-                prim["material"] = len(materials)
-                materials.append(m)
+def combined(levels,textures):
+    # Each raw finish is shared with a UV-free Far mesh. As with the coaches'
+    # number boards, keep the PNGs unbound until the Node packer splits levels.
+    scene = Package(levels[0],textures["Tinplate"],True,png=True)
+    for name in ("Boards","Relief"):
+        scene.add_image(name,textures[name])
+    for material in scene.doc["materials"]:
+        if material["name"]!="Chassis":
+            del material["normalTexture"]
+            del material["pbrMetallicRoughness"]["baseColorTexture"]
+    return scene.combined(*levels)
 
 
 def check(levels):
@@ -297,32 +284,23 @@ def check(levels):
 def run():
     fast = "--fast" in build.ARGS
     out = build.OUT
-    root = out/"preview" if fast else build.PUBLIC
     out.mkdir(exist_ok=True,parents=True)
-    build.ARGS = ["hopper"]+(["--fast"] if fast else [])
     with TemporaryDirectory(dir=out) as tmp:
         folder = Path(tmp)
-        high,low = maps(folder)
+        textures = maps(folder)
         levels = []
         for level,budget in LEVELS:
             lod.select(level)
-            build.OUT = out if lod.full else out/level
-            build.PUBLIC = folder/level
-            build.run()
-            path = build.PUBLIC/"hopper.glb"
-            finish_scene(folder,path,fast)
+            scenes = out if lod.full else out/level
+            build.run(["hopper"],folder/level,scenes)
+            path = folder/level/"hopper.glb"
+            finish_scene(folder,path,scenes,fast)
             levels.append(Export(path,budget))
         check(levels)
-        full,mid,far = levels
-        base = HopperPackage(full,low,True)
-        base.add(mid,"_Mid")
-        base.distant(far)
-        detail = HopperPackage(full,high,False)
-        detail.add(full,"")
-        products = (base.pack(folder,"hopper.glb",.45),detail.pack(folder,"hopper-detail.glb",.85))
-        root.mkdir(exist_ok=True,parents=True)
-        for path in products:
-            path.replace(root/path.name)
+        stage = folder/"hopper.glb"
+        stage.write_bytes(combined(levels,textures))
+        build.RAW.mkdir(exist_ok=True,parents=True)
+        stage.replace(build.RAW/stage.name)
 
 
 if __name__=="__main__":
