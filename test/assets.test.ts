@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FORMAT_1 } from '../src/library/layout.ts'
-import { STOCK } from '../src/rail/types.ts'
+import { STOCK, type Vehicle } from '../src/rail/types.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
+import { RIG, rigNodes } from './fixtures/rig.ts'
 
 // The asset ledger promises local files with real formats inside bounded budgets.
 // Every check discovers what ships on disk, so more stock and textures stay covered.
@@ -82,10 +83,14 @@ function webpSize(bytes: Buffer): [number, number] {
 
 type GlbJson = {
   asset?: { version?: string }
-  nodes?: { name?: string }[]
+  nodes?: { name?: string; mesh?: number }[]
   meshes?: unknown[]
   scenes?: { nodes?: number[] }[]
-  buffers?: { uri?: string; byteLength?: number }[]
+  buffers?: {
+    uri?: string
+    byteLength?: number
+    extensions?: { EXT_meshopt_compression?: { fallback?: boolean } }
+  }[]
   images?: { uri?: string; bufferView?: number }[]
 }
 
@@ -192,7 +197,9 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
     const path = `public/stock/${name}`
     const bytes = read(path)
     assert.match(name, /\.glb$/, `${path} is not a .glb model`)
-    const kind = name.replace(/\.glb$/, '')
+    // The split-file convention of section 2.7.1: <id>.glb carries the rig and the
+    // middle and far levels, <id>-detail.glb the full level. Both map to <id>.
+    const kind = name.replace(/\.glb$/, '').replace(/-detail$/, '')
     assert.ok(kind in STOCK, `${path} is not a vehicle the renderer knows`)
     const json = glbJson(bytes)
     assert.equal(json.asset?.version, '2.0', `${path} is not glTF 2.0`)
@@ -201,21 +208,31 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
       `${path} has no scene to show`,
     )
     assert.ok((json.meshes ?? []).length > 0, `${path} has no meshes`)
-    // VehicleModel in src/stock/index.ts poses exactly these pivots.
+    // VehicleModel in src/stock/index.ts poses exactly these pivots. The rig tables
+    // in test/fixtures/rig.ts name every node of every vehicle; the rig test in
+    // test/rig.test.ts reads the same tables against the built scene.
+    const rig = RIG[kind as Vehicle]
     const names = new Set((json.nodes ?? []).map((node) => node.name))
-    for (const pivot of [
-      'Body',
-      'Eye',
-      'FrontBogie',
-      'RearBogie',
-      'FrontAxleA',
-      'FrontAxleB',
-      'RearAxleA',
-      'RearAxleB',
-    ])
-      assert.ok(names.has(pivot), `${path} is missing the ${pivot} pivot`)
+    if (name.endsWith('-detail.glb')) {
+      assert.ok(models.includes(`${kind}.glb`), `${path} has no base file to repeat`)
+      for (const node of json.nodes ?? []) {
+        if (node.mesh === undefined) continue
+        const part = node.name?.split('_')[0]
+        assert.ok(
+          part !== undefined && rigNodes(rig).includes(part),
+          `${path} mesh ${node.name} names no rig part`,
+        )
+      }
+    } else {
+      for (const node of rigNodes(rig))
+        assert.ok(names.has(node), `${path} is missing the ${node} node`)
+    }
     for (const buffer of json.buffers ?? []) {
       assert.equal(buffer.uri, undefined, `${path} asks for an external buffer`)
+      // The packing of section 2.7.5 declares an uncompressed fallback buffer beside
+      // the meshopt data. Its bytes are not in the file, so only the file's own
+      // buffers are bounded by the file.
+      if (buffer.extensions?.EXT_meshopt_compression?.fallback) continue
       assert.ok(
         (buffer.byteLength ?? 0) <= bytes.length,
         `${path} declares a buffer larger than the file`,
