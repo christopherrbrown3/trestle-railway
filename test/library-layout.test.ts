@@ -80,22 +80,26 @@ test('a moving train reopens with the same route and keeps running identically',
 
 test('every rolling stock type and several trains can be saved behind a locomotive', () => {
   const vehicles = Object.keys(STOCK) as Vehicle[]
-  const layout = emptyLayout('Yard')
+  const layout: Layout = { ...emptyLayout('Yard'), width: 1024 }
   layout.network = {
     nodes: [
-      { id: 'w', x: -150, y: 5, z: 0 },
-      { id: 'e', x: 150, y: 5, z: 0 },
+      { id: 'w', x: -510, y: 5, z: 0 },
+      { id: 'e', x: 510, y: 5, z: 0 },
     ],
     tracks: [{ id: 'main', a: 'w', b: 'e', structure: 'ground' }],
     switches: {},
   }
-  // The cursor is the centre of the leading locomotive; each consist trails behind it.
-  layout.trains = vehicles.map((v, i) => ({
+  // The cursor is the centre of the leading locomotive; each consist trails behind it. A
+  // tender only ever runs directly behind its engine, so it travels with its engine here.
+  const consists = vehicles
+    .filter((v) => STOCK[v].role !== 'tender')
+    .map((v): Vehicle[] => ['diesel', v, ...(STOCK[v].tender ? [STOCK[v].tender] : [])])
+  layout.trains = consists.map((consist, i) => ({
     id: `t${i}`,
-    name: v,
-    vehicles: ['diesel', v],
+    name: consist[1],
+    vehicles: consist,
     color: '#123abc',
-    cursor: { track: 'main', s: 30 + 30 * i, dir: 1 as const },
+    cursor: { track: 'main', s: 60 + 65 * i, dir: 1 as const },
     speed: 0,
     throttle: 0,
     direction: 1 as const,
@@ -105,18 +109,24 @@ test('every rolling stock type and several trains can be saved behind a locomoti
   layout.trains.push({
     ...layout.trains[0],
     id: 'mixed',
-    cursor: { track: 'main', s: 200, dir: -1 },
+    cursor: { track: 'main', s: 790, dir: -1 },
     vehicles,
   })
-  assert.deepEqual(parseLayout(encodeLayout(layout)), layout)
-  // A wagon or coach cannot lead: the rail contract places a train by its locomotive.
-  for (const lead of ['coach', 'boxcar', 'flatbed'] as const) {
+  assert.deepEqual(parseLayout(encodeLayout(layout)), { ...layout, version: 2 })
+  // A wagon, coach or tender cannot lead: the rail contract places a train by its locomotive.
+  for (const lead of ['coach', 'boxcar', 'flatbed', 'daycoach', 'northerntender'] as const) {
     layout.trains[0].vehicles = [lead, 'diesel']
     assert.throws(
       () => encodeLayout(layout),
-      /trains\[0\]\.vehicles\[0\] must be a locomotive \(electric or diesel\)/,
+      /trains\[0\]\.vehicles\[0\] must be a locomotive \(electric, diesel, northern or widecab\)/,
     )
   }
+  // A format 1 layout names only the locomotives that Trestle 1.1.2 knows, as 1.1.2 does.
+  layout.trains = [{ ...layout.trains[0], vehicles: ['coach', 'diesel'] }]
+  assert.throws(
+    () => encodeLayout(layout),
+    /trains\[0\]\.vehicles\[0\] must be a locomotive \(electric or diesel\), not "coach"\. A train/,
+  )
 })
 
 test('several thousand user pieces, brushes and lanes are accepted within the limits', () => {
@@ -160,12 +170,12 @@ test('unusable files are refused with a message that names the problem', () => {
   rejects(`${'['.repeat(40)}${']'.repeat(40)}`, /nests data more than 8 levels/)
   rejects(' '.repeat(LIMITS.text + 1), /limit is 8 MB/)
   rejects(
-    edit((l) => Object.assign(l, { version: 2 })),
-    /format 2 from a newer Trestle/,
+    edit((l) => Object.assign(l, { version: 3 })),
+    /^This layout uses format 3 from a newer Trestle\. This version reads format 2\.$/,
   )
   rejects(
     edit((l) => Object.assign(l, { version: '1' })),
-    /layout\.version must be 1/,
+    /layout\.version must be 1 or 2, not "1"/,
   )
   rejects(
     edit((l) => Object.assign(l, { extra: true })),

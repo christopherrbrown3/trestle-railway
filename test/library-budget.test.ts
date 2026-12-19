@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   assertRenderBudget,
+  BRIDGE_COST,
   encodeLayout,
   LayoutError,
   LIMITS,
@@ -117,6 +118,25 @@ test('20,000 stations are refused at the first piece over budget, before any tra
   assert.throws(() => parseLayout(json), /pieces\[80\] brings buildings/)
   assert.throws(() => assertRenderBudget(hostile), /pieces\[80\] brings buildings/)
   assert.ok(performance.now() - start < 1000)
+})
+
+test('each bridge style is charged its own weight, and a bridge without one is an arch', () => {
+  const styled = (style?: 'arch' | 'steel' | 'timber') => {
+    const layout = lines(board(), ['bridge', 'bridge', 'ground'])
+    if (!style) return layout
+    for (const track of layout.network.tracks) if (track.structure === 'bridge') track.style = style
+    return { ...layout, version: 2 as const }
+  }
+  assert.deepEqual(BRIDGE_COST, { arch: 4, steel: 4, timber: 5 })
+  // Two 1,000 m arch or steel bridges use the whole 8,000; the ground line tips it over.
+  for (const style of [undefined, 'arch', 'steel'] as const)
+    overBudget(styled(style), /layout\.network\.tracks\[2\] brings track to 9000 weighted metres/)
+  // Timber weighs more, so the second timber bridge is already too much.
+  overBudget(styled('timber'), /layout\.network\.tracks\[1\] brings track to 10000 weighted metres/)
+  const one = lines(board(), ['bridge'], 1000)
+  one.network.tracks[0].style = 'timber'
+  assertRenderBudget(one)
+  assert.equal(parseLayout(encodeLayout(one)).network.tracks[0].style, 'timber')
 })
 
 test('track length is bounded with heavier weights for viaducts and tunnels', () => {
