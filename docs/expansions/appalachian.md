@@ -131,7 +131,7 @@ All seven ids are new. They are built for standard gauge, 1.435 m, at full proto
 | Id | Role | GLB | Length (m) | Pivot spacing (m) | Offset (m) | Extra trucks (m) | Width × height (m) | Top speed (m/s) | Voice | After |
 | --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: | --- | --- |
 | `northern` | locomotive, tender `northerntender` | northern.glb | 19.20 | 5.91 | −0.26 | pilot +6.36, trailing −5.95 | ≤ 3.40 × 4.88 | 22 | steam | streamlined 4-8-4, N&W J |
-| `northerntender` | tender | northerntender.glb | 14.07 | 9.30 | 0 | — | ≤ 3.30 × 4.60 | 22 | — | its tender |
+| `northerntender` | tender | northerntender.glb | 14.07 | 8.30 | 0 | — | ≤ 3.30 × 4.60 | 22 | — | its tender |
 | `daycoach` | car | daycoach.glb | 25.90 | 18.10 | 0 | — | ≤ 3.05 × 4.10 | 22 | — | lightweight coach |
 | `observation` | car | observation.glb | 25.90 | 18.10 | 0 | — | ≤ 3.05 × 4.10 | 22 | — | round-end observation |
 | `widecab` | locomotive | widecab.glb | 22.30 | 17.45 | 0 | — | ≤ 3.14 × 4.69 | 18 | chime | six-axle wide cab, Dash 9-40CW |
@@ -152,7 +152,7 @@ Wheel radii are 0.889 m for the drivers, 0.457 m for the pilot, tender, coach an
 ### 2.3 Units, axes, origin and fit
 
 - Prototype metres, with the conceptual 1∶87 table scale as today. Author with +X toward the nose, +Y up and +Z to the right. `blender()` in `build.py` converts at the boundary, so do not rotate by hand.
-- The origin is at the top of the rail, midway between the two body pivots, which is the [shared contract](../architecture.md#shared-contract). With an offset, the mesh bounds run from `−length/2 − offset` to `length/2 − offset` along x, to within 2 mm. For `northern` that is −9.345 to +9.855.
+- The origin is at the top of the rail, midway between the two body pivots, which is the [shared contract](../architecture.md#shared-contract). With an offset, the mesh bounds run from `−length/2 − offset` to `length/2 − offset` along x, to within 2 mm. For `northern` that is −9.34 to +9.86.
 - As built, the tread contact is at y = 0 at |z| = 0.7175 (half of 1.435), within 0.069 m. The flange bottom sits 0.01–0.04 m below the rail top, inside |z| = 0.61–0.65. T2 generalises the wheel test in `test/vehicles.test.ts` by gauge.
 - |z| ≤ 1.72 everywhere and y ≤ 4.95. Nothing hangs below y = 0.06 apart from the wheel flanges.
 - Couplers are knuckle couplers, centred at y = 0.876 with the face at the ends of the length. Markers `FrontCoupler` and `RearCoupler` mark the knuckle centres. A mixed train couples at the rail engine's nominal point, and the different coupler heights and styles of Swiss and American cars are accepted.
