@@ -36,6 +36,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | widecab.glb · RHRR 515 · [rebuild both files with widecab.py after build.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 0.73 MiB base + 1.94 MiB detail | 135,083 / 35,087 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.40 MiB base + 1.75 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
 | [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [rebuild both cars with passenger_levels.py after build.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.45 MiB base + 1.79 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
+| [hopper.glb](../tools/stock/hopper.py) · RHRR 3001 · `emptyhopper` hides `Load` · [rebuild both files with hopper_levels.py after build.py](../tools/stock/hopper_levels.py) | 15.50 m | 11.00 m | 0.30 MiB base + 0.61 MiB detail | Loaded 29,386 / 9,760 / 1,992 · empty 25,718 / 8,080 / 1,880 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
