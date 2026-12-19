@@ -157,8 +157,23 @@ def pedestal(x):
               (-.553,.47,1.182)],.013,SEAM,CAST)
 
 
+def sanders():
+    """Aim the outer sand pipes at the rail just ahead of each end wheel."""
+    for end in (-1,1):
+        tip = (end*2.454,.062,.7175)
+        if not lod.near:
+            rod((end*2.636,.394,.75),tip,.022,ASH,CAST,3)
+            continue
+        tube([(end*2.526,.812,.938),(end*2.69,.676,.822),
+              (end*2.708,.379,.736),(end*2.626,.245,.719),tip],.021,ASH,CAST)
+        rail((end*2.551,.356,.739),(end*2.698,.356,.739),.028,IRON,CAST)
+        if lod.full:
+            rail((end*2.584,.2,.719),(end*2.53,.143,.718),.029,TRIM,CAST)
+            rail((end*2.478,.088,.718),tip,.024,DUST,CAST)
+
+
 def trucks():
-    # B1/T1 truck centres. build.py instances the front assembly on the rear.
+    # B1 truck centres. build.py instances the front assembly on the rear.
     with part("FrontBogie",(6.605,0,0)):
         for x in (-1.035,1.035):
             box((x,.796,0),(.543,.564,2.18),JET,CAST)
@@ -172,6 +187,7 @@ def trucks():
                 rail((-2.19,.225,.933),(2.19,.225,.933),.023,ASH,CAST)
                 for x in AXLES:
                     pedestal(x)
+                sanders()
                 for x in (-1.035,1.035):
                     with place((x,.57,1.10)):
                         slab([(-.68,.133),(-.43,-.205),(.43,-.205),(.68,.133),
