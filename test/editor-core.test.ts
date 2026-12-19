@@ -114,9 +114,13 @@ test('every world object can be placed, turned, resized, lifted, copied and remo
   line(layout, [-150, 60], [150, 60])
   const { graph, field } = world(layout)
   let x = -140
+  let z = -50
   for (const kind of objects) {
-    const piece = placePiece(layout, field, graph, { kind, x, z: -50 })
-    x += Math.max(8, SCENERY[kind].half[0] * 2 + 4)
+    const room = Math.max(8, SCENERY[kind].half[0] * 2 + 4)
+    // Start a second row before a wide building would leave the board.
+    if (x + room > 150) [x, z] = [-140, -85]
+    const piece = placePiece(layout, field, graph, { kind, x: x + room / 2 - 4, z })
+    x += room
     assert.equal(piece.kind, kind)
     changePiece(layout, field, piece.id, { yaw: piece.yaw + Math.PI / 4, scale: 1.2, lift: 0.5 })
   }
@@ -127,7 +131,8 @@ test('every world object can be placed, turned, resized, lifted, copied and remo
   assert.ok(Math.hypot(copy.x - fence.x, copy.z - fence.z) > 4.5)
   removePiece(layout, copy.id)
   assert.throws(() => removePiece(layout, copy.id), /Pick it again/)
-  validateLayout(structuredClone(layout))
+  // The Appalachian kinds make this a format 2 layout, as saving would write it.
+  assert.equal(validateLayout({ ...structuredClone(layout), version: 2 }).version, 2)
 })
 
 test('buildings stay clear of track and face a nearby line', () => {
