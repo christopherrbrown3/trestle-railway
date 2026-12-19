@@ -31,6 +31,8 @@ FINISH = {
     "CeilingLights": ("ffffff", 0.27, 0.15, 1),
     "FrontLights": ("ffffff", 0.22, 0.26, 1),
     "RearLights": ("ffffff", 0.22, 0.26, 1),
+    "Firebox": ("ffffff", 0.54, 0.04, 1),
+    "Coal": ("ffffff", 0.78, 0.12, 1),
 }
 
 class Batch:

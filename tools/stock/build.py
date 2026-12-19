@@ -162,10 +162,12 @@ def repeat_bogie(obj,parent=None):
 
 
 def export(kind):
-    paint = {"diesel":"19466a", "boxcar":"534338", "flatbed":"455746"}.get(kind,"b72724")
+    paint = {"diesel":"19466a", "boxcar":"534338", "flatbed":"455746",
+             "northern":"6f2a20", "northerntender":"6f2a20", "daycoach":"6f2a20",
+             "observation":"6f2a20", "widecab":"1d1e20", "hopper":"1d1e20"}.get(kind,"b72724")
     mats = {name:material(name,paint) for name in FINISH}
     image = patina()
-    if kind=="coach":
+    if kind in ("coach","daycoach","observation"):
         warm_light(mats["Interior"])
     for name in sorted(WEATHERED):
         weather_material(mats[name],image)
@@ -186,8 +188,10 @@ def export(kind):
             obj = add(label,Vector(),group,data)
             meshes.append((obj,batch.colors,finish))
     repeat_bogie(groups["FrontBogie"])
-    for name,p in markers.items():
-        add(name,p,groups["Body"])
+    # Joint markers are local to moving parts. Plain marker names stay on Body.
+    for key,p in markers.items():
+        parent,name = key if isinstance(key,tuple) else ("Body",key)
+        add(name,p,groups[parent])
     bpy.context.view_layer.update()
     tree = None if "--fast" in ARGS else occluders(meshes)
     for obj,colors,finish in meshes:
@@ -217,10 +221,14 @@ def export(kind):
 
 def run():
     import electric, coach, diesel, boxcar, flatbed
+    import northern, northerntender, daycoach, observation, widecab, hopper
     PUBLIC.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
     models = {"electric":electric.build, "coach":coach.build, "diesel":diesel.build,
-              "boxcar":boxcar.build, "flatbed":flatbed.build}
+              "boxcar":boxcar.build, "flatbed":flatbed.build,
+              "northern":northern.build, "northerntender":northerntender.build,
+              "daycoach":daycoach.build, "observation":observation.build,
+              "widecab":widecab.build, "hopper":hopper.build}
     selected = set(ARGS) & models.keys()
     for name,construct in models.items():
         if selected and name not in selected:
