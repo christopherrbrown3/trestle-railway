@@ -1,4 +1,4 @@
-"""Ridge & Hollow No. 515. Run this file to build both GLBs, after build.py.
+"""Ridge & Hollow No. 515. Append -- --raw for the Node packer's combined GLB.
 
 Blender 5.2.1 LTS, Basis Universal 1.16.3 and gltfpack 1.3.0. For Apple Silicon:
 
@@ -1053,7 +1053,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import bpy
 import build as workshop
-from stock_levels import BASIS, Export, Package
+from stock_levels import Export, Package
 
 
 def panels():
@@ -1120,7 +1120,7 @@ def lettering():
     return image
 
 
-def encode(folder, name, rgb, normal=False):
+def encode(folder, name, rgb, normal=False, *, png=False):
     """Encode RGB bytes without passing normals through a display transform."""
     size = len(rgb)
     stem = folder/f"{name}-{size}"
@@ -1134,6 +1134,8 @@ def encode(folder, name, rgb, normal=False):
     image.file_format = "PNG"
     image.save()
     bpy.data.images.remove(image)
+    if png:
+        return source.read_bytes()
     basis = os.environ.get("BASISU",ENCODER/"bin/darwin-arm64/basisu")
     flags = (["-uastc","-uastc_level","1","-normal_map","-ktx2_zstandard_level","12"]
              if normal else ["-mip_srgb","-q","180"])
@@ -1145,6 +1147,13 @@ def encode(folder, name, rgb, normal=False):
         raise ValueError(f"Unexpected KTX2 header for {dest}")
     print(f"{hashlib.sha256(data).hexdigest()}  {dest.name} ({len(data):,} bytes)")
     return data
+
+
+def raw_maps(folder, color, lining, normal, boards):
+    """Embed the source atlases once. The Node packer sizes maps per file."""
+    return {name:encode(folder,name,image,name=="Relief",png=True)
+            for name,image in (("Tinplate",color),("Lining",lining),
+                               ("Relief",normal),("Boards",boards))}
 
 
 def textures(folder):
@@ -1197,19 +1206,12 @@ def projected_uvs(source):
 
 
 class WideCabPackage(Package):
-    """Use B2's mesh instancing and rig split, then compress once with gltfpack."""
-    def __init__(self, source, maps, rig):
-        super().__init__(source,maps["Tinplate"],rig)
-        self.doc["extensionsUsed"] = self.doc["extensionsRequired"] = [BASIS]
-        self.doc["buffers"].pop()
+    """Keep float accessors for the downstream Node or gltfpack encoder."""
+    def __init__(self, source, maps, rig, *, png=False):
+        super().__init__(source,maps["Tinplate"],rig,png=png,compress=False)
         for name,data in maps.items():
-            if name=="Tinplate":
-                continue
-            index = len(self.doc["images"])
-            self.doc["textures"].append({"sampler":0,"extensions":{BASIS:{"source":index}}})
-            self.doc["images"].append(dict(name=name,mimeType="image/ktx2",
-                                           bufferView=len(self.doc["bufferViews"])))
-            self.doc["bufferViews"].append(self.append(data))
+            if name!="Tinplate":
+                self.add_image(name,data)
         for m in self.doc["materials"]:
             paint = m["pbrMetallicRoughness"]
             paint.pop("baseColorTexture",None)
@@ -1219,21 +1221,12 @@ class WideCabPackage(Package):
                 paint["baseColorFactor"] = list(bpy.data.materials["Enamel"].diffuse_color)
             # Only finishes absent from the far meshes have texture bindings.
             key = {"Interior":"Lining","Satin":"Tinplate","Instruments":"Boards"}.get(m["name"])
-            if key in maps:
+            # Full lettering uses geometry without UVs. Bind Boards only after
+            # splitting the raw scene, so every source primitive remains valid.
+            if key in maps and not (png and key=="Boards"):
                 paint["baseColorTexture"] = {"index":list(maps).index(key)}
             if key=="Tinplate":
                 m["normalTexture"] = {"index":list(maps).index("Relief"),"scale":.73}
-
-    def accessor(self, source, index, attribute):
-        a = dict(source.data["accessors"][index])
-        view = source.data["bufferViews"][a["bufferView"]]
-        start = view.get("byteOffset",0)
-        out = self.append(source.bin[start:start+view["byteLength"]])
-        out["target"] = view["target"]
-        a["bufferView"] = len(self.doc["bufferViews"])
-        self.doc["bufferViews"].append(out)
-        self.doc["accessors"].append(a)
-        return len(self.doc["accessors"])-1
 
     def pack(self, folder, name, cap):
         raw,packed = folder/"raw.glb",folder/name
@@ -1268,7 +1261,7 @@ class WideCabPackage(Package):
 ENCODER = workshop.ROOT/"output/encoder/package"
 
 
-def seat_trucks(path, fast):
+def seat_trucks(path, fast, scenes):
     """Move each steering origin to its kingpin without moving the baked gear."""
     from mathutils import Matrix
     for end,sign in (("Front",1),("Rear",-1)):
@@ -1290,7 +1283,7 @@ def seat_trucks(path, fast):
                               export_animations=False,export_cameras=False,export_lights=False,
                               export_extras=False,export_texcoords=True)
     if not fast:
-        bpy.ops.wm.save_as_mainfile(filepath=str(workshop.OUT/"widecab.blend"))
+        bpy.ops.wm.save_as_mainfile(filepath=str(scenes/"widecab.blend"))
 
 
 def check_running_gear(rig):
@@ -1311,22 +1304,20 @@ def check_running_gear(rig):
                 raise ValueError(f"{end} axle {letter} flange extends past the coupler")
 
 
-def run():
+def run(*, raw=False):
     fast = "--fast" in workshop.ARGS
     out = workshop.OUT
     out.mkdir(exist_ok=True,parents=True)
-    root = out/"preview" if fast else workshop.PUBLIC
-    workshop.ARGS = ["widecab"]+(["--fast"] if fast else [])
+    root = workshop.RAW if raw else (out/"preview" if fast else workshop.PUBLIC)
     with TemporaryDirectory(dir=out) as tmp:
         folder = Path(tmp)
         exports = []
         for level,budget in (("full",(180000,64)),("middle",(36000,28)),("far",(8000,10))):
             lod.select(level)
-            workshop.OUT = out if lod.full else out/level
-            workshop.PUBLIC = folder/level
-            workshop.run()
-            path = workshop.PUBLIC/"widecab.glb"
-            seat_trucks(path,fast)
+            scenes = out if lod.full else out/level
+            workshop.run(["widecab"],folder/level,scenes)
+            path = folder/level/"widecab.glb"
+            seat_trucks(path,fast,scenes)
             source = Export(path,budget)
             projected_uvs(source)
             exports.append(source)
@@ -1336,6 +1327,15 @@ def run():
         check_running_gear(full.rig)
         if not (len(full.finishes)<=11 and set(far.finishes)<=set(mid.finishes)==set(full.finishes)):
             raise ValueError("Unexpected finish table")
+        if raw:
+            color,normal = panels()
+            maps = raw_maps(folder,color,interior(),normal,lettering())
+            scene = WideCabPackage(full,maps,True,png=True)
+            stage = folder/"widecab.glb"
+            stage.write_bytes(scene.combined(full,mid,far))
+            root.mkdir(exist_ok=True,parents=True)
+            stage.replace(root/stage.name)
+            return
         high,low = textures(folder)
         base = WideCabPackage(full,low,True)
         base.add(mid,"_Mid")
@@ -1351,4 +1351,4 @@ def run():
 if __name__=="__main__":
     # build.run imports this module by name. Share the selected level and UVs.
     sys.modules["widecab"] = sys.modules[__name__]
-    run()
+    run(raw="--raw" in workshop.ARGS)

@@ -12,15 +12,27 @@ No. 241 has a raised driver's cab, a short nose, twin roof fans and three lamps 
 
 ## Rebuild
 
-Use Blender 5.2.1 LTS with its built-in Python, NumPy and glTF exporter. Run from the repository root in an isolated process.
+Use Blender 5.2.1 LTS with its built-in Python, NumPy and glTF exporter. Run from the repository root with the development dependencies installed. Blender and the Node packer run offline.
+
+### Three authored levels
+
+Start with a preview. These commands write only under ignored `output/stock/`.
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
-  --python-exit-code 1 --python tools/stock/build.py
-node --test test/vehicles.test.ts
+  --python-exit-code 1 --python tools/stock/build.py -- northern daycoach --fast
+npm run stock:pack -- --preview northern daycoach
 ```
 
-The generator writes editable scenes to ignored `output/stock/` and browser models to `public/stock/`. Append a vehicle name after `--` to build one, or use `-- diesel boxcar flatbed` to rebuild the freight set. An optional `--fast` argument skips the occlusion bake and editable scene save for local previews. Run the full build again before committing. Two full builds of the passenger set on the same M2 Mac produced identical GLBs. An exporter change may affect the bytes.
+The same path supports `northerntender`, `observation` and `widecab`. Each author builds Full, Mid and Far separately and checks the rig and budgets. The combined raw GLB contains one pivot tree, the three sets of mesh children and embedded PNGs. For the cars and widecab, the packer binds the Boards map to the middle lettering only. Full lettering uses geometry. The cars' Interior finish keeps the lighting ramp on UV1.
+
+Omit `--fast` for baked inputs in `output/stock/raw/` and editable scenes in `output/stock/`, `middle/` and `far/`. Omit `--preview` on the packer **only when replacing the selected pairs in `public/stock/`**. With no ids the packer uses every GLB in the chosen raw directory. Each base contains Mid and Far, each detail contains Full, and both repeat all named pivots and markers.
+
+Run `npm run stock:pack:fixture` for the synthetic two-build check. For replacement assets compare SHA-256 across two baked builds, then run `node --test test/rig.test.ts test/vehicles.test.ts` and `node scripts/stock-stats.mjs`.
+
+### Other rebuild paths
+
+The individual authors linked below also accept `-- --raw` for the combined export. Without that flag they retain their direct packaging workflow and separate encoder requirements. The five single-level Swiss models and hopper blockout from `build.py` go into `output/stock/single/` (or `preview/single/` with `--fast`). They do not enter the three-level packer.
 
 The sources in [tools/stock](../tools/stock/) use the [shared scale](architecture.md). Author in prototype metres with +X forward, +Y up and +Z right. The exporter converts to Blender axes and back at the glTF boundary. Keep vehicle lengths and pivot separation in sync with [STOCK](../src/rail/types.ts). The shoe reaches the nominal 5 m contact wire.
 
@@ -32,10 +44,10 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
 | [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.62 MiB base + 3.70 MiB detail | 155,927 / 44,885 / 9,995 |
-| [northerntender.glb](../tools/stock/northerntender.py) · [rebuild both with northern_levels.py after build.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.55 MiB base + 1.49 MiB detail | 60,698 / 13,829 / 2,993 |
-| widecab.glb · RHRR 515 · [rebuild both files with widecab.py after build.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 0.73 MiB base + 1.94 MiB detail | 135,083 / 35,087 / 7,953 |
+| [northerntender.glb](../tools/stock/northerntender.py) · [northern_levels.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.55 MiB base + 1.49 MiB detail | 60,698 / 13,829 / 2,993 |
+| widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 0.73 MiB base + 1.94 MiB detail | 135,083 / 35,087 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.40 MiB base + 1.75 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
-| [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [rebuild both cars with passenger_levels.py after build.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.45 MiB base + 1.79 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
+| [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [passenger_levels.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.45 MiB base + 1.79 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 

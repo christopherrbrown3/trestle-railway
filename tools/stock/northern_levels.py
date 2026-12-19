@@ -1,6 +1,9 @@
 """Build the two base GLBs, their detail libraries and six editable scenes.
 
-Use Blender 5.2.1 LTS and Basis Universal 1.16.3. Set BASISU to the executable
+Append -- --raw to export the combined PNG-backed inputs for npm run stock:pack
+using only Blender 5.2.1 LTS. Optionally name northern or northerntender.
+
+The direct build also uses Basis Universal 1.16.3. Set BASISU to the executable
 if it isn't on PATH. One way to obtain that encoder on an Apple Silicon Mac:
 
     mkdir -p output/encoder
@@ -29,29 +32,28 @@ BUDGETS = {
 }
 
 
-def run():
-    basisu = shutil.which(os.environ.get("BASISU","basisu"))
-    if not basisu:
+def run(kinds=None, *, raw=False):
+    kinds = kinds or build.selected(BUDGETS)
+    basisu = None if raw else shutil.which(os.environ.get("BASISU","basisu"))
+    if not raw and not basisu:
         raise RuntimeError("Set BASISU to the Basis Universal encoder. See northern_levels.py.")
     fast = "--fast" in build.ARGS
     out = build.OUT
-    root = out/"preview" if fast else build.PUBLIC
-    build.ARGS = [*BUDGETS]+(["--fast"] if fast else [])
+    root = build.RAW if raw else (out/"preview" if fast else build.PUBLIC)
     out.mkdir(exist_ok=True,parents=True)
     with TemporaryDirectory(dir=out) as temp:
-        paths = {kind:[] for kind in BUDGETS}
+        paths = {kind:[] for kind in kinds}
         for level in ("full","middle","far"):
             lod.select(level)
-            build.OUT = out if lod.full else out/level
-            build.PUBLIC = Path(temp)/level
-            build.run()
+            destination = Path(temp)/level
+            build.run(kinds,destination,out if lod.full else out/level)
             for kind in paths:
-                paths[kind].append(build.PUBLIC/f"{kind}.glb")
+                paths[kind].append(destination/f"{kind}.glb")
 
         texture = finish_map(basisu,Path(temp))
         products = {}
         for kind,files in paths.items():
-            products.update(assemble(kind,files,texture,*BUDGETS[kind]))
+            products.update(assemble(kind,files,texture,*BUDGETS[kind],raw=raw))
 
         # Publish only after the exporter and all rig and budget checks pass.
         root.mkdir(exist_ok=True,parents=True)
@@ -63,4 +65,4 @@ def run():
 
 
 if __name__=="__main__":
-    run()
+    run(raw="--raw" in build.ARGS)
