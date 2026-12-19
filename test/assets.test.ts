@@ -3,9 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { FORMAT_1 } from '../src/library/layout.ts'
 import { STOCK } from '../src/rail/types.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
-import { objects } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
 // The asset ledger promises local files with real formats inside bounded budgets.
@@ -268,7 +268,8 @@ test('one transparent model plate per scenery tool ships in the compact PNG', ()
   const plates = read('public/scenery.png')
   assert.equal(plates.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
   assert.equal(plates.toString('ascii', 12, 16), 'IHDR')
-  assert.equal(plates.readUInt32BE(16), objects.length * 160)
+  // The strip holds the kinds 1.1.2 knows. The Appalachian kinds join it when K5 redraws it.
+  assert.equal(plates.readUInt32BE(16), FORMAT_1.kinds.length * 160)
   assert.equal(plates.readUInt32BE(20), 120)
   assert.equal(plates[25], 6, 'RGBA colour is required to show the casing through the margins')
   assert.ok(plates.length <= 512 * KiB)

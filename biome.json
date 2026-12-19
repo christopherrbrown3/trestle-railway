@@ -9,6 +9,7 @@
       "*.ts",
       "*.json",
       "!package-lock.json",
+      "!test/fixtures/format1/*.json",
       "!**/*.gen.ts"
     ]
   },

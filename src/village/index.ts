@@ -1,4 +1,13 @@
 import { Group } from 'three'
+import { camphouse } from './appalachian/camphouse.ts'
+import { chapel } from './appalachian/chapel.ts'
+import { crossbuck } from './appalachian/crossbuck.ts'
+import { depot } from './appalachian/depot.ts'
+import { mailcart } from './appalachian/mailcart.ts'
+import { signal } from './appalachian/signal.ts'
+import { store } from './appalachian/store.ts'
+import { tank } from './appalachian/tank.ts'
+import { tipple } from './appalachian/tipple.ts'
 import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
@@ -19,6 +28,15 @@ const models = {
   lamp,
   luggage,
   traveler,
+  depot,
+  tipple,
+  camphouse,
+  store,
+  chapel,
+  tank,
+  signal,
+  mailcart,
+  crossbuck,
 }
 export type VillageKind = keyof typeof models
 export type VillagePlacement = {
@@ -44,6 +62,51 @@ export const villageFootprints = {
   luggage: { width: 1.2, depth: 0.8, height: 0.5 },
   lamp: { width: 0.55, depth: 1.15, height: 3.8 },
   fence: { width: 4, depth: 0.4, height: 1.2 },
+  depot: {
+    width: 36,
+    depth: 11,
+    height: 8,
+  },
+  tipple: {
+    width: 14,
+    depth: 12,
+    height: 18,
+  },
+  camphouse: {
+    width: 8,
+    depth: 7,
+    height: 6.5,
+  },
+  store: {
+    width: 12,
+    depth: 16,
+    height: 8,
+  },
+  chapel: {
+    width: 9,
+    depth: 15,
+    height: 16,
+  },
+  tank: {
+    width: 8,
+    depth: 8,
+    height: 12,
+  },
+  signal: {
+    width: 0.8,
+    depth: 0.8,
+    height: 6,
+  },
+  mailcart: {
+    width: 2.4,
+    depth: 1.2,
+    height: 1.3,
+  },
+  crossbuck: {
+    width: 1.5,
+    depth: 0.3,
+    height: 3.8,
+  },
 } as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
 
 // Retain only occupied blocks. Neighbourhoods unchanged across overlapping

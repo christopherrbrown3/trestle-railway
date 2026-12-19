@@ -1,5 +1,6 @@
 import { trainName } from '../editor/trains.ts'
 import { LIMITS } from '../library/layout.ts'
+import { offered } from '../preview.ts'
 import { STOCK, type Train, type Vehicle } from '../rail/types.ts'
 
 /** Plain consist data, free of the DOM, so it can be checked in Node. */
@@ -10,21 +11,58 @@ type Entry = {
   noun: string
   /** Running number painted on the model. */
   number: string
-  locomotive: boolean
   livery: string
 }
 
 export const ROSTER: Record<Vehicle, Entry> = {
-  electric: { noun: 'Electric', number: 'No. 614', locomotive: true, livery: '#b72724' },
-  diesel: { noun: 'Diesel', number: 'No. 241', locomotive: true, livery: '#19466a' },
-  coach: { noun: 'Coach', number: 'B 214', locomotive: false, livery: '#b72724' },
-  boxcar: { noun: 'Covered wagon', number: 'G 412', locomotive: false, livery: '#7b3b26' },
-  flatbed: { noun: 'Timber flatbed', number: 'R 126', locomotive: false, livery: '#3d4a43' },
+  electric: { noun: 'Electric', number: 'No. 614', livery: '#b72724' },
+  diesel: { noun: 'Diesel', number: 'No. 241', livery: '#19466a' },
+  coach: { noun: 'Coach', number: 'B 214', livery: '#b72724' },
+  boxcar: { noun: 'Covered wagon', number: 'G 412', livery: '#7b3b26' },
+  flatbed: { noun: 'Timber flatbed', number: 'R 126', livery: '#3d4a43' },
+  northern: {
+    noun: 'Northern',
+    number: 'No. 917',
+    livery: '#6f2a20',
+  },
+  northerntender: {
+    noun: 'Tender',
+    number: 'No. 917',
+    livery: '#6f2a20',
+  },
+  daycoach: {
+    noun: 'Day coach',
+    number: 'No. 1501',
+    livery: '#6f2a20',
+  },
+  observation: {
+    noun: 'Observation car',
+    number: 'No. 1590',
+    livery: '#6f2a20',
+  },
+  widecab: {
+    noun: 'Wide-cab diesel',
+    number: 'No. 515',
+    livery: '#1d1e20',
+  },
+  hopper: {
+    noun: 'Coal hopper',
+    number: 'RHRR 3001',
+    livery: '#1d1e20',
+  },
+  emptyhopper: {
+    noun: 'Empty hopper',
+    number: 'RHRR 3002',
+    livery: '#1d1e20',
+  },
 }
 
-/** Every kind in STOCK, in roster order. Unknown future kinds fall back to a plain car. */
-export const KINDS = Object.keys(STOCK) as Vehicle[]
-export const LOCOMOTIVES = KINDS.filter((kind) => entry(kind).locomotive)
+/**
+ * Every kind in STOCK that this build offers, in roster order. Production builds leave out the
+ * kinds that are not ready. Unknown future kinds fall back to a plain car.
+ */
+export const KINDS = offered(Object.keys(STOCK) as Vehicle[], (kind) => STOCK[kind].ready)
+export const LOCOMOTIVES = KINDS.filter((kind) => STOCK[kind].role === 'locomotive')
 
 export const LIVERIES = [
   { name: 'Signal red', color: '#b72724' },
@@ -40,7 +78,6 @@ export function entry(kind: Vehicle): Entry {
     ROSTER[kind] ?? {
       noun: kind.charAt(0).toUpperCase() + kind.slice(1),
       number: '',
-      locomotive: false,
       livery: '#b72724',
     }
   )
@@ -130,7 +167,7 @@ export function problem(draft: Draft): string | undefined {
   if (!name) return 'Give the train a name.'
   if (name.length > LIMITS.name) return `Keep the name to ${LIMITS.name} characters.`
   if (CONTROL.test(name)) return 'The name contains a character that cannot be saved.'
-  if (!draft.vehicles.length || !entry(draft.vehicles[0]).locomotive)
+  if (!draft.vehicles.length || STOCK[draft.vehicles[0]]?.role !== 'locomotive')
     return 'A train starts with a locomotive.'
   if (draft.vehicles.some((kind) => !Object.hasOwn(STOCK, kind)))
     return 'The train includes a vehicle that is not in the roster.'
