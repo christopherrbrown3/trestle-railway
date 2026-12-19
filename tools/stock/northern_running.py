@@ -1,5 +1,5 @@
 """Running gear for the 4-8-4 and its six-wheel tender trucks."""
-from math import cos, pi, sin, sqrt
+from math import asin, cos, pi, sin, sqrt
 from mathutils import Vector
 
 from chassis import CAST
@@ -64,6 +64,32 @@ def leaf_spring(x, y, z, length):
     box((x,y-0.047,z),(0.148,0.16,0.135),WEB,CAST)
 
 
+def truck_brake(x, side, radius, z, top):
+    """Hang the outer shoes around the tread, leaving 69 mm above the rail."""
+    a = x+side*(radius+0.06)
+    if x*side>0:
+        inner,outer = radius+0.023,radius+0.102
+        bottom = -asin((radius-0.069)/outer)
+        n = lod(8,3,2)
+        arc = [bottom+(0.205-bottom)*i/n for i in range(n+1)]
+        shoe = [(x+side*r*cos(t),radius+r*sin(t))
+                for r,angles in ((inner,arc),(outer,reversed(arc))) for t in angles]
+        slab(shoe,0.663,0.809,"544b40",CAST)
+    elif lod.near:
+        box((a,radius,0.736),(0.084,0.233,0.146),"544b40",CAST)
+    if not lod.near:
+        # Keep the hangers as open triangular sections in the distant truck.
+        rod((a,radius-0.14,0.84),(a,radius+0.19,z),0.049,IRON,CAST,3,False)
+        rod((a,radius+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,3,False)
+        return
+    if lod.full:
+        rail((a,radius+0.36,0.84),(a,radius-0.14,0.84),0.035,IRON,CAST)
+    else:
+        box((a,radius+0.11,0.84),(0.071,0.50,0.07),IRON,CAST)
+    rod((a,radius+0.18,z),(a,radius+0.18,0.84),0.046,STEEL,CAST,lod(8,4,3))
+    rod((a,radius+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,lod(8,5,3))
+
+
 def suspension(span, spacing, count, radius, end):
     """The pilot has inboard boxes. The trailing and tank trucks have equalizers."""
     pilot = end=="Pilot"
@@ -81,22 +107,13 @@ def suspension(span, spacing, count, radius, end):
                 r=0.048 if lod.near else 0,n=1)
             for i in range(count):
                 x = i*spacing-span/2
-                if not lod.full:
-                    for side in (-1,1):
-                        a = x+side*(radius+0.06)
-                        if lod.near:
-                            box((a,h+0.11,0.84),(0.071,0.50,0.07),IRON,CAST)
-                            box((a,h,0.719),(0.084,0.233,0.125),"544b40",CAST)
-                            rod((a,h+0.18,z),(a,h+0.18,0.875),0.046,STEEL,CAST,4)
-                            rod((a,h+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,5)
-                        else:
-                            rod((a,h-0.14,0.84),(a,h+0.19,z),0.049,IRON,CAST,3)
-                            rod((a,h+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST,3)
+                for side in (-1,1):
+                    truck_brake(x,side,radius,z,top)
                 reach = 0 if lod.near else 0.115
                 box((x,h+0.126,z+reach/2),(0.47,top-h-0.018,0.247+reach),IRON,CAST,
                     r=lod(0.088,0.063,0),n=2 if lod.full else 1)
                 if not lod.near:
-                    disk((x,h,z+0.24),0.164,WEB,CAST,8)
+                    disk((x,h,z+0.24),0.164,WEB,CAST,6)
                     continue
                 # Cast pedestals with a raised retaining flange and axlebox lid.
                 for side in (-1,1):
@@ -115,12 +132,6 @@ def suspension(span, spacing, count, radius, end):
                         u = x+side*0.19
                         bolt(u,h-0.163,z+0.155,0.02,EDGE,CAST)
                         bolt(u,top-0.136,z+0.115,0.017,WEB,CAST)
-                        # Suspended brake shoes and beams.
-                        a = x+side*(radius+0.06)
-                        rail((a,h+0.36,0.84),(a,h-0.14,0.84),0.035,IRON,CAST)
-                        box((a,h,0.719),(0.084,0.233,0.125),"544b40",CAST)
-                        rail((a,h+0.18,z),(a,h+0.18,0.875),0.046,STEEL,CAST)
-                        rail((a,h+0.18,z),(x+side*0.158,top-0.148,z),0.051,IRON,CAST)
             if not lod.near:
                 continue
             for i in range(count-1):
@@ -140,7 +151,7 @@ def suspension(span, spacing, count, radius, end):
                         tube([(x+dx+0.081*cos(a*4),h+0.03+0.16*a/(2*pi),
                                z+0.081*sin(a*4)) for a in angles(33)],0.017,WEB,CAST)
                     rail((x-0.78,0.235,z-0.12),(x+0.78,0.235,z-0.12),0.022,WEB,CAST)
-    if end=="Trailing" and lod.near:
+    if end=="Trailing":
         for s in (-1,1):
             rail((1.02,0.85,s*z),(2.027,1.17,s*0.363),0.082,IRON,CAST)
 
@@ -211,6 +222,9 @@ def driver(i, s):
             for p,r in (((0,0,0),0.145),(off,0.088)):
                 revolve(p,[(-0.061,r),(0.054,r),(0.067,r*0.88)],EDGE,CAST,lod(24,12,6))
             rail(off+Z*0.04,off+Z*0.131,0.061,EDGE,CAST)
+            if not lod.near:
+                # Retain the moving return-crank bearing when the link drops out.
+                revolve(off,[(0.079,0.097),(0.151,0.097)],NICKEL,CAST,6)
             if lod.full:
                 studs((0,0,0.068),0.083,6,0.016,TRIM,CAST)
 
@@ -247,13 +261,16 @@ def bearing(p, r, depth, bolts=0):
         revolve((0,0,0),[(-d,r),(d,r),(d+0.012,r*0.9)],SILVER,"Alloy",n)
         if lod.near:
             disk((0,0,d+0.013),r*0.837,TRIM,"Alloy",n)
-            revolve((0,0,d+0.014),[(0,r*0.739),(0.013,r*0.684)],NICKEL,"Alloy",n)
+            # At middle distance the raised hub includes the bolt heads.
+            cap = 0.029 if not lod.full and r>0.2 else 0.013
+            revolve((0,0,d+0.014),[(0,r*0.739),(cap,r*0.684)],NICKEL,"Alloy",n)
         if lod.full:
             disk((0,0,d+0.028),r*0.495,EDGE,"Alloy",n)
             bolt(0,0,d+0.029,r*0.168,TRIM)
             if bolts:
                 studs((0,0,d+0.028),r*0.413,bolts,r*0.086,TRIM)
                 studs((0,0,d+0.028),r*0.687,10,r*0.042,IRON)
+        if lod.full or (lod.near and r>0.2):
             box((0,r,0),(r*0.34,r*0.13,d*1.16),EDGE,"Alloy")
 
 
@@ -268,21 +285,14 @@ def link(name, a, b, s, width, depth, start_radius, end_radius):
     delta = b-a
     with part(name,a,"Body"):
         marker((name,name+"End"),delta)
-        if not lod.near and not name.startswith(("MainRod","EccentricRod")):
+        # The two far valve-gear draws go to the sliding crossheads instead.
+        if not lod.near and not name.startswith("MainRod"):
             return
         with place((0,0,0),s*X,Y,s*Z):
             p = Vector((s*delta.x,delta.y,0))
             web((0,0,0),p,width,depth)
             bearing((0,0,0),start_radius,depth*1.17,6 if width>0.15 else 0)
             bearing(p,end_radius,depth*1.13)
-            if not lod.near and name.startswith("MainRod"):
-                # At distance the shoe can ride on the wrist end. The main
-                # rod's small tilt remains inside the guide clearance.
-                box(p,(0.397,0.311,0.18),WEB,"Alloy")
-                rail(p,p+X*(1.71*s),0.063,SILVER)
-                rail(p+Z*0.054,p+Z*0.21,0.087,NICKEL)
-                bearing(p+Z*0.21,0.107,0.086)
-                web(p+Z*0.21,p+Vector((0.63*s,-0.11,0.21)),0.081,0.068)
             if name.startswith("CombinationLever"):
                 # Clevis and valve cross-pin, visible above the spindle guide.
                 pin = p*0.157
@@ -321,6 +331,11 @@ def baker(side, s, axle, eccentric, wrist):
     else:
         box((pivot.x,1.905,s*1.326),(0.878,0.636,0.206),IRON,CAST)
         box((pivot.x,1.425,s*1.301),(0.41,0.453,0.085),WEB,CAST)
+        # Represent the lower edge of the valve gear with the hanger's return.
+        # Leave the driver crank free to turn behind it.
+        slab([(1.016,0.935),(2.334,1.138),(2.518,1.254),(2.518,1.342),
+              (2.312,1.231),(1.016,1.064)],s*1.393-0.012,s*1.393+0.012,TRIM,CAST)
+        box((2.49,1.296,s*1.354),(0.108,0.072,0.089),WEB,CAST)
 
 
 def swing_bar(delta,s):
@@ -455,15 +470,14 @@ def motion(side, s):
                 bearing(p,0.267,0.165,6)
     link("MainRod"+side,pin,wrist,s,0.201,0.122,0.242,0.143)
     with part("Crosshead"+side,wrist,"Body"):
-        if lod.near:
-            crosshead(s)
+        crosshead(s)
     baker(side,s,axle,eccentric,wrist)
     cylinder(s)
 
 
 def crosshead(s):
     with place((0,0,0),s*X,Y,s*Z):
-        box((0,0,-0.029),(0.397,0.311,0.183),WEB,"Alloy",r=0.05,n=1)
+        box((0,0,-0.029),(0.397,0.311,0.183),WEB,"Alloy",r=0.05 if lod.near else 0,n=1)
         rail((s*0.146,0,0),(s*1.71,0,0),0.063,SILVER)
         for y in (-0.14,0.14):
             box((0,y,0),(0.417,0.057,0.226),EDGE,"Alloy")

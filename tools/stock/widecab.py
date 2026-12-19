@@ -11,7 +11,7 @@ Blender 5.2.1 LTS, Basis Universal 1.16.3 and gltfpack 1.3.0. For Apple Silicon:
 
 Or set BASISU and GLTFPACK to the two executables. Add -- --fast for unbaked
 previews under output/stock/preview. Geometry, markings and maps are originals.
-Proportions, equipment placement and corner steps informed by these views:
+Proportions and equipment placement informed by these views:
 https://en.wikipedia.org/wiki/GE_Dash_9-40CW
 https://www.athearn.com/product/ho-ge-dash-9-40cw-locomotive-with-dcc-and-sound-ns-9754/ATHG-1216.html
 """
@@ -42,6 +42,11 @@ DUST = "64584b"
 CAB = "7d827a"
 RUST = "976045"
 DECK = 1.606
+PIVOT_CENTRES = 17.45
+# The centre plate sits outboard of the middle axle on each bolster.
+# A centred pin would put the end flange 177 mm past the coupler face.
+PIN_OFFSET = .20
+WHEEL_RADIUS = .508
 AXLES = (2.07,0,-2.07)
 # UV rectangles in a unit square, top left first. Keep padding for mipmaps.
 TILES = {"grille":(.018,.018,.482,.482), "door":(.518,.018,.982,.482),
@@ -115,7 +120,7 @@ def wheels():
     rod((0,0,-1.06),(0,0,1.06),.107,STEEL,CAST,lod(16,8,4))
     for side in (-1,1):
         with place((0,0,0),X*side,Y,Z*side):
-            tyre(.508,n)
+            tyre(WHEEL_RADIUS,n)
             if lod.full:
                 revolve((0,0,0),[(.63,.441),(.768,.441),(.766,.408),(.734,.368),
                         (.728,.24),(.744,.19),(.806,.166),(.873,.14)],IRON,CAST,n)
@@ -126,14 +131,16 @@ def wheels():
 
 def pedestal(x):
     """Cast jaws, axlebox cover, equalizer seats and rubber primary suspension."""
-    with place((x,.508,0)):
-        box((0,.128,1.076),(.508 if lod.near else .68,.604 if lod.near else .704,.36),
-            IRON,CAST,r=lod(.084,.066,0),n=2)
+    with place((x,WHEEL_RADIUS,0)):
+        # Include the outline of the sensor cable in the distant casting.
+        size = (.508,.604,.36) if lod.near else (.68,.704,.428)
+        box((0,.128,1.076),size,IRON,CAST,r=lod(.084,.066,0),n=2)
         revolve((0,0,1.241),[(0,.19),(.075,.19),(.10,.155)],ASH,CAST,lod(24,10,6))
         disk((0,0,1.342),.132,SEAM,CAST,lod(24,10,6))
         if not lod.near:
             for a in (-.566,.566):
-                rod((a,-.133,.749),(a,.275,.805),.073,DUST,CAST,3)
+                if x*a<=0:
+                    rod((a,-.133,.749),(a,.275,.805),.073,DUST,CAST,3)
             return
         revolve((0,0,1.34),[(0,.092),(.043,.086)],DUST,CAST,lod(18,8,6))
         box((0,-.19,1.145),(.714,.077,.194),ASH,CAST)
@@ -141,10 +148,11 @@ def pedestal(x):
             box((s*.273,.044,1.101),(.079,.421,.285),TRIM,CAST)
             box((s*.36,.182,1.052),(.133,.239,.259),SEAM,CAST)
             a = .566*s
-            box((a,0,.719),(.087,.266,.147),DUST,CAST,r=lod(.024,0,0))
-            rail((a,-.121,.837),(a,.299,.837),.033,IRON,CAST)
-            rail((a,.238,.868),(s*.335,.288,1.182),.041,ASH,CAST)
-            rail((a,.137,.719),(a,.137,.967),.039,ASH,CAST)
+            if x*s<=0:
+                box((a,0,.719),(.087,.266,.147),DUST,CAST,r=lod(.024,0,0))
+                rail((a,-.121,.837),(a,.299,.837),.033,IRON,CAST)
+                rail((a,.238,.868),(s*.335,.288,1.182),.041,ASH,CAST)
+                rail((a,.137,.719),(a,.137,.967),.039,ASH,CAST)
             if lod.full:
                 for k in range(4):
                     box((s*.36,.082+k*.058,1.056),(.136,.018,.27),ASH,CAST)
@@ -153,37 +161,79 @@ def pedestal(x):
         if lod.full:
             studs((0,0,1.319),.155,8,.016,EDGE,CAST)
             studs((0,0,1.385),.054,3,.019,EDGE,CAST)
-        tube([(-.045,.108,1.348),(-.167,.339,1.346),(-.371,.453,1.246),
-              (-.553,.47,1.182)],.013,SEAM,CAST)
+        # Lead the axlebox cable inboard so its tail stays inside the end frame.
+        sign = 1 if x<0 else -1
+        tube([(.045*sign,.108,1.348),(.167*sign,.339,1.346),(.371*sign,.453,1.246),
+              (.553*sign,.47,1.182)],.013,SEAM,CAST)
 
 
 def sanders():
-    """Aim the outer sand pipes at the rail just ahead of each end wheel."""
+    """Discharge on the rail between the end wheels and the middle pair."""
     for end in (-1,1):
-        tip = (end*2.454,.062,.7175)
+        tip = (end*1.686,.081,.7175)
         if not lod.near:
-            rod((end*2.636,.394,.75),tip,.022,ASH,CAST,3)
+            rod((end*1.504,.394,.75),tip,.022,ASH,CAST,3)
             continue
-        tube([(end*2.526,.812,.938),(end*2.69,.676,.822),
-              (end*2.708,.379,.736),(end*2.626,.245,.719),tip],.021,ASH,CAST)
-        rail((end*2.551,.356,.739),(end*2.698,.356,.739),.028,IRON,CAST)
+        tube([(end*1.614,.812,.938),(end*1.45,.676,.822),
+              (end*1.432,.379,.736),(end*1.514,.245,.719),tip],.021,ASH,CAST)
+        rail((end*1.589,.356,.739),(end*1.442,.356,.739),.028,IRON,CAST)
         if lod.full:
-            rail((end*2.584,.2,.719),(end*2.53,.143,.718),.029,TRIM,CAST)
-            rail((end*2.478,.088,.718),tip,.024,DUST,CAST)
+            rail((end*1.556,.2,.719),(end*1.61,.143,.718),.029,TRIM,CAST)
+            rail((end*1.662,.105,.718),tip,.024,DUST,CAST)
+
+
+def end_frame():
+    """The low brake beam passes under the drawbar and clears the wheel flanges."""
+    box((2.578,.205,0),(.037,.122,2.236),IRON,CAST)
+    # Motor case inside the flanges and the transverse brake equalizer.
+    box((2.008,.51,0),(.735,.518,1.116),JET,CAST,r=lod(.144,.135,0))
+    box((2.497,.411,0),(.115,.235,1.124),IRON,CAST,r=lod(.042,.033,0))
+    if lod.near:
+        box((2.593,.194,0),(.017,.043,2.26),DUST,CAST)
+        box((2.424,1.075,0),(.145,.057,2.057),IRON,CAST)
+        for y in (.311,.514):
+            box((2.551,y,0),(.028,.033,1.174),ASH,CAST)
+        with place((2.559,.411,0),-Z,Y,X):
+            box((0,0,0),(.344,.206,.016),ASH,CAST,r=.036)
+            for k in (-1,1):
+                bolt(.126*k,0,.009,.026,EDGE,CAST)
+        n = 10 if lod.full else 5
+        arc = [.636*i/n for i in range(-n,n+1)]
+        shoe = [(AXLES[0]+r*cos(a),WHEEL_RADIUS+r*sin(a))
+                for r,angles in ((.514,arc),(.529,reversed(arc))) for a in angles]
+    for s in (-1,1):
+        # The hangers flank the tyre. The shoe wraps around its outer face.
+        box((2.477,.546,s*1.047),(.139,.711,.169),IRON,CAST,r=lod(.061,.042,0))
+        if not lod.near:
+            box((2.591,WHEEL_RADIUS,.719*s),(.018,.535,.112),DUST,CAST)
+            continue
+        slab(shoe,s*.719-.054,s*.719+.054,DUST,CAST)
+        slab([(2.432,.243),(2.499,.356),(2.554,.887),(2.432,.975)],
+             1.12*s-.032,1.12*s+.032,ASH,CAST)
+        rail((2.538,.411,s*.481),(2.578,.205,s*.481),.023,TRIM,CAST)
+        rail((2.573,.321,s*.766),(2.465,.421,s*1.023),.019,TRIM,CAST)
+        rail((2.573,.695,s*.766),(2.465,.631,s*1.023),.019,TRIM,CAST)
+        if lod.full:
+            with place((2.552,.514,s*1.05),-Z,Y,X):
+                for y in (-.214,.236):
+                    bolt(0,y,0,.037,EDGE,CAST)
 
 
 def trucks():
-    # B1 truck centres. build.py instances the front assembly on the rear.
-    with part("FrontBogie",(6.605,0,0)):
+    # Bake both identical castings about the middle axle. The two steering
+    # origins move to opposite ends of the bolster seat in seat_trucks().
+    with part("FrontBogie",(PIVOT_CENTRES/2-PIN_OFFSET,0,0)):
+        box((0,1.077,0),(.864,.064,2.035),IRON,CAST)
         for x in (-1.035,1.035):
             box((x,.796,0),(.543,.564,2.18),JET,CAST)
             box((x,.502,0),(.746,.489,1.085),IRON,CAST,r=lod(.16,.14,0))
         for s in (-1,1):
             with place((0,0,0),X*s,Y,Z*s):
-                slab([(-2.684,.715),(-2.45,.848),(-1.69,.868),(-1.47,.732),
+                end_frame()
+                slab([(-2.561,.715),(-2.45,.848),(-1.69,.868),(-1.47,.732),
                       (-.63,.732),(-.39,.844),(.39,.844),(.63,.732),(1.47,.732),
-                      (1.69,.868),(2.45,.848),(2.684,.715),(2.664,1.012),
-                      (2.537,1.109),(-2.537,1.109),(-2.664,1.012)],.902,1.205,IRON,CAST)
+                      (1.69,.868),(2.45,.848),(2.561,.715),(2.548,1.012),
+                      (2.431,1.109),(-2.431,1.109),(-2.548,1.012)],.902,1.205,IRON,CAST)
                 rail((-2.19,.225,.933),(2.19,.225,.933),.023,ASH,CAST)
                 for x in AXLES:
                     pedestal(x)
@@ -214,16 +264,13 @@ def trucks():
                                 revolve((0,0,u),[(0,.113),(.027,.113)],TRIM,CAST,16)
                         tube([(-.74,.451,.086),(-.507,.431,.135),(-.394,.293,.164),
                               (-.321,.293,.164)],.018,DUST,CAST)
-                if lod.near:
-                    for x in (-2.55,2.55):
-                        rail((x,.835,.739),(x,.344,.739),.025,TRIM,CAST)
-                    if lod.full:
-                        for k in range(20):
-                            bolt(-2.465+.259*k,1.04,1.21,.015,TRIM,CAST)
-                        tube([(-2.54,.973,1.221),(-1.76,1.00,1.237),(-1.41,1.041,1.23),
-                              (1.67,1.041,1.232),(2.53,.956,1.218)],.016,SEAM,CAST)
+                if lod.full:
+                    for k in range(20):
+                        bolt(-2.465+.259*k,1.04,1.21,.015,TRIM,CAST)
+                tube([(-2.46,.973,1.221),(-1.76,1.00,1.237),(-1.41,1.041,1.23),
+                      (1.67,1.041,1.232),(2.46,.956,1.218)],.016,SEAM,CAST)
         for x,letter in zip(AXLES,"ABC",strict=True):
-            p = (x,.508,0)
+            p = (x,WHEEL_RADIUS,0)
             if not lod.near:
                 with place(p):
                     wheels()
@@ -281,6 +328,8 @@ def walkway():
     box((0,1.311,0),(21.383,.40,2.248),IRON)
     box((0,1.46,0),(19.362,.292,3.032),PAINT,"Enamel",bevel=lod(.019,.014,0))
     for s in (-1,1):
+        pin = s*PIVOT_CENTRES/2
+        rod((pin,1.106,0),(pin,1.136,0),.207,ASH,"Alloy",lod(20,10,6))
         with place((0,0,0),s*X,Y,s*Z):
             box((0,1.438,1.521),(19.346,.107,.016),WHITE)
             if lod.full:
@@ -319,9 +368,10 @@ def walkway():
             for j in range(2):
                 box(((2.022+j*.22)*s,1.77+.164*j,1.222),(.22,.044,.51),ASH)
                 box(((2.022+j*.22)*s,1.776+.164*j,1.478),(.21,.031,.014),YELLOW)
-            knots = [(-9.671,2.661), (1.63,2.661), (2.506,3.134), (5.248,3.134)]
+            rail((-9.671*s,2.661,1.522),(-5.165*s,2.661,1.522),.022,ASH)
+            knots = [(-4.215,2.661), (1.63,2.661), (2.506,3.134), (4.215,3.134)]
             tube([(x*s,y,1.522) for x,y in knots],.022,ASH)
-            for x in (-9.659,-8.29,-6.87,-5.459,-4.04,-2.62,-1.201,.214,1.63,2.51,3.803,5.101):
+            for x in (-9.659,-8.29,-6.87,-2.62,-1.201,.214,1.63,2.51,3.803):
                 y = 2.661 if x<2.4 else 3.134
                 rail((x*s,1.509,1.522),(x*s,y,1.522),.021,IRON)
                 if lod.near:
@@ -329,7 +379,7 @@ def walkway():
                 if lod.full:
                     bolt(x*s,1.511,1.559,.011,EDGE)
                     rail((x*s,y-.089,1.522),(x*s,y-.009,1.522),.029,TRIM)
-            for x in (-8.869,-5.181,-3.82,3.837,6.881,9.3):
+            for x in (-8.869,-5.482,-3.82,3.837,6.881,9.3):
                 if lod.near:
                     slab([(x-.131,1.122),(x+.133,1.122),(x+.237,1.313),
                           (x-.231,1.313)],1.106,1.389,IRON)
@@ -356,103 +406,115 @@ def lantern(point, name, twin=False):
                     bolt(.147*cos(a+pi/4),y+.147*sin(a+pi/4),-.013,.008,TRIM)
 
 
-def steps():
+def steps(front):
+    """Access from the clear bay between the fuel tank and the steering truck."""
+    top = 3.134 if front else 2.661
+    for s in (-1,1):
+        with place((4.69,0,0),X*s,Y,Z*s):
+            for i in range(4):
+                y,z = .318+.315*i,1.441-.042*i
+                box((0,y,z),(.862,.056,.225),ASH)
+                if lod.near:
+                    box((0,y,z+.114),(.859,.038,.014),YELLOW)
+                    with place((0,y+.031,z),X,-Z,Y):
+                        tile((0,0,0),(.852,.205),"tread",TRIM)
+                else:
+                    panel((0,y,z+.119),(.858,.038),YELLOW)
+            if front:
+                for y in (1.586,1.841):
+                    rail((-.462,y,1.528),(.462,y,1.528),.026,YELLOW)
+            for x in (-.452,.452):
+                box((x,.94,1.312),(.053,1.332,.487),IRON)
+                rail((x,.671,1.529),(x,top,1.529),.023,YELLOW)
+                if lod.full:
+                    for i in range(4):
+                        bolt(x,.321+.315*i,1.555,.014,EDGE)
+            # Hinged safety chain between the handholds.
+            tube([(-.447,top-.242,1.529),(0,top-.347,1.529),
+                  (.447,top-.242,1.529)],.011,EDGE)
+            if lod.near:
+                box((0,.834,.91),(1.742,.647,.524),IRON,r=.068)
+                for i in (-1,1):
+                    box((i*.69,.818,1.193),(.456,.537,.069),ASH,r=.023)
+                    if lod.full:
+                        for j in range(5):
+                            panel((i*.69,.68+j*.057,1.232),(.382,.025),SEAM)
+                        bolt(i*.691,1.025,1.23,.022,EDGE)
+            else:
+                box((0,.834,.91),(1.742,.647,.524),IRON)
+
+
+def end_platform():
+    # Keep the beam and its return above the suspension as the truck swings.
+    box((10.152,1.425,0),(.99,.362,3.034),PAINT,"Enamel")
+    box((10.845,1.215,0),(.557,.177,2.991),JET)
+    box((10.827,1.451,0),(.362,.311,1.972),PAINT,"Enamel")
+    box((11.01,1.427,0),(.021,.105,1.973),WHITE)
     for s in (-1,1):
         with place((0,0,0),X*s,Y,Z*s):
-            box((10.146*s,1.468,1.012),(.939,.249,.25),IRON)
-            for i in range(5):
-                y,z = .326+.303*i,1.448-.063*i
-                box((10.137*s,y,z),(.865,.056,.222),ASH)
-                if lod.near:
-                    box((10.137*s,y,z+.111),(.859,.038,.014),YELLOW)
-                    with place((10.137*s,y+.031,z),X,-Z,Y):
-                        tile((0,0,0),(.858,.204),"tread",TRIM)
-                else:
-                    panel((10.137*s,y,z+.119),(.858,.038),YELLOW)
-            for x in (9.692*s,10.59*s):
-                box((x,.94,1.312),(.053,1.332,.487),IRON)
-                if lod.full:
-                    for i in range(5):
-                        bolt(x,.321+.303*i,1.555,.014,EDGE)
-            # The diagonal continues the colour of the stair nosings.
-            for x in (9.711*s,10.597*s):
-                baluster([(x,.767,1.521),(x,1.812,1.521),(x,2.625,.987),
-                          (x,2.625,.756)],.024,YELLOW)
-                if lod.near:
-                    rail((x,1.411,1.513),(x,1.411,1.294),.023,ASH)
-            baluster([(10.603*s,2.625,.807),(10.603*s,2.625,.32),(10.603*s,1.588,.32)],
-                     .022,ASH)
+            box((10.169*s,1.438,1.521),(1.008,.107,.016),WHITE)
+            box((10.747*s,1.455,1.412),(.22,.301,.191),IRON)
+            baluster([(9.66*s,1.534,1.519),(9.66*s,2.662,1.519),
+                      (10.811*s,2.662,1.519),(10.811*s,2.662,.787)],.023,YELLOW)
+            rail((10.811*s,1.569,1.422),(10.811*s,2.662,1.422),.023,YELLOW)
+            baluster([(10.811*s,2.662,.829),(10.811*s,2.662,.32),
+                      (10.811*s,1.588,.32)],.022,ASH)
             if lod.near:
-                rail((10.603*s,1.598,.858),(10.603*s,2.625,.858),.021,IRON)
-                rail((10.603*s,2.03,.32),(10.603*s,2.03,.858),.017,ASH)
-                for x in (9.711*s,10.597*s):
-                    box((x,.771,1.531),(.072,.146,.054),ASH)
-                    if lod.full:
-                        bolt(x,.77,1.557,.012,EDGE)
-    tube([(10.601,2.174,-.32),(10.601,2.075,0),(10.601,2.174,.32)],.014,EDGE)
+                rail((10.811*s,1.598,.853),(10.811*s,2.662,.853),.021,IRON)
+                rail((10.811*s,2.03,.32),(10.811*s,2.03,.853),.017,ASH)
+                rail((10.811*s,2.03,.853),(10.811*s,2.03,1.421),.019,ASH)
+                box((10.166*s,1.583,1.485),(.951,.036,.082),TRIM)
+                with place((10.167*s,1.61,1.217),X,-Z,Y):
+                    tile((0,0,0),(.958,.437),"tread",ASH)
+                if lod.full:
+                    for i in range(4):
+                        bolt((9.748+.272*i)*s,1.527,1.52,.014,EDGE)
+    tube([(10.811,2.174,-.32),(10.811,2.075,0),(10.811,2.174,.32)],.014,EDGE)
 
 
 def pilot(direction):
     end = "Front" if direction==1 else "Rear"
     marker(end+"Coupler",(direction*11.15,.876,0))
     with place((0,0,0),X*direction,Y,Z*direction):
-        box((10.16,1.425,0),(1.006,.362,1.895),PAINT,"Enamel")
-        box((10.551,.861,0),(.216,1.086,2.257),JET)
-        box((10.69,.876,0),(.566,.184,.204),ASH)
-        box((10.66,1.391,0),(.022,.11,1.997),WHITE)
-        with place((11.15,.876,0),X,-Z,Y):
+        steps(direction==1)
+        end_platform()
+        # A short, tapered knuckle clears the swinging end wheel on a 40 m curve.
+        box((10.551,.993,0),(.22,.428,.298),JET)
+        box((10.69,.876,0),(.566,.184,.198),ASH)
+        with place((11.15,.876,0),X,-Z*.46,Y):
             slab([(0,.138),(-.067,.18),(-.246,.119),(-.27,-.096),(-.1,-.186),
                   (-.071,-.139),(-.153,-.018),(-.106,.04),(-.028,.02),(0,.054)],
-                 -.128,.128,"705848")
+                 -.088,.088,"705848")
             if lod.near:
-                for y in (-.097,.097):
-                    box((-.227,0,y),(.219,.241,.049),DUST,r=.041)
-                revolve((-.137,.082,.127),[(0,.043),(.029,.041)],ASH,"Alloy",10)
-        steps()
+                for y in (-.069,.069):
+                    box((-.227,0,y),(.219,.368,.037),DUST,r=.041)
+                revolve((-.137,.082,.087),[(0,.043),(.029,.041)],ASH,"Alloy",10)
         with place((10.83,1.46,0),-Z,Y,X):
             for side in (-1,1):
                 p = (side*1.17,0,0)
                 marker(end+("LampL" if side*direction==1 else "LampR"),p)
                 lantern(p,end)
                 box((side*1.17,-.137,-.124),(.313,.063,.217),ASH)
+        # The two hose banks run along the raised beam above the wheel sweep.
         for s in (-1,1):
-            with place((0,0,0),s*X,Y,s*Z):
-                # Plow sweep with the cut-out around the draft gear.
-                with place((0,0,0),X*s,Y,Z*s):
-                    profile = [(10.681,.754),(10.753,.463),(10.974,.151),
-                               (10.905,.143),(10.696,.447),(10.621,.754)]
-                    loft([[(x-.148*t,y,s*(.127+1.242*t)) for x,y in profile[::-s]]
-                          for t in (0,1)],ASH)
-                    rail((10.968,.18,.134*s),(10.811,.18,1.363*s),.021,DUST)
-                # MU hoses and gladhands above the sloping plow.
-                for i in range(3):
-                    z = .451+.148*i
-                    run = [(10.62*s,1.10,z),(10.823*s,1.053,z),(10.944*s,.819,z+.034),
-                           (10.961*s,.541,z+.131),(10.91*s,.416,z+.202)]
-                    if lod.near:
-                        tube(run,.032,SEAM)
-                    else:
-                        pipe(run,.032,SEAM,n=3)
-                    rail((10.915*s,.422,z+.193),(10.893*s,.361,z+.241),.046,DUST)
-                    if lod.full:
-                        rail((10.689*s,1.081,z),(10.774*s,1.064,z),.051,BRASS)
+            with place((11.124,1.213,0),-Z*s,Y*s,X):
                 if lod.near:
-                    tube([(10.61*s,1.154,.967),(10.767*s,1.154,.968),
-                          (10.782*s,1.136,.286),(10.916*s,1.14,.122)],.018,TRIM)
-                    if lod.full:
-                        for i in range(5):
-                            rail((10.655*s,.887,.303+i*.161),(10.68*s,.887,.303+i*.161),
-                                 .031,TRIM)
-        tube([(10.622,.791,-.244),(10.994,.657,-.288),(11.059,.304,-.501),
-              (11.022,.145,-.648)],.037,SEAM)
-        rail((11.022,.145,-.648),(11.002,.113,-.71),.042,EDGE)
-        tube([(10.671,1.491,-.623),(10.779,1.367,-.624),(10.841,1.204,-.385),
-              (10.841,1.182,.258),(10.734,1.261,.472),(10.67,1.515,.472)],.033,RUST)
+                    for i in range(4):
+                        bolt(.543+.221*i,0,.002,.023,ASH)
+                panel((1.368,0,.002),(.183,.078),YELLOW)
+            if lod.near:
+                for i in range(3):
+                    z = (.513+.166*i)*s
+                    rail((11.014,1.321,z),(11.074,1.321,z),.046,BRASS)
+                    tube([(11.054,1.321,z),(11.091,1.391,z+.044*s),
+                          (11.079,1.484,z+.052*s),(11.022,1.526,z+.113*s)],.023,SEAM)
+        tube([(11.017,1.523,-.404),(11.081,1.392,-.361),(11.084,1.314,-.244),
+              (11.084,1.314,.244),(11.081,1.392,.361),(11.017,1.523,.404)],.024,RUST)
         if lod.near:
-            with place((10.167,1.61,0),X,-Z,Y):
-                tile((0,0,0),(.965,1.85),"tread",ASH)
-            for z in (-.623,.472):
-                box((10.64,1.531,z),(.094,.113,.115),DUST,r=.02)
+            with place((10.324,1.61,0),X,-Z,Y):
+                tile((0,0,0),(1.248,1.876),"tread",ASH)
+            for z in (-.404,.404):
+                box((11.016,1.528,z),(.083,.092,.111),DUST,r=.02)
 
 
 def screen(p, size, rows, cols, kind="grille"):
@@ -1151,6 +1213,10 @@ class WideCabPackage(Package):
         for m in self.doc["materials"]:
             paint = m["pbrMetallicRoughness"]
             paint.pop("baseColorTexture",None)
+            # The workshop has wired the vertex-colour preview into the BSDF
+            # by the time the seated trucks are exported. Keep the paint tint.
+            if m["name"]=="Enamel":
+                paint["baseColorFactor"] = list(bpy.data.materials["Enamel"].diffuse_color)
             # Only finishes absent from the far meshes have texture bindings.
             key = {"Interior":"Lining","Satin":"Tinplate","Instruments":"Boards"}.get(m["name"])
             if key in maps:
@@ -1202,6 +1268,49 @@ class WideCabPackage(Package):
 ENCODER = workshop.ROOT/"output/encoder/package"
 
 
+def seat_trucks(path, fast):
+    """Move each steering origin to its kingpin without moving the baked gear."""
+    from mathutils import Matrix
+    for end,sign in (("Front",1),("Rear",-1)):
+        truck = bpy.data.objects[end+"Bogie"]
+        dx = sign*PIN_OFFSET
+        truck.location.x = sign*PIVOT_CENTRES/2
+        for child in truck.children:
+            if child.type=="MESH":
+                # Only the frames need different local geometry. The six axle
+                # meshes can still be shared by the two trucks.
+                if child.data.users>1:
+                    child.data = child.data.copy()
+                child.data.transform(Matrix.Translation((-dx,0,0)))
+            else:
+                child.location.x -= dx
+    bpy.context.view_layer.update()
+    bpy.ops.export_scene.gltf(filepath=str(path),export_format="GLB",export_yup=True,
+                              export_vertex_color="ACTIVE",export_all_vertex_colors=False,
+                              export_animations=False,export_cameras=False,export_lights=False,
+                              export_extras=False,export_texcoords=True)
+    if not fast:
+        bpy.ops.wm.save_as_mainfile(filepath=str(workshop.OUT/"widecab.blend"))
+
+
+def check_running_gear(rig):
+    """Check both steering pivots, all six wheelsets and the end clearances."""
+    def check(name, parent, expected):
+        actual_parent,node = rig[name]
+        if actual_parent!=parent or not np.allclose(node["translation"],expected,rtol=0,atol=.0001):
+            raise ValueError(f"Expected {name} at {expected} under {parent}, got {rig[name]}")
+
+    for end,direction in (("Front",1),("Rear",-1)):
+        bogie = end+"Bogie"
+        check(bogie,None,(direction*PIVOT_CENTRES/2,0,0))
+        check(end+"Coupler","Body",(direction*11.15,.876,0))
+        for letter,x in zip("ABC",AXLES,strict=True):
+            local_x = x-direction*PIN_OFFSET
+            check(end+"Axle"+letter,bogie,(local_x,WHEEL_RADIUS,0))
+            if abs(direction*PIVOT_CENTRES/2+local_x)+WHEEL_RADIUS+.024>11.15:
+                raise ValueError(f"{end} axle {letter} flange extends past the coupler")
+
+
 def run():
     fast = "--fast" in workshop.ARGS
     out = workshop.OUT
@@ -1216,12 +1325,15 @@ def run():
             workshop.OUT = out if lod.full else out/level
             workshop.PUBLIC = folder/level
             workshop.run()
-            source = Export(workshop.PUBLIC/"widecab.glb",budget)
+            path = workshop.PUBLIC/"widecab.glb"
+            seat_trucks(path,fast)
+            source = Export(path,budget)
             projected_uvs(source)
             exports.append(source)
         full,mid,far = exports
         if not full.rig==mid.rig==far.rig:
             raise ValueError("A pivot or marker moved between levels")
+        check_running_gear(full.rig)
         if not (len(full.finishes)<=11 and set(far.finishes)<=set(mid.finishes)==set(full.finishes)):
             raise ValueError("Unexpected finish table")
         high,low = textures(folder)

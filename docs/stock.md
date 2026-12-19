@@ -31,9 +31,9 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.60 MiB base + 3.69 MiB detail | 155,479 / 44,637 / 9,891 |
-| [northerntender.glb](../tools/stock/northerntender.py) · [rebuild both with northern_levels.py after build.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.55 MiB base + 1.48 MiB detail | 60,250 / 13,701 / 2,953 |
-| widecab.glb · RHRR 515 · [rebuild both files with widecab.py after build.py](../tools/stock/widecab.py) | 22.30 m | 13.21 m | 0.65 MiB base + 1.79 MiB detail | 133,939 / 32,951 / 7,993 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.62 MiB base + 3.70 MiB detail | 155,927 / 44,885 / 9,995 |
+| [northerntender.glb](../tools/stock/northerntender.py) · [rebuild both with northern_levels.py after build.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.55 MiB base + 1.49 MiB detail | 60,698 / 13,829 / 2,993 |
+| widecab.glb · RHRR 515 · [rebuild both files with widecab.py after build.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 0.73 MiB base + 1.94 MiB detail | 135,083 / 35,087 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.40 MiB base + 1.75 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
 | [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [rebuild both cars with passenger_levels.py after build.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.45 MiB base + 1.79 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
 
