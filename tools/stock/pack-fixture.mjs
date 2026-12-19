@@ -1,4 +1,4 @@
-// Exercise the passenger path without Blender, external files or a display.
+// Exercise the passenger and hopper paths without Blender, external files or a display.
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -16,7 +16,7 @@ const io = new NodeIO()
   .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
 
-async function source() {
+function workshop() {
   const doc = new Document()
   const buffer = doc.createBuffer()
   const attribute = (type, array) =>
@@ -27,6 +27,37 @@ async function source() {
       .toBuffer()
     return doc.createTexture(name).setImage(pixels).setMimeType('image/png')
   }
+  const body = doc.createNode('Body').setTranslation([2, 0.5, -1])
+  body.addChild(doc.createNode('Eye').setTranslation([1.5, 2, 0]).setRotation([0, 1, 0, 0]))
+  doc
+    .getRoot()
+    .setDefaultScene(doc.createScene('Fixture').addChild(body).addChild(doc.createNode('EmptyTruck')))
+  const position = attribute('VEC3', new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]))
+  const normal = attribute('VEC3', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]))
+  const color = attribute(
+    'VEC4',
+    new Uint16Array(Array(4).fill([0, 16448, 32896, 65535]).flat()),
+  ).setNormalized(true)
+  const uv = attribute('VEC2', new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]))
+  function add(parent, material, suffix, uvSets) {
+    const name = `${parent.getName()}_${material.getName()}${suffix}`
+    const triangles = suffix ? 1 : 2
+    const indices = attribute('SCALAR', new Uint16Array([0, 1, 2, 0, 2, 3].slice(0, triangles * 3)))
+    const p = doc
+      .createPrimitive()
+      .setIndices(indices)
+      .setMaterial(material)
+      .setAttribute('POSITION', position)
+      .setAttribute('NORMAL', normal)
+      .setAttribute('COLOR_0', color)
+    for (let i = 0; i < uvSets; i++) p.setAttribute(`TEXCOORD_${i}`, uv)
+    parent.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(p)))
+  }
+  return { doc, body, map, add }
+}
+
+async function source() {
+  const { doc, body, map, add } = workshop()
   const enamel = doc.createMaterial('Enamel')
   const satin = doc
     .createMaterial('Satin')
@@ -40,39 +71,62 @@ async function source() {
   interior.getEmissiveTextureInfo().setTexCoord(1)
   const instruments = doc.createMaterial('Instruments')
   await map('Boards', 16, '#e0bb45')
-
-  const body = doc.createNode('Body').setTranslation([2, 0.5, -1])
-  body.addChild(doc.createNode('Eye').setTranslation([1.5, 2, 0]).setRotation([0, 1, 0, 0]))
-  doc
-    .getRoot()
-    .setDefaultScene(doc.createScene('Fixture').addChild(body).addChild(doc.createNode('EmptyTruck')))
-  const position = attribute('VEC3', new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]))
-  const normal = attribute('VEC3', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]))
-  const color = attribute(
-    'VEC4',
-    new Uint16Array(Array(4).fill([0, 16448, 32896, 65535]).flat()),
-  ).setNormalized(true)
-  const uv = attribute('VEC2', new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]))
-  function add(material, suffix, triangles) {
-    const name = `Body_${material.getName()}${suffix}`
-    const indices = attribute('SCALAR', new Uint16Array([0, 1, 2, 0, 2, 3].slice(0, triangles * 3)))
-    const p = doc
-      .createPrimitive()
-      .setIndices(indices)
-      .setMaterial(material)
-      .setAttribute('POSITION', position)
-      .setAttribute('NORMAL', normal)
-      .setAttribute('COLOR_0', color)
-    if (material !== instruments || suffix) p.setAttribute('TEXCOORD_0', uv)
-    if (material === interior) p.setAttribute('TEXCOORD_1', uv)
-    body.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(p)))
-  }
   for (const material of [enamel, satin, interior, instruments]) {
-    add(material, '', 2)
-    add(material, '_Mid', 1)
+    const sets = material === interior ? 2 : 1
+    add(body, material, '', material === instruments ? 0 : sets)
+    add(body, material, '_Mid', sets)
   }
-  add(enamel, '_Far', 1)
+  add(body, enamel, '_Far', 1)
   return doc
+}
+
+async function checkHopper(pack, scratch) {
+  const { doc, body, map, add } = workshop()
+  const load = doc.createNode('Load')
+  body.addChild(load)
+  const enamel = doc.createMaterial('Enamel')
+  const coal = doc.createMaterial('Coal')
+  await map('Tinplate', 16, '#302925')
+  const boards = await map('Boards', 16, '#eee9d9')
+  await map('Relief', 16, '#8080ff')
+  for (const suffix of ['', '_Mid', '_Far']) {
+    const sets = suffix === '_Far' ? 0 : 1
+    add(body, enamel, suffix, sets)
+    add(load, coal, suffix, sets)
+  }
+  const input = join(scratch, 'raw-hopper.glb')
+  const save = async () => writeFile(input, await io.writeBinary(doc))
+  const run = () => pack('hopper', input, scratch)
+  await save()
+  assert.deepEqual(await run(), await run())
+  for (const detail of [true, false]) {
+    const file = join(scratch, detail ? 'hopper-detail.glb' : 'hopper.glb')
+    const root = (await io.readBinary(await readFile(file))).getRoot()
+    const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
+    assert.equal(nodes.get('Load').getParentNode(), nodes.get('Body'))
+    assert.equal(root.listTextures().length, detail ? 2 : 3)
+    for (const [name, expected] of [
+      ['Body_Enamel', detail ? 'Tinplate' : 'Boards'],
+      ['Load_Coal', 'Tinplate'],
+    ]) {
+      const near = nodes.get(detail ? name : `${name}_Mid`)
+      const material = near.getMesh().listPrimitives()[0].getMaterial()
+      assert.equal(near.getParentNode().getName(), name.split('_')[0])
+      assert.equal(material.getName(), name.split('_')[1])
+      assert.equal(material.getBaseColorTexture().getName(), expected)
+      assert.equal(material.getNormalTexture().getName(), 'Relief')
+      assert.equal(material.getNormalScale(), 0.88)
+      if (detail) continue
+      const far = nodes.get(`${name}_Far`).getMesh().listPrimitives()[0]
+      assert.equal(far.getMaterial().getName(), material.getName())
+      assert.equal(far.getMaterial().getBaseColorTexture(), null)
+      assert.equal(far.getMaterial().getNormalTexture(), null)
+      assert.equal(far.getAttribute('TEXCOORD_0'), null)
+    }
+  }
+  boards.dispose()
+  await save()
+  await assert.rejects(run(), /mismatched atlas inputs for Body_Enamel/)
 }
 
 async function check(path, detail) {
@@ -148,6 +202,7 @@ export async function fixture(pack) {
     assert.deepEqual(await run(), hashes)
     await check(join(scratch, 'daycoach.glb'), false)
     await check(join(scratch, 'daycoach-detail.glb'), true)
+    await checkHopper(pack, scratch)
     const far = doc
       .getRoot()
       .listNodes()

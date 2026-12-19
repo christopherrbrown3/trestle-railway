@@ -24,7 +24,9 @@ Start with a preview. These commands write only under ignored `output/stock/`.
 npm run stock:pack -- --preview northern daycoach
 ```
 
-The same path supports `northerntender`, `observation` and `widecab`. Each author builds Full, Mid and Far separately and checks the rig and budgets. The combined raw GLB contains one pivot tree, the three sets of mesh children and embedded PNGs. For the cars and widecab, the packer binds the Boards map to the middle lettering only. Full lettering uses geometry. The cars' Interior finish keeps the lighting ramp on UV1.
+The same path supports `northerntender`, `observation`, `widecab` and `hopper`. Each author builds Full, Mid and Far separately and checks the rig and budgets. The combined raw GLB contains one pivot tree, the three sets of mesh children and embedded PNGs. For the coaches and widecab, the packer binds the Boards map to the middle lettering only. Full lettering uses geometry. The coaches' Interior finish keeps the lighting ramp on UV1.
+
+Build `hopper` once for both stock rows. The empty car hides the `Load` pivot. The hopper's three PNGs stay unbound until packing because Far uses the same finishes without maps or UVs. Full shares Tinplate between the body and coal. Mid uses Boards for the printed body and Tinplate for the coal. Both levels use Relief on those two draws. The black finish and white marks share one body draw with a neutral Enamel multiplier.
 
 Omit `--fast` for baked inputs in `output/stock/raw/` and editable scenes in `output/stock/`, `middle/` and `far/`. Omit `--preview` on the packer **only when replacing the selected pairs in `public/stock/`**. With no ids the packer uses every GLB in the chosen raw directory. Each base contains Mid and Far, each detail contains Full, and both repeat all named pivots and markers.
 
@@ -32,7 +34,7 @@ Run `npm run stock:pack:fixture` for the synthetic two-build check. For replacem
 
 ### Other rebuild paths
 
-The individual authors linked below also accept `-- --raw` for the combined export. Without that flag they retain their direct packaging workflow and separate encoder requirements. The five single-level Swiss models and hopper blockout from `build.py` go into `output/stock/single/` (or `preview/single/` with `--fast`). They do not enter the three-level packer.
+The individual authors linked below also accept `-- --raw` for the combined export. Without that flag the Northern, tender, coaches and widecab retain their direct packaging workflow and separate encoder requirements. The hopper always uses the Node packer. The five single-level Swiss models from `build.py` go into `output/stock/single/` (or `preview/single/` with `--fast`). They do not enter the three-level packer.
 
 The sources in [tools/stock](../tools/stock/) use the [shared scale](architecture.md). Author in prototype metres with +X forward, +Y up and +Z right. The exporter converts to Blender axes and back at the glTF boundary. Keep vehicle lengths and pivot separation in sync with [STOCK](../src/rail/types.ts). The shoe reaches the nominal 5 m contact wire.
 
@@ -48,6 +50,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,087 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.52 MiB base + 2.38 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
 | [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [passenger_levels.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.58 MiB base + 2.43 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
+| [hopper.glb](../tools/stock/hopper.py) · RHRR 3001 · `emptyhopper` hides `Load` · [hopper_levels.py](../tools/stock/hopper_levels.py) | 15.50 m | 11.00 m | 0.41 MiB base + 0.80 MiB detail | Loaded 29,386 / 9,760 / 1,992 · empty 25,718 / 8,080 / 1,880 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
