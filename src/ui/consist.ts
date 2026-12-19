@@ -12,6 +12,7 @@ import {
   type Draft,
   entry,
   finish,
+  hasTightCurveOverhang,
   KINDS,
   LIVERIES,
   LOCOMOTIVES,
@@ -35,6 +36,7 @@ export function configureTrain(
   panels: Panels,
   train?: Draft,
   editing = train !== undefined,
+  gauge: import('../rail/types.ts').Gauge = 'metre',
 ): Promise<Pick<Train, 'name' | 'vehicles' | 'color'> | undefined> {
   return new Promise((resolve) => {
     const draft: Draft = train ? copyDraft(train) : blankDraft()
@@ -43,10 +45,18 @@ export function configureTrain(
       `<form class="consist" data-consist novalidate>
   <div class="consist-stage" aria-hidden="true"><div class="consist-rail"></div></div>
   <p class="consist-summary" aria-live="polite"></p>
+  <p class="ed-hint" data-overhang hidden>Long cars overhang on this layout's tightest curves.</p>
   <label class="field"><span>Name</span><input name="name" autocomplete="off" spellcheck="false" maxlength="${LIMITS.name}" required></label>
   <fieldset class="consist-leads"><legend>Locomotive</legend><div class="tiles" role="radiogroup" aria-label="Locomotive"></div></fieldset>
   <fieldset><legend>Cars behind the locomotive</legend><ol class="cars"></ol>
-   <div class="adders" role="group" aria-label="Add a vehicle">${KINDS.map((kind) => `<button type="button" data-choice="add" data-kind="${safe(kind)}" aria-label="Add ${safe(label(kind))}">${icon(Plus, 15)}<span>${safe(entry(kind).noun)}</span></button>`).join('')}</div>
+   <div class="adders" role="group" aria-label="Add a vehicle">${KINDS.filter(
+     (kind) => kind !== 'northerntender',
+   )
+     .map(
+       (kind) =>
+         `<button type="button" data-choice="add" data-kind="${safe(kind)}" aria-label="Add ${safe(label(kind))}">${icon(Plus, 15)}<span>${safe(entry(kind).noun)}</span></button>`,
+     )
+     .join('')}</div>
   </fieldset>
   <fieldset><legend>Livery</legend><div class="swatches" role="radiogroup" aria-label="Livery">${LIVERIES.map((l) => `<button type="button" role="radio" data-choice="color" data-color="${l.color}" aria-label="${safe(l.name)}" title="${safe(l.name)}" style="--swatch:${l.color}"></button>`).join('')}<label class="swatch-custom" title="Custom colour">${icon(Palette, 16)}<span>Custom</span><input type="color" name="color"></label></div></fieldset>
   <footer><button type="button" data-choice="cancel">Cancel</button><button type="submit" class="primary">${editing ? 'Save train' : 'Add train'}</button></footer>
@@ -62,6 +72,8 @@ export function configureTrain(
     const cars = form.querySelector('.cars') as HTMLOListElement
     const leads = form.querySelector('.tiles') as HTMLElement
     const status = form.querySelector('.consist-summary') as HTMLElement
+    const overhang = form.querySelector<HTMLElement>('[data-overhang]')
+    if (!overhang) return resolve(undefined)
     const error = dialog.querySelector<HTMLElement>('.error')
     name.value = draft.name
     let settled = false
@@ -69,6 +81,7 @@ export function configureTrain(
     const render = (focus?: string) => {
       rail.innerHTML = consistSvg(draft.vehicles, draft.color, 58)
       status.textContent = summary(draft.vehicles)
+      if (overhang) overhang.hidden = !hasTightCurveOverhang(draft.vehicles, gauge)
       leads.innerHTML = LOCOMOTIVES.map((kind) => {
         const on = draft.vehicles[0] === kind
         return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-choice="lead" data-kind="${safe(kind)}" class="tile">${vehicleSvg(kind, draft.color, 30)}<span><strong>${safe(entry(kind).noun)}</strong><small>${safe(entry(kind).number)}</small></span></button>`

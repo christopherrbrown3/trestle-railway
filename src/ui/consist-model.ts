@@ -1,7 +1,7 @@
 import { trainName } from '../editor/trains.ts'
 import { LIMITS } from '../library/layout.ts'
 import { offered } from '../preview.ts'
-import { STOCK, type Train, type Vehicle } from '../rail/types.ts'
+import { GAUGES, type Gauge, STOCK, type Train, type Vehicle } from '../rail/types.ts'
 
 /** Plain consist data, free of the DOM, so it can be checked in Node. */
 export type Draft = Pick<Train, 'name' | 'vehicles' | 'color'>
@@ -63,6 +63,23 @@ export const ROSTER: Record<Vehicle, Entry> = {
  */
 export const KINDS = offered(Object.keys(STOCK) as Vehicle[], (kind) => STOCK[kind].ready)
 export const LOCOMOTIVES = KINDS.filter((kind) => STOCK[kind].role === 'locomotive')
+const TENDER: Vehicle = STOCK.northern.tender ?? 'northerntender'
+
+/** Keep the Northern's drawbar tender immediately behind its engine. */
+function paired(vehicles: readonly Vehicle[]): Vehicle[] {
+  const result: Vehicle[] = []
+  for (let i = 0; i < vehicles.length; i++) {
+    const kind = vehicles[i]
+    if (kind === TENDER) continue
+    result.push(kind)
+    if (kind === 'northern' && vehicles[i + 1] !== TENDER) result.push(TENDER)
+    else if (kind === 'northern' && vehicles[i + 1] === TENDER) {
+      result.push(TENDER)
+      i++
+    }
+  }
+  return result
+}
 
 export const LIVERIES = [
   { name: 'Signal red', color: '#b72724' },
@@ -71,6 +88,8 @@ export const LIVERIES = [
   { name: 'Chestnut', color: '#6b3324' },
   { name: 'Ochre', color: '#c08a2c' },
   { name: 'Slate', color: '#3b4447' },
+  { name: 'Tuscan red', color: '#6f2a20' },
+  { name: 'Coal black', color: '#1d1e20' },
 ] as const
 
 export function entry(kind: Vehicle): Entry {
@@ -129,6 +148,11 @@ export function topSpeed(vehicles: readonly Vehicle[]) {
   return Math.round(Math.min(...vehicles.map((kind) => STOCK[kind].maxSpeed)) * 3.6)
 }
 
+export function hasTightCurveOverhang(vehicles: readonly Vehicle[], gauge: Gauge = 'metre') {
+  const radius = GAUGES[gauge].tightCurve
+  return vehicles.some((kind) => STOCK[kind].curve !== undefined && STOCK[kind].curve > radius)
+}
+
 export function summary(vehicles: readonly Vehicle[]) {
   const n = vehicles.length
   return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${consistLength(vehicles)} m · up to ${topSpeed(vehicles)} km/h`
@@ -139,22 +163,36 @@ export function move(vehicles: readonly Vehicle[], index: number, delta: number)
   const next = [...vehicles]
   const target = index + delta
   if (index < 1 || target < 1 || index >= next.length || target >= next.length) return next
-  const [kind] = next.splice(index, 1)
-  next.splice(target, 0, kind)
-  return next
+  const first = next[index] === TENDER && next[index - 1] === 'northern' ? index - 1 : index
+  const group =
+    next[first] === 'northern' && next[first + 1] === TENDER
+      ? next.splice(first, 2)
+      : next.splice(first, 1)
+  const adjusted = target > first ? target - group.length + 1 : target
+  next.splice(Math.max(1, adjusted), 0, ...group)
+  return paired(next)
 }
 
 /** Change the leading locomotive, keeping the cars. */
 export function lead(vehicles: readonly Vehicle[], kind: Vehicle): Vehicle[] {
-  return [kind, ...vehicles.slice(1)]
+  const cars = [...vehicles.slice(1)]
+  if (vehicles[0] === 'northern' && cars[0] === TENDER) cars.shift()
+  return paired([kind, ...cars])
 }
 
 export function append(vehicles: readonly Vehicle[], kind: Vehicle): Vehicle[] {
-  return vehicles.length >= LIMITS.vehicles ? [...vehicles] : [...vehicles, kind]
+  const additions =
+    kind === 'northern' ? (['northern', TENDER] as Vehicle[]) : kind === TENDER ? [] : [kind]
+  return vehicles.length + additions.length > LIMITS.vehicles
+    ? [...vehicles]
+    : [...vehicles, ...additions]
 }
 
 export function removeAt(vehicles: readonly Vehicle[], index: number): Vehicle[] {
-  return index < 1 ? [...vehicles] : vehicles.filter((_, i) => i !== index)
+  if (index < 1) return [...vehicles]
+  const first = vehicles[index] === TENDER && vehicles[index - 1] === 'northern' ? index - 1 : index
+  const last = vehicles[first] === 'northern' && vehicles[first + 1] === TENDER ? first + 1 : first
+  return vehicles.filter((_, i) => i < first || i > last)
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: names may not contain control characters
@@ -262,6 +300,32 @@ ${windows}<rect x=".3" y="2.5" width="${L - 0.6}" height=".14" fill="${light}"/>
 <rect x="${L / 2 - 1.1}" y="1.15" width="2.2" height="2.3" fill="#6e4129" stroke="${BOGIE}" stroke-width=".07"/>
 <path d="M${L / 2 - 1.1} 2.3h2.2M${L / 2 - 1.1} 1.15l2.2 2.3" stroke="${BOGIE}" stroke-width=".07"/>
 <rect x="1.1" y="1.5" width="1.4" height=".65" rx=".08" fill="${color}"/>`
+      break
+    }
+    case 'northern':
+      body = `<path d="M.25 3.6V1.25L1.2.6H${L - 3.8}L${L - 2.5}1.4V3.6Z" fill="${color}"/><rect x="1.3" y="1.35" width="1.1" height=".65" fill="${GLASS}"/><rect x="${L - 3.1}" y=".2" width=".38" height=".8" fill="${BOGIE}"/><path d="M.3 3.05H${L - 2.4}" stroke="#c6a45b" stroke-width=".12"/>`
+      break
+    case 'northerntender':
+      body = `<path d="M.3 3.6V1.1H${L - 0.3}V3.6Z" fill="${color}"/><path d="M.3 1.1H${L - 0.3}" stroke="#c6a45b" stroke-width=".16"/><path d="M1.2 1.2Q${L / 2} .2 ${L - 1.2} 1.2Z" fill="${BOGIE}"/>`
+      break
+    case 'daycoach':
+    case 'observation': {
+      const windows = Array.from(
+        { length: 9 },
+        (_, i) =>
+          `<rect x="${1 + (i * (L - 2)) / 9}" y="1.35" width="${(L - 2) / 14}" height=".75" fill="${GLASS}"/>`,
+      ).join('')
+      body = `<path d="M.25 3.6V1Q.25.6.8.6H${L - 0.8}Q${L - 0.25}.6 ${L - 0.25}1V3.6Z" fill="${color}"/><path d="M.3 1.05H${L - 0.3}" stroke="#c6a45b" stroke-width=".12"/>${windows}<path d="M.3 2.45H${L - 0.3}" stroke="#c6a45b" stroke-width=".1"/>`
+      break
+    }
+    case 'widecab':
+      body = `<path d="M.3 3.6V1.4L1 .75H4.4L5.2 1.4H${L - 0.5}V3.6Z" fill="${color}"/><rect x="1.5" y=".9" width="1.2" height=".7" fill="${GLASS}"/><rect x="3" y=".9" width="1.1" height=".7" fill="${GLASS}"/><path d="M.3 2.9H${L - 0.3}" stroke="#eee" stroke-width=".12"/>`
+      break
+    case 'hopper':
+    case 'emptyhopper': {
+      const load =
+        kind === 'hopper' ? `<path d="1.4 1.2Q${L / 2} .15 ${L - 1.4} 1.2Z" fill="#393b38"/>` : ''
+      body = `<path d="M.4 1H${L - 0.4}L${L - 1.2}3.25H1.2Z" fill="${color}" stroke="${dark}" stroke-width=".12"/>${load}<path d="M.7 1.2H${L - 0.7}M1 2H${L - 1}M1.3 2.8H${L - 1.3}" stroke="${light}" stroke-width=".1"/>`
       break
     }
     case 'flatbed': {
