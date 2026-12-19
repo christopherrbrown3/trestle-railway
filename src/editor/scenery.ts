@@ -3,12 +3,16 @@ import type { Point, RailGraph } from '../rail/index.ts'
 import { villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, PI, sin } from '../world/math.ts'
-import type { Kind, Layout, Placement } from '../world/types.ts'
+import type { Kind, Layout, Placement, Theme } from '../world/types.ts'
 
 export type Group = 'trees' | 'buildings' | 'details'
 type Info = {
   label: string
   group: Group
+  /** The tray theme. Shared kinds appear with every theme. */
+  theme: Theme
+  /** Offered by production builds. See src/preview.ts. */
+  ready: boolean
   /** Plan half extents in metres at scale 1. */
   half: [number, number]
   height: number
@@ -21,31 +25,162 @@ function building(
   kind: keyof typeof villageFootprints,
   label: string,
   group: Group,
+  theme: Theme,
   clear: number,
   face?: number,
 ): Info {
   const { width, depth, height } = villageFootprints[kind]
-  return { label, group, half: [width / 2, depth / 2], height, clear, face }
+  return { label, group, theme, ready: true, half: [width / 2, depth / 2], height, clear, face }
 }
 /** Editor facts for every world object. Village sizes come from the generators. */
 export const SCENERY: Record<Kind, Info> = {
-  pine: { label: 'Pine', group: 'trees', half: [2.2, 2.2], height: 16, clear: 2.6 },
-  larch: { label: 'Larch', group: 'trees', half: [2.2, 2.2], height: 15, clear: 2.6 },
-  birch: { label: 'Birch', group: 'trees', half: [2, 2], height: 11, clear: 2.6 },
-  shrub: { label: 'Shrub', group: 'trees', half: [1.2, 1.2], height: 1.6, clear: 2.3 },
-  boulder: { label: 'Boulder', group: 'trees', half: [1.6, 1.6], height: 1.8, clear: 2.6 },
-  station: building('station', 'Station', 'buildings', 2.3, 26),
-  platform: building('platform', 'Platform', 'buildings', 1.9, 20),
-  chalet: building('chalet', 'Chalet', 'buildings', 2.6),
-  church: building('church', 'Church', 'buildings', 2.6),
-  inn: building('inn', 'Inn', 'buildings', 2.6),
-  shed: building('shed', 'Goods shed', 'buildings', 2.6, 16),
-  van: building('van', 'Delivery van', 'details', 2.4),
-  bench: building('bench', 'Bench', 'details', 2.3, 14),
-  traveler: building('traveler', 'Traveller', 'details', 2.2),
-  luggage: building('luggage', 'Luggage', 'details', 2.2),
-  lamp: building('lamp', 'Lamp', 'details', 2.2, 14),
-  fence: building('fence', 'Fence', 'details', 2.3, 14),
+  pine: {
+    label: 'Pine',
+    group: 'trees',
+    theme: 'alpine',
+    ready: true,
+    half: [2.2, 2.2],
+    height: 16,
+    clear: 2.6,
+  },
+  larch: {
+    label: 'Larch',
+    group: 'trees',
+    theme: 'alpine',
+    ready: true,
+    half: [2.2, 2.2],
+    height: 15,
+    clear: 2.6,
+  },
+  birch: {
+    label: 'Birch',
+    group: 'trees',
+    theme: 'alpine',
+    ready: true,
+    half: [2, 2],
+    height: 11,
+    clear: 2.6,
+  },
+  shrub: {
+    label: 'Shrub',
+    group: 'trees',
+    theme: 'shared',
+    ready: true,
+    half: [1.2, 1.2],
+    height: 1.6,
+    clear: 2.3,
+  },
+  boulder: {
+    label: 'Boulder',
+    group: 'trees',
+    theme: 'alpine',
+    ready: true,
+    half: [1.6, 1.6],
+    height: 1.8,
+    clear: 2.6,
+  },
+  station: building('station', 'Station', 'buildings', 'alpine', 2.3, 26),
+  platform: building('platform', 'Platform', 'buildings', 'shared', 1.9, 20),
+  chalet: building('chalet', 'Chalet', 'buildings', 'alpine', 2.6),
+  church: building('church', 'Church', 'buildings', 'alpine', 2.6),
+  inn: building('inn', 'Inn', 'buildings', 'alpine', 2.6),
+  shed: building('shed', 'Goods shed', 'buildings', 'alpine', 2.6, 16),
+  van: building('van', 'Delivery van', 'details', 'alpine', 2.4),
+  bench: building('bench', 'Bench', 'details', 'shared', 2.3, 14),
+  traveler: building('traveler', 'Traveller', 'details', 'shared', 2.2),
+  luggage: building('luggage', 'Luggage', 'details', 'shared', 2.2),
+  lamp: building('lamp', 'Lamp', 'details', 'alpine', 2.2, 14),
+  fence: building('fence', 'Fence', 'details', 'shared', 2.3, 14),
+  oak: {
+    label: 'Oak',
+    group: 'trees',
+    theme: 'appalachian',
+    ready: false,
+    half: [2.4, 2.4],
+    height: 18,
+    clear: 2.6,
+  },
+  maple: {
+    label: 'Maple',
+    group: 'trees',
+    theme: 'appalachian',
+    ready: false,
+    half: [2.2, 2.2],
+    height: 15,
+    clear: 2.6,
+  },
+  poplar: {
+    label: 'Tulip poplar',
+    group: 'trees',
+    theme: 'appalachian',
+    ready: false,
+    half: [1.8, 1.8],
+    height: 24,
+    clear: 2.6,
+  },
+  laurel: {
+    label: 'Laurel',
+    group: 'trees',
+    theme: 'appalachian',
+    ready: false,
+    half: [1.4, 1.4],
+    height: 2.2,
+    clear: 2.3,
+  },
+  outcrop: {
+    label: 'Sandstone outcrop',
+    group: 'trees',
+    theme: 'appalachian',
+    ready: false,
+    half: [2.2, 1.6],
+    height: 2.4,
+    clear: 2.6,
+  },
+  coalpile: {
+    label: 'Coal pile',
+    group: 'details',
+    theme: 'appalachian',
+    ready: false,
+    half: [2.5, 2],
+    height: 1.6,
+    clear: 2.3,
+  },
+  depot: {
+    ...building('depot', 'Brick station', 'buildings', 'appalachian', 1.75, 26),
+    ready: false,
+  },
+  tipple: {
+    ...building('tipple', 'Coal tipple', 'buildings', 'appalachian', 2.6, 20),
+    ready: false,
+  },
+  camphouse: {
+    ...building('camphouse', 'Company house', 'buildings', 'appalachian', 2.6),
+    ready: false,
+  },
+  store: {
+    ...building('store', 'Company store', 'buildings', 'appalachian', 2.6),
+    ready: false,
+  },
+  chapel: {
+    ...building('chapel', 'Clapboard church', 'buildings', 'appalachian', 2.6),
+    ready: false,
+  },
+  tank: {
+    ...building('tank', 'Water tank', 'details', 'appalachian', 2.6, 14),
+    ready: false,
+  },
+  signal: {
+    ...building('signal', 'Signal', 'details', 'appalachian', 2.6, 14),
+    ready: false,
+  },
+  mailcart: {
+    ...building('mailcart', 'Mail cart', 'details', 'appalachian', 2.2),
+    ready: false,
+  },
+  crossbuck: {
+    ...building('crossbuck', 'Crossing sign', 'details', 'appalachian', 2.6),
+    ready: false,
+  },
 }
 export const RAIL_TOP = 0.51
 const PLATFORM_TOP = 0.4

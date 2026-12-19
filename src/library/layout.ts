@@ -1,8 +1,14 @@
+import { SCENERY } from '../editor/scenery.ts'
+import { offered, preview as PREVIEW } from '../preview.ts'
 import { Span } from '../rail/geometry.ts'
 import { RailGraph } from '../rail/graph.ts'
 import { canPlaceTrain, occupancy } from '../rail/index.ts'
 import {
+  BRIDGE_STYLES,
+  type BridgeStyle,
   type Cursor,
+  GAUGES,
+  type Gauge,
   type Network,
   type Point,
   type RailNode,
@@ -14,6 +20,7 @@ import {
 } from '../rail/types.ts'
 import {
   type Kind,
+  LANDS,
   type Landscape,
   type Layout,
   objects,
@@ -21,8 +28,46 @@ import {
   type Stroke,
 } from '../world/types.ts'
 
-/** The only layout format this build reads and writes. */
-export const FORMAT = 1
+/** The newest layout format this build reads. Writing stamps the lowest format that holds a layout. */
+export const FORMAT = 2
+export type Format = Layout['version']
+
+const frozen = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list])
+
+/**
+ * Everything Trestle 1.0.0 to 1.1.2 knows. A layout that uses nothing else is written as format 1,
+ * byte for byte as those versions write it, so they can still open it. Never edit this list.
+ */
+export const FORMAT_1 = Object.freeze({
+  lands: frozen<Landscape>(['alpine', 'plain', 'winter']),
+  vehicles: frozen<Vehicle>(['electric', 'diesel', 'coach', 'boxcar', 'flatbed']),
+  kinds: frozen<Kind>([
+    'pine',
+    'larch',
+    'birch',
+    'boulder',
+    'shrub',
+    'station',
+    'platform',
+    'chalet',
+    'church',
+    'inn',
+    'shed',
+    'bench',
+    'traveler',
+    'luggage',
+    'lamp',
+    'fence',
+    'van',
+  ]),
+  structures: frozen<Structure>(['ground', 'bridge', 'tunnel']),
+})
+const OLD = {
+  lands: new Set<string>(FORMAT_1.lands),
+  vehicles: new Set<string>(FORMAT_1.vehicles),
+  kinds: new Set<string>(FORMAT_1.kinds),
+  structures: new Set<string>(FORMAT_1.structures),
+}
 
 /**
  * Bounds keep a hand-edited or hostile file from exhausting the tab. Each is
@@ -48,10 +93,12 @@ export const LIMITS = {
   terrainWork: 60_000_000,
 } as const
 
-const LANDS: readonly Landscape[] = ['alpine', 'plain', 'winter']
+const LAND_IDS = Object.keys(LANDS) as Landscape[]
+const GAUGE_IDS = Object.keys(GAUGES) as Gauge[]
 const STRUCTURES: readonly Structure[] = ['ground', 'bridge', 'tunnel']
+const STYLES = Object.keys(BRIDGE_STYLES) as BridgeStyle[]
 const VEHICLES = Object.keys(STOCK) as Vehicle[]
-const LOCOMOTIVES: readonly Vehicle[] = ['electric', 'diesel']
+const ready = (vehicle: Vehicle) => STOCK[vehicle].ready
 const TOP_SPEED = Math.max(...Object.values(STOCK).map((v) => v.maxSpeed))
 const SEED = 2 ** 32
 
@@ -84,10 +131,27 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   bench: 0.011,
   luggage: 0.011,
   fence: 0.011,
+  // Caps for the Appalachian buildings. Each kit pull request measures its model and lowers its own.
+  depot: 1,
+  tipple: 0.85,
+  chapel: 0.5,
+  store: 0.45,
+  camphouse: 0.22,
+  tank: 0.15,
+  signal: 0.03,
+  mailcart: 0.015,
+  crossbuck: 0.011,
 }
 
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
 export const STRUCTURE_COST: Readonly<Record<Structure, number>> = { ground: 1, tunnel: 2, bridge: 4 }
+
+/** Weighted metres for each metre of bridge, by style. The steel and timber weights are provisional. */
+export const BRIDGE_COST: Readonly<Record<BridgeStyle, number>> = {
+  arch: 4,
+  steel: 4,
+  timber: 5,
+}
 
 /** A layout file or object that cannot be used. The message is written for people. */
 export class LayoutError extends Error {
@@ -162,6 +226,55 @@ function choice<T extends string>(value: unknown, path: string, options: readonl
   return value as T
 }
 
+/** "a", "a or b", "a, b or c". */
+function either(words: readonly string[]) {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`
+}
+
+/** The format a file declares, and whether this build offers ids that are not ready. */
+type Reading = { version: Format; preview: boolean }
+
+function readVersion(value: unknown): Format {
+  if (value === 1 || value === 2) return value
+  if (typeof value === 'number' && value > FORMAT)
+    fail(
+      '',
+      `This layout uses format ${value} from a newer Trestle. This version reads format ${FORMAT}.`,
+    )
+  fail('layout.version', `must be 1 or 2, not ${shown(value)}.`)
+}
+
+/** The one readiness check. Production builds refuse anything that is not ready. */
+function available(value: string, path: string, read: Reading, ready: boolean) {
+  if (!read.preview && !ready)
+    fail(path, `${shown(value)} is not available in this version of Trestle.`)
+}
+
+/** A field that format 1 does not have. */
+function newer(path: string, read: Reading) {
+  if (read.version === 1) fail(path, 'needs format 2.')
+}
+
+/**
+ * A word from the vocabulary of the declared format. A format 1 file is held to exactly what
+ * 1.1.2 accepts, and its messages list only those words.
+ */
+function term<T extends string>(
+  value: unknown,
+  path: string,
+  read: Reading,
+  all: readonly T[],
+  older: readonly T[],
+  ready: (id: T) => boolean,
+): T {
+  if (typeof value === 'string' && all.includes(value as T)) {
+    if (read.version === 1 && !older.includes(value as T))
+      fail(path, `${shown(value)} needs format 2.`)
+    available(value, path, read, ready(value as T))
+  }
+  return choice(value, path, read.version === 1 ? older : offered(all, ready, read.preview))
+}
+
 function flag(value: unknown, path: string): boolean {
   if (typeof value !== 'boolean') fail(path, `must be true or false, not ${shown(value)}.`)
   return value
@@ -200,7 +313,12 @@ function rangeMessage(error: unknown): string {
 type Nodes = Map<string, RailNode>
 
 /** Shape and references only. Geometry is built after the render budget passes. */
-function network(value: unknown, path: string, board: Board): { network: Network; byId: Nodes } {
+function network(
+  value: unknown,
+  path: string,
+  board: Board,
+  read: Reading,
+): { network: Network; byId: Nodes } {
   const raw = record(value, path, ['nodes', 'tracks', 'switches'])
   const nodes: RailNode[] = []
   const byId = new Map<string, RailNode>()
@@ -217,7 +335,7 @@ function network(value: unknown, path: string, board: Board): { network: Network
   const byTrack = new Map<string, Track>()
   list(raw.tracks, `${path}.tracks`, LIMITS.tracks).forEach((entry, i) => {
     const at = `${path}.tracks[${i}]`
-    const t = record(entry, at, ['id', 'a', 'b', 'structure'], ['c1', 'c2'])
+    const t = record(entry, at, ['id', 'a', 'b', 'structure'], ['c1', 'c2', 'style'])
     const id = text(t.id, `${at}.id`, LIMITS.id)
     if (byTrack.has(id)) fail(`${at}.id`, `repeats the ID ${shown(id)}.`)
     const ends = (['a', 'b'] as const).map((key) => {
@@ -237,6 +355,12 @@ function network(value: unknown, path: string, board: Board): { network: Network
       b,
       ...curve,
       structure: choice(t.structure, `${at}.structure`, STRUCTURES),
+    }
+    if (Object.hasOwn(t, 'style')) {
+      newer(`${at}.style`, read)
+      track.style = term(t.style, `${at}.style`, read, STYLES, [], (s) => BRIDGE_STYLES[s].ready)
+      if (track.structure !== 'bridge')
+        fail(`${at}.style`, `is only for bridges, not ${track.structure} track.`)
     }
     tracks.push(track)
     byTrack.set(id, track)
@@ -276,7 +400,34 @@ function railGraph(net: Network, byId: Nodes, path: string): RailGraph {
   }
 }
 
-function trains(value: unknown, path: string, net: Network): Train[] {
+/** A train is placed by its leading locomotive, and each tender runs directly behind its engine. */
+function consist(vehicles: readonly Vehicle[], path: string, read: Reading) {
+  if (STOCK[vehicles[0]].role !== 'locomotive') {
+    const fleet = read.version === 1 ? FORMAT_1.vehicles : offered(VEHICLES, ready, read.preview)
+    const leads = fleet.filter((v) => STOCK[v].role === 'locomotive')
+    fail(
+      `${path}[0]`,
+      `must be a locomotive (${either(leads)}), not ${shown(vehicles[0])}. A train is placed by its leading locomotive.`,
+    )
+  }
+  vehicles.forEach((vehicle, j) => {
+    const { role, tender } = STOCK[vehicle]
+    if (tender && vehicles[j + 1] !== tender)
+      fail(
+        `${path}[${j}]`,
+        `${shown(vehicle)} must be followed directly by its tender ${shown(tender)}.`,
+      )
+    if (role === 'tender' && STOCK[vehicles[j - 1]]?.tender !== vehicle) {
+      const engine = VEHICLES.find((v) => STOCK[v].tender === vehicle)
+      fail(
+        `${path}[${j}]`,
+        `${shown(vehicle)} must run directly behind its engine${engine ? ` ${shown(engine)}` : ''}.`,
+      )
+    }
+  })
+}
+
+function trains(value: unknown, path: string, net: Network, read: Reading): Train[] {
   const result: Train[] = []
   const ids = new Set<string>()
   const trackIds = new Set(net.tracks.map((t) => t.id))
@@ -303,13 +454,9 @@ function trains(value: unknown, path: string, net: Network): Train[] {
     const id = text(t.id, `${at}.id`, LIMITS.id)
     unique(ids, id, `${at}.id`)
     const vehicles = list(t.vehicles, `${at}.vehicles`, LIMITS.vehicles, 1).map((v, j) =>
-      choice(v, `${at}.vehicles[${j}]`, VEHICLES),
+      term(v, `${at}.vehicles[${j}]`, read, VEHICLES, FORMAT_1.vehicles, ready),
     )
-    if (!LOCOMOTIVES.includes(vehicles[0]))
-      fail(
-        `${at}.vehicles[0]`,
-        `must be a locomotive (${LOCOMOTIVES.join(' or ')}), not ${shown(vehicles[0])}. A train is placed by its leading locomotive.`,
-      )
+    consist(vehicles, `${at}.vehicles`, read)
     const color = t.color
     if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color))
       fail(`${at}.color`, `must be a colour like "#b72724", not ${shown(color)}.`)
@@ -361,14 +508,21 @@ function placeTrains(trains: Train[], path: string, graph: RailGraph) {
   })
 }
 
-function pieces(value: unknown, path: string, board: Board): Placement[] {
+function pieces(value: unknown, path: string, board: Board, read: Reading): Placement[] {
   const ids = new Set<string>()
   return list(value, path, LIMITS.pieces).map((entry, i) => {
     const at = `${path}[${i}]`
     const p = record(entry, at, ['id', 'kind', 'x', 'z', 'yaw', 'scale', 'lift', 'seed'])
     const id = text(p.id, `${at}.id`, LIMITS.id)
     unique(ids, id, `${at}.id`)
-    const kind: Kind = choice(p.kind, `${at}.kind`, objects)
+    const kind: Kind = term(
+      p.kind,
+      `${at}.kind`,
+      read,
+      objects,
+      FORMAT_1.kinds,
+      (k) => SCENERY[k].ready,
+    )
     const { x, z } = planar(p.x, p.z, at, board)
     return {
       id,
@@ -462,39 +616,43 @@ function checkDepth(source: string) {
   }
 }
 
-/** Check an already decoded value and return a fresh copy containing only layout fields. */
-export function validateLayout(value: unknown): Layout {
+/** The gauge field, which only format 2 has. Absent means metre. */
+function gauge(raw: Fields, read: Reading): { gauge?: Gauge } {
+  if (!Object.hasOwn(raw, 'gauge')) return {}
+  newer('layout.gauge', read)
+  return { gauge: term(raw.gauge, 'layout.gauge', read, GAUGE_IDS, [], (g) => GAUGES[g].ready) }
+}
+
+/**
+ * Check an already decoded value and return a fresh copy containing only layout fields, with the
+ * format it declares. `preview` is the build's flag. Tests pass false to read as production does.
+ */
+export function validateLayout(value: unknown, preview: boolean = PREVIEW): Layout {
   const raw = record(
     value,
     'layout',
     ['version', 'name', 'land', 'seed', 'width', 'depth', 'network', 'trains', 'pieces', 'strokes'],
-    ['lanes'],
+    ['lanes', 'gauge'],
   )
-  if (raw.version !== FORMAT) {
-    if (typeof raw.version === 'number' && raw.version > FORMAT)
-      fail(
-        '',
-        `This layout uses format ${raw.version} from a newer Trestle. This version reads format ${FORMAT}.`,
-      )
-    fail('layout.version', `must be ${FORMAT}, not ${shown(raw.version)}.`)
-  }
+  const read: Reading = { version: readVersion(raw.version), preview }
   const { min, max } = LIMITS.board
   const board = {
     width: number(raw.width, 'layout.width', min, max, true),
     depth: number(raw.depth, 'layout.depth', min, max, true),
   }
   const budget = { cells: 0 }
-  const { network: net, byId } = network(raw.network, 'layout.network', board)
+  const { network: net, byId } = network(raw.network, 'layout.network', board, read)
   const layout: Layout = {
-    version: FORMAT,
+    version: read.version,
     name: text(raw.name, 'layout.name', LIMITS.name),
-    land: choice(raw.land, 'layout.land', LANDS),
+    land: term(raw.land, 'layout.land', read, LAND_IDS, FORMAT_1.lands, (l) => LANDS[l].ready),
+    ...gauge(raw, read),
     seed: number(raw.seed, 'layout.seed', -SEED, SEED, true),
     width: board.width,
     depth: board.depth,
     network: net,
-    trains: trains(raw.trains, 'layout.trains', net),
-    pieces: pieces(raw.pieces, 'layout.pieces', board),
+    trains: trains(raw.trains, 'layout.trains', net, read),
+    pieces: pieces(raw.pieces, 'layout.pieces', board, read),
     strokes: strokes(raw.strokes, 'layout.strokes', board, budget),
   }
   if (Object.hasOwn(raw, 'lanes')) layout.lanes = lanes(raw.lanes, 'layout.lanes', board, budget)
@@ -505,7 +663,7 @@ export function validateLayout(value: unknown): Layout {
 }
 
 /** Strictly read layout JSON from a file, clipboard or storage. Throws LayoutError. */
-export function parseLayout(json: string): Layout {
+export function parseLayout(json: string, preview: boolean = PREVIEW): Layout {
   if (typeof json !== 'string') fail('', 'A layout must be read from text.')
   if (json.length > LIMITS.text)
     fail(
@@ -520,14 +678,42 @@ export function parseLayout(json: string): Layout {
   } catch (error) {
     fail('', `The layout file is not valid JSON (${(error as Error).message}).`)
   }
-  return validateLayout(value)
+  return validateLayout(value, preview)
+}
+
+/**
+ * 2 when the layout uses any field or value that format 1 lacks, otherwise 1. Writing the lowest
+ * format keeps every layout that uses nothing new readable by Trestle 1.0.0 to 1.1.2.
+ */
+export function formatFor(layout: Layout): Format {
+  const some = <T>(items: unknown, test: (item: T) => boolean) =>
+    Array.isArray(items) &&
+    items.some((item) => item !== null && typeof item === 'object' && test(item))
+  const newer =
+    layout.gauge !== undefined ||
+    !OLD.lands.has(layout.land) ||
+    some<Track>(
+      layout.network?.tracks,
+      (t) => t.style !== undefined || !OLD.structures.has(t.structure),
+    ) ||
+    some<Train>(
+      layout.trains,
+      (t) => Array.isArray(t.vehicles) && t.vehicles.some((v) => !OLD.vehicles.has(v)),
+    ) ||
+    some<Placement>(layout.pieces, (p) => !OLD.kinds.has(p.kind))
+  return newer ? 2 : 1
 }
 
 /** Compact JSON that parseLayout accepts. Refuses to write a layout it could not read back. */
 export function encodeLayout(layout: Layout): string {
   let json: string
   try {
-    json = JSON.stringify(layout)
+    // The version keeps its place, so a format 1 layout is written exactly as 1.1.2 wrote it.
+    json = JSON.stringify(
+      layout !== null && typeof layout === 'object'
+        ? { ...layout, version: formatFor(layout) }
+        : layout,
+    )
   } catch (error) {
     fail('', `The layout cannot be written as JSON (${(error as Error).message}).`)
   }
@@ -591,7 +777,11 @@ function renderBudget(layout: Layout, nodes: { get(id: string): Point | undefine
     if (!a || !b) fail(`layout.network.tracks[${i}]`, 'refers to a missing node.')
     const length = estimateLength(track, a, b)
     if (!Number.isFinite(length)) fail(`layout.network.tracks[${i}]`, 'has invalid coordinates.')
-    metres += length * (STRUCTURE_COST[track.structure] ?? 1)
+    const weight =
+      track.structure === 'bridge'
+        ? BRIDGE_COST[track.style ?? 'arch']
+        : STRUCTURE_COST[track.structure]
+    metres += length * (weight ?? 1)
     if (metres > RENDER_BUDGET.track)
       fail(
         `layout.network.tracks[${i}]`,

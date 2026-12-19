@@ -1,3 +1,4 @@
+import { laurelgapHeight } from './laurelgap.ts'
 import { abs, clamp, fbm, hypot, max, min, mix, noise, sin, smooth } from './math.ts'
 import type { Landscape } from './types.ts'
 
@@ -17,6 +18,7 @@ function cone(x: number, z: number, cx: number, cz: number, width: number, depth
 export function elevation(x: number, z: number, land: Landscape) {
   if (land === 'plain') return 5
   if (land === 'winter') return winterHeight(x, z)
+  if (land === 'appalachian') return laurelgapHeight(x, z)
   const rough = fbm((x + 71) / 17, z / 17)
   const grain = fbm(x / 6, (z - 23) / 6, 3)
   const wide = fbm(x / 56 - 17, z / 56 + 6)

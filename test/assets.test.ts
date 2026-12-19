@@ -3,10 +3,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { STOCK } from '../src/rail/types.ts'
+import { FORMAT_1 } from '../src/library/layout.ts'
+import { STOCK, type Vehicle } from '../src/rail/types.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
-import { objects } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
+import { RIG, rigNodes } from './fixtures/rig.ts'
 
 // The asset ledger promises local files with real formats inside bounded budgets.
 // Every check discovers what ships on disk, so more stock and textures stay covered.
@@ -82,10 +83,14 @@ function webpSize(bytes: Buffer): [number, number] {
 
 type GlbJson = {
   asset?: { version?: string }
-  nodes?: { name?: string }[]
+  nodes?: { name?: string; mesh?: number }[]
   meshes?: unknown[]
   scenes?: { nodes?: number[] }[]
-  buffers?: { uri?: string; byteLength?: number }[]
+  buffers?: {
+    uri?: string
+    byteLength?: number
+    extensions?: { EXT_meshopt_compression?: { fallback?: boolean } }
+  }[]
   images?: { uri?: string; bufferView?: number }[]
 }
 
@@ -192,7 +197,9 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
     const path = `public/stock/${name}`
     const bytes = read(path)
     assert.match(name, /\.glb$/, `${path} is not a .glb model`)
-    const kind = name.replace(/\.glb$/, '')
+    // The split-file convention of section 2.7.1: <id>.glb carries the rig and the
+    // middle and far levels, <id>-detail.glb the full level. Both map to <id>.
+    const kind = name.replace(/\.glb$/, '').replace(/-detail$/, '')
     assert.ok(kind in STOCK, `${path} is not a vehicle the renderer knows`)
     const json = glbJson(bytes)
     assert.equal(json.asset?.version, '2.0', `${path} is not glTF 2.0`)
@@ -201,21 +208,31 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
       `${path} has no scene to show`,
     )
     assert.ok((json.meshes ?? []).length > 0, `${path} has no meshes`)
-    // VehicleModel in src/stock/index.ts poses exactly these pivots.
+    // VehicleModel in src/stock/index.ts poses exactly these pivots. The rig tables
+    // in test/fixtures/rig.ts name every node of every vehicle; the rig test in
+    // test/rig.test.ts reads the same tables against the built scene.
+    const rig = RIG[kind as Vehicle]
     const names = new Set((json.nodes ?? []).map((node) => node.name))
-    for (const pivot of [
-      'Body',
-      'Eye',
-      'FrontBogie',
-      'RearBogie',
-      'FrontAxleA',
-      'FrontAxleB',
-      'RearAxleA',
-      'RearAxleB',
-    ])
-      assert.ok(names.has(pivot), `${path} is missing the ${pivot} pivot`)
+    if (name.endsWith('-detail.glb')) {
+      assert.ok(models.includes(`${kind}.glb`), `${path} has no base file to repeat`)
+      for (const node of json.nodes ?? []) {
+        if (node.mesh === undefined) continue
+        const part = node.name?.split('_')[0]
+        assert.ok(
+          part !== undefined && rigNodes(rig).includes(part),
+          `${path} mesh ${node.name} names no rig part`,
+        )
+      }
+    } else {
+      for (const node of rigNodes(rig))
+        assert.ok(names.has(node), `${path} is missing the ${node} node`)
+    }
     for (const buffer of json.buffers ?? []) {
       assert.equal(buffer.uri, undefined, `${path} asks for an external buffer`)
+      // The packing of section 2.7.5 declares an uncompressed fallback buffer beside
+      // the meshopt data. Its bytes are not in the file, so only the file's own
+      // buffers are bounded by the file.
+      if (buffer.extensions?.EXT_meshopt_compression?.fallback) continue
       assert.ok(
         (buffer.byteLength ?? 0) <= bytes.length,
         `${path} declares a buffer larger than the file`,
@@ -268,7 +285,8 @@ test('one transparent model plate per scenery tool ships in the compact PNG', ()
   const plates = read('public/scenery.png')
   assert.equal(plates.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
   assert.equal(plates.toString('ascii', 12, 16), 'IHDR')
-  assert.equal(plates.readUInt32BE(16), objects.length * 160)
+  // The strip holds the kinds 1.1.2 knows. The Appalachian kinds join it when K5 redraws it.
+  assert.equal(plates.readUInt32BE(16), FORMAT_1.kinds.length * 160)
   assert.equal(plates.readUInt32BE(20), 120)
   assert.equal(plates[25], 6, 'RGBA colour is required to show the casing through the margins')
   assert.ok(plates.length <= 512 * KiB)
@@ -305,8 +323,9 @@ test('the local asset store stays inside the distribution budget', () => {
   let total = 0
   for (const item of readdirSync(join(root, 'public'), { recursive: true, withFileTypes: true }))
     if (item.isFile()) total += statSync(join(item.parentPath, item.name)).size
+  // The expansion's stock and decoders fit under 42 MiB; the rest of the build keeps the remainder under the 46 MiB cap (plan decisions D7 and section 2.7).
   assert.ok(
-    total <= 24 * MiB,
-    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 24 MiB budget`,
+    total <= 42 * MiB,
+    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 42 MiB budget`,
   )
 })
