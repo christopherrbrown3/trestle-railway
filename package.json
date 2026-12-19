@@ -14,6 +14,8 @@
     "format": "biome format --write .",
     "lint": "biome check .",
     "test": "node --test 'test/*.test.ts'",
+    "stock:pack": "node tools/stock/pack.mjs",
+    "stock:pack:fixture": "node tools/stock/pack.mjs --fixture",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build",
     "e2e": "playwright test"
   },
@@ -25,9 +27,15 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
     "@types/three": "0.187.0",
+    "ktx2-encoder": "0.6.0",
+    "meshoptimizer": "1.1.1",
+    "sharp": "0.35.6",
     "typescript": "7.0.2",
     "vite": "8.4.2"
   }

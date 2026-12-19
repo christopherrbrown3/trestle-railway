@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { NodeIO } from '@gltf-transform/core'
+import {
+  EXTMeshoptCompression,
+  KHRMeshQuantization,
+  KHRTextureBasisu,
+} from '@gltf-transform/extensions'
+import { prune, reorder } from '@gltf-transform/functions'
+import { encodeToKTX2 } from 'ktx2-encoder'
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
+import sharp from 'sharp'
+import * as KTX from 'three/addons/libs/ktx-parse.module.js'
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+const io = new NodeIO()
+  .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
+  .registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder })
+
+function rig(doc) {
+  const pivots = new Map()
+  for (const node of doc.getRoot().listNodes()) {
+    if (!node.getMesh())
+      pivots.set(node.getName(), [node.getParentNode()?.getName(), node.getMatrix()])
+  }
+  return pivots
+}
+
+function level(name) {
+  return name.endsWith('_Mid') ? 'Mid' : name.endsWith('_Far') ? 'Far' : 'Full'
+}
+
+function validateInput(id, doc) {
+  const seen = new Set()
+  const finishes = { Full: new Set(), Mid: new Set(), Far: new Set() }
+  for (const node of doc.getRoot().listNodes()) {
+    const name = node.getName()
+    if (!name || seen.has(name)) throw new Error(`${id}: unnamed or duplicate node "${name}"`)
+    seen.add(name)
+    const mesh = node.getMesh()
+    if (!mesh) continue
+    const [part, finish, suffix, ...extra] = name.split('_')
+    const parent = node.getParentNode()
+    const primitives = mesh.listPrimitives()
+    if (
+      !parent ||
+      parent.getMesh() ||
+      parent.getName() !== part ||
+      !finish ||
+      extra.length ||
+      (suffix !== undefined && suffix !== 'Mid' && suffix !== 'Far') ||
+      primitives.length !== 1 ||
+      primitives[0].getMaterial()?.getName() !== finish
+    )
+      throw new Error(`${id}: expected <pivot>_<finish> with optional _Mid or _Far, got ${name}`)
+    if (!node.getMatrix().every((v, i) => v === (i % 5 === 0 ? 1 : 0)))
+      throw new Error(`${id}: ${name} must be an identity mesh under its pivot`)
+    finishes[level(name)].add(finish)
+  }
+  for (const [key, set] of Object.entries(finishes)) {
+    if (!set.size) throw new Error(`${id}: missing authored ${key} mesh nodes`)
+  }
+  const { Full, Mid, Far } = finishes
+  if (Mid.size !== Full.size || !Mid.isSubsetOf(Full))
+    throw new Error(`${id}: Mid material set differs from Full`)
+  if (!Far.isSubsetOf(Full)) throw new Error(`${id}: unknown Far finish`)
+  const slots = doc
+    .getRoot()
+    .listMaterials()
+    .map((m) => m.getName())
+  if (
+    slots.length !== Full.size ||
+    new Set(slots).size !== Full.size ||
+    slots.length > (id === 'northern' ? 12 : id === 'hopper' ? 8 : 11)
+  )
+    throw new Error(`${id}: duplicate, unused or excess material slots`)
+}
+
+// getElement decodes normalized integers. Blender bakes COLOR_0 as normalized
+// uint16, so scaling the raw array as floats would turn almost every value white.
+function quantize(attribute, signed) {
+  const scale = signed ? 127 : 255
+  const bytes = signed
+    ? new Int8Array(attribute.getArray().length)
+    : new Uint8Array(attribute.getArray().length)
+  const values = []
+  let offset = 0
+  for (let i = 0; i < attribute.getCount(); i++) {
+    attribute.getElement(i, values)
+    for (const v of values)
+      bytes[offset++] = Math.round(Math.max(signed ? -1 : 0, Math.min(1, v)) * scale)
+  }
+  attribute.setArray(bytes).setNormalized(true)
+}
+
+function prepareGeometry(doc) {
+  const converted = new Set()
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const primitive of mesh.listPrimitives()) {
+      const material = primitive.getMaterial()
+      if (
+        primitive.getAttribute('POSITION')?.getType() !== 'VEC3' ||
+        primitive
+          .listSemantics()
+          .some(
+            (key) =>
+              (key === 'POSITION' || key.startsWith('TEXCOORD_')) &&
+              primitive.getAttribute(key).getComponentType() !== 5126,
+          )
+      )
+        throw new Error(`${mesh.getName()}: expected float positions and UVs`)
+      for (const info of [
+        material.getBaseColorTextureInfo(),
+        material.getNormalTextureInfo(),
+        material.getEmissiveTextureInfo(),
+        material.getMetallicRoughnessTextureInfo(),
+      ]) {
+        if (info && !primitive.getAttribute(`TEXCOORD_${info.getTexCoord()}`))
+          throw new Error(
+            `${mesh.getName()}: missing UV${info.getTexCoord()} for ${material.getName()}`,
+          )
+      }
+      for (const semantic of ['NORMAL', 'COLOR_0']) {
+        const attribute = primitive.getAttribute(semantic)
+        if (!attribute) throw new Error(`${mesh.getName()}: missing ${semantic}`)
+        if (converted.has(attribute)) continue
+        quantize(attribute, semantic === 'NORMAL')
+        converted.add(attribute)
+      }
+    }
+  }
+  doc.createExtension(KHRMeshQuantization).setRequired(true)
+  doc
+    .createExtension(EXTMeshoptCompression)
+    .setRequired(true)
+    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
+}
+
+// Only the Mid lettering uses the Boards atlas. Full lettering has geometry
+// and no UVs. The raw GLB carries this PNG unbound until the two files split.
+function bindAtlases(id, doc, detail) {
+  const passenger = id === 'daycoach' || id === 'observation'
+  if (!passenger && id !== 'widecab') return
+  const materials = new Map(
+    doc
+      .getRoot()
+      .listMaterials()
+      .map((m) => [m.getName(), m]),
+  )
+  const boards = doc
+    .getRoot()
+    .listTextures()
+    .find((t) => t.getName() === 'Boards')
+  const instruments = materials.get('Instruments')
+  const interior = materials.get('Interior')
+  const satin = materials.get('Satin')
+  if (
+    !boards ||
+    !instruments ||
+    satin?.getBaseColorTexture()?.getName() !== 'Tinplate' ||
+    satin.getNormalTexture()?.getName() !== 'Relief' ||
+    satin.getNormalTextureInfo().getTexCoord() !== 0 ||
+    satin.getBaseColorTextureInfo().getTexCoord() !== 0 ||
+    interior?.getBaseColorTexture()?.getName() !== 'Lining' ||
+    interior.getBaseColorTextureInfo().getTexCoord() !== 0 ||
+    (passenger &&
+      (interior.getEmissiveTexture() !== interior.getBaseColorTexture() ||
+        interior.getEmissiveTextureInfo()?.getTexCoord() !== 1))
+  )
+    throw new Error(`${id}: missing or mismatched stock atlas bindings`)
+  instruments.setBaseColorTexture(detail ? null : boards)
+  if (passenger) instruments.setEmissiveTexture(detail ? null : boards)
+}
+
+async function encodeMaps(id, doc, detail) {
+  for (const texture of doc.getRoot().listTextures()) {
+    const name = texture.getName()
+    const normal = doc
+      .getGraph()
+      .listParentEdges(texture)
+      .some((edge) => edge.getName() === 'normalTexture')
+    const lettering = /letter|herald|board/i.test(name)
+    if (detail && lettering) throw new Error(`${id}: ${name} belongs in the base file`)
+    const size = id === 'hopper' ? 1024 : 2048
+    const full = normal || name === 'Lining' ? size / 2 : size
+    const limit = lettering ? (id === 'northern' ? 1024 : 512) : detail ? full : full / 2
+    const image = texture.getImage()
+    if (!image || texture.getMimeType() !== 'image/png')
+      throw new Error(`${id}: expected embedded PNG for ${name}`)
+    const encoded = await encodeToKTX2(image, {
+      isUASTC: normal,
+      isNormalMap: normal,
+      isPerceptual: !normal,
+      isSetKTX2SRGBTransferFunc: !normal,
+      needSupercompression: true,
+      generateMipmap: true,
+      qualityLevel: 255,
+      imageDecoder: async (bytes) => {
+        const { data, info } = await sharp(bytes)
+          .resize({ width: limit, height: limit, fit: 'inside', withoutEnlargement: true })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+        return { data, width: info.width, height: info.height }
+      },
+    })
+    const header = KTX.read(encoded)
+    const edge = Math.max(header.pixelWidth, header.pixelHeight)
+    const [format] = header.dataFormatDescriptor
+    if (
+      edge > limit ||
+      header.levels.length !== Math.floor(Math.log2(edge)) + 1 ||
+      header.supercompressionScheme !==
+        (normal ? KTX.KHR_SUPERCOMPRESSION_ZSTD : KTX.KHR_SUPERCOMPRESSION_BASISLZ) ||
+      format.colorModel !== (normal ? KTX.KHR_DF_MODEL_UASTC : KTX.KHR_DF_MODEL_ETC1S) ||
+      format.transferFunction !== (normal ? KTX.KHR_DF_TRANSFER_LINEAR : KTX.KHR_DF_TRANSFER_SRGB)
+    )
+      throw new Error(
+        `${id}: unexpected KTX2 dimensions, mip chain, encoding or transfer function for ${name}`,
+      )
+    texture.setImage(encoded).setMimeType('image/ktx2')
+  }
+  if (doc.getRoot().listTextures().length) doc.createExtension(KHRTextureBasisu).setRequired(true)
+}
+
+async function partition(id, doc, detail, original) {
+  for (const node of doc.getRoot().listNodes()) {
+    if (node.getMesh() && (level(node.getName()) === 'Full') !== detail) node.dispose()
+  }
+  bindAtlases(id, doc, detail)
+  await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepSolidTextures: true }))
+  prepareGeometry(doc)
+  await doc.transform(reorder({ encoder: MeshoptEncoder }))
+  assert.deepEqual(rig(doc), original, `${id}: changed pivot, parent or transform`)
+  await encodeMaps(id, doc, detail)
+  return io.writeBinary(doc)
+}
+
+export async function pack(id, source, destination) {
+  await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready])
+  const input = await readFile(source)
+  const baseDoc = await io.readBinary(input)
+  const detailDoc = await io.readBinary(input)
+  validateInput(id, baseDoc)
+  const original = rig(baseDoc)
+  const base = await partition(id, baseDoc, false, original)
+  const detail = await partition(id, detailDoc, true, original)
+  await mkdir(destination, { recursive: true })
+  await writeFile(join(destination, `${id}.glb`), base)
+  await writeFile(join(destination, `${id}-detail.glb`), detail)
+  return [base, detail].map((bytes) => createHash('sha256').update(bytes).digest('hex'))
+}
+
+if (import.meta.main) {
+  const { values, positionals } = parseArgs({
+    options: { fixture: { type: 'boolean' }, preview: { type: 'boolean' } },
+    allowPositionals: true,
+  })
+  if (values.fixture) {
+    const { fixture } = await import('./pack-fixture.mjs')
+    await fixture(pack)
+  } else {
+    const preview = join(root, 'output/stock/preview')
+    const rawDir = join(values.preview ? preview : join(root, 'output/stock'), 'raw')
+    const outDir = values.preview ? preview : join(root, 'public/stock')
+    const names = positionals.length
+      ? positionals
+      : (await readdir(rawDir))
+          .filter((f) => f.endsWith('.glb'))
+          .map((f) => f.slice(0, -4))
+          .sort()
+    if (!names.length) throw new Error(`no raw GLBs found in ${rawDir}`)
+    for (const id of names) {
+      if (!/^[a-z][a-z0-9]*$/.test(id)) throw new Error(`Invalid stock id: ${id}`)
+      const hashes = await pack(id, join(rawDir, `${id}.glb`), outDir)
+      console.log(`${id}: ${hashes.join(' ')}`)
+    }
+  }
+}

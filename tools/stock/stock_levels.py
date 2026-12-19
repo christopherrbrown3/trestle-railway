@@ -1,8 +1,7 @@
 """Assemble stock exports without welding vertices across pivots or finishes.
 
-The base scene owns every transform. The optional detail file is a library of
-mesh children in their existing pivot-local coordinates. Its scene roots are
-attached by name, e.g. MainRodL_Alloy belongs under MainRodL in the base.
+The raw scene owns one rig and all three sets of pivot-local meshes. The
+original direct builds can also produce the separate packed mesh libraries.
 """
 from copy import deepcopy
 import json
@@ -37,6 +36,8 @@ def finish_map(basisu, folder):
     image.file_format = "PNG"
     image.save()
     bpy.data.images.remove(image)
+    if basisu is None:
+        return source.read_bytes()
     subprocess.run([basisu,"-ktx2","-no_multithreading","-mipmap","-mip_srgb",
                     "-no_alpha","-q","180","-file",str(source),"-output_file",str(dest)],
                    check=True)
@@ -88,18 +89,22 @@ class Export:
 
 class Package:
     """Small glTF writer for the indexed, unskinned stock exporter."""
-    def __init__(self, source, texture, rig):
+    def __init__(self, source, texture, rig, *, png=False, compress=True):
         self.bin = bytearray()
+        self.png = png
+        self.compress = compress and not png
         self.settings = {"gltf_meshopt_extension":MESHOPT}
         self.doc = dict(asset=source.data["asset"],scene=0,scenes=[{"nodes":[]}],
-                        meshes=[],nodes=[],accessors=[],bufferViews=[],buffers=[
-                            {"byteLength":0},
-                            {"byteLength":0,"extensions":{MESHOPT:{"fallback":True}}}],
-                        extensionsUsed=[BASIS,MESHOPT],extensionsRequired=[BASIS,MESHOPT],
+                        meshes=[],nodes=[],accessors=[],bufferViews=[],buffers=[{"byteLength":0}],
                         materials=deepcopy(source.data["materials"]),samplers=source.data["samplers"],
-                        textures=[{"sampler":0,"extensions":{BASIS:{"source":0}}}])
-        self.doc["images"] = [{"bufferView":0,"mimeType":"image/ktx2","name":"Tinplate"}]
-        self.doc["bufferViews"].append(self.append(texture))
+                        images=[],textures=[])
+        if not png:
+            extensions = [BASIS]
+            if self.compress:
+                extensions.append(MESHOPT)
+                self.doc["buffers"].append({"byteLength":0,"extensions":{MESHOPT:{"fallback":True}}})
+            self.doc["extensionsUsed"] = self.doc["extensionsRequired"] = extensions
+        self.add_image("Tinplate",texture)
         for material in self.doc["materials"]:
             paint = material["pbrMetallicRoughness"]
             if "baseColorTexture" in paint:
@@ -112,6 +117,18 @@ class Package:
                 self.doc["nodes"].append(dict(node))
             for name,(parent,_) in source.rig.items():
                 self.attach(parent,self.pivots[name])
+
+    def add_image(self, name, data):
+        index = len(self.doc["images"])
+        texture = {"sampler":0}
+        if self.png:
+            texture["source"] = index
+        else:
+            texture["extensions"] = {BASIS:{"source":index}}
+        self.doc["textures"].append(texture)
+        self.doc["images"].append(dict(name=name,mimeType="image/png" if self.png else "image/ktx2",
+                                       bufferView=len(self.doc["bufferViews"])))
+        self.doc["bufferViews"].append(self.append(data))
 
     def attach(self, parent, index):
         if parent is None or not self.pivots:
@@ -134,6 +151,18 @@ class Package:
         stride = len(raw)//count
         if a.get("byteOffset",0) or "byteStride" in view or len(raw)!=stride*count:
             raise ValueError("Expected one tightly packed accessor per stock buffer view")
+        if not self.compress:
+            out = self.append(raw)
+        else:
+            out = self.compressed_view(raw,a,attribute,stride)
+        out["target"] = view["target"]
+        a["bufferView"] = len(self.doc["bufferViews"])
+        self.doc["bufferViews"].append(out)
+        self.doc["accessors"].append(a)
+        return len(self.doc["accessors"])-1
+
+    def compressed_view(self, raw, a, attribute, stride):
+        count = a["count"]
         filter_name = None
         indices = attribute=="indices"
         if indices:
@@ -165,11 +194,7 @@ class Package:
             fallback["byteLength"] += (len(raw)+3)//4*4
         else:
             out = self.append(raw)
-        out["target"] = view["target"]
-        a["bufferView"] = len(self.doc["bufferViews"])
-        self.doc["bufferViews"].append(out)
-        self.doc["accessors"].append(a)
-        return len(self.doc["accessors"])-1
+        return out
 
     def add(self, source, suffix):
         # Front and rear instances of the same truck still share one geometry.
@@ -186,6 +211,13 @@ class Package:
             self.attach(parent,len(self.doc["nodes"]))
             self.doc["nodes"].append(dict(name=name,mesh=seen[index]))
 
+    def combined(self, full, mid, far):
+        """All source levels have already passed their author's rig and budget checks."""
+        self.add(full,"")
+        self.add(mid,"_Mid")
+        self.add(far,"_Far")
+        return self.encode()
+
     def encode(self):
         self.doc["buffers"][0]["byteLength"] = len(self.bin)
         header = json.dumps(self.doc,separators=(",",":"),allow_nan=False).encode()
@@ -196,7 +228,7 @@ class Package:
                 struct.pack("<I4s",len(self.bin),b"BIN\0")+self.bin)
 
 
-def assemble(kind, files, texture, budgets, material_limit):
+def assemble(kind, files, texture, budgets, material_limit, *, raw=False):
     full,mid,far = [Export(path,b) for path,b in zip(files,budgets,strict=True)]
     if not full.rig==mid.rig==far.rig:
         raise ValueError(f"{kind} changed a pivot, marker or parent between levels")
@@ -204,6 +236,9 @@ def assemble(kind, files, texture, budgets, material_limit):
         raise ValueError(f"{kind} changes finishes between packages")
     if len(full.finishes)>material_limit:
         raise ValueError(f"{kind} exceeds {material_limit} materials")
+    if raw:
+        scene = Package(full,texture,True,png=True)
+        return {f"{kind}.glb":scene.combined(full,mid,far)}
     base = Package(full,texture,True)
     base.add(mid,"_Mid")
     base.add(far,"_Far")
