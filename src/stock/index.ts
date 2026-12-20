@@ -259,30 +259,7 @@ export class VehicleModel {
     this.shadow.userData.gaugeWarp = this.gaugeWarp
     this.shadow.onBeforeCompile = warpChassis
     this.root.traverse((item) => {
-      if (!(item instanceof Mesh)) return
-      const finish = item.material.name
-      if (finish === 'Glass' || finish === 'DialGlass') {
-        item.material.depthWrite = false
-        item.material.envMapIntensity = 1.45
-      } else {
-        item.castShadow = true
-        item.receiveShadow = true
-      }
-      if (finish === 'Chassis') {
-        let warped = this.chassis.get(item.material)
-        if (!warped) {
-          warped = item.material.clone() as MeshStandardMaterial
-          warped.userData.gaugeWarp = this.gaugeWarp
-          warped.onBeforeCompile = warpChassis
-          this.chassis.set(item.material, warped)
-        }
-        item.material = warped
-        item.customDepthMaterial = this.shadow
-      }
-      if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
-        item.material = this.finishes.get(finish) ?? item.material.clone()
-        this.finishes.set(finish, item.material)
-      }
+      if (item instanceof Mesh) this.adopt(item)
     })
     // Only the Swiss cabs carry the jewelled panel. T8 drives the American cabs.
     if (this.body.getObjectByName('ToggleP_Alloy')) this.panel = new CabPanel(this.body)
@@ -313,6 +290,40 @@ export class VehicleModel {
     this.setPassengers(0)
     this.setLights(false)
     this.setInterior(0.35)
+  }
+
+  /**
+   * Give a mesh under one of this car's pivots the car's own finishes: its cloned livery,
+   * lamps and interior, and the running gear warped to its layout's rails in light and in
+   * shadow. The constructor dresses the file's meshes; a detail level grafted onto the
+   * pivots later is dressed the same way, so every level follows the rails.
+   */
+  adopt(item: Mesh) {
+    const material = item.material as MeshStandardMaterial
+    const finish = material.name
+    if (finish === 'Glass' || finish === 'DialGlass') {
+      material.depthWrite = false
+      material.envMapIntensity = 1.45
+    } else {
+      item.castShadow = true
+      item.receiveShadow = true
+    }
+    if (finish === 'Chassis' && material.userData.gaugeWarp !== this.gaugeWarp) {
+      let warped = this.chassis.get(material)
+      if (!warped) {
+        warped = material.clone()
+        warped.userData.gaugeWarp = this.gaugeWarp
+        warped.onBeforeCompile = warpChassis
+        this.chassis.set(material, warped)
+      }
+      item.material = warped
+      item.customDepthMaterial = this.shadow
+    }
+    if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
+      const own = this.finishes.get(finish) ?? material.clone()
+      item.material = own
+      this.finishes.set(finish, own)
+    }
   }
 
   /** The lateral warp this car's running gear follows on its layout (plan 2.5). */

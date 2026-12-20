@@ -254,3 +254,42 @@ test('the rods, crossheads, valve gear and their markers move by the gauge shift
   }
   model.dispose()
 })
+
+test('a detail level grafted onto the pivots of a car follows the same rails and level switch', async () => {
+  const base = await stockFile('northern.glb')
+  const detail = await stockFile('northern-detail.glb')
+  const model = new VehicleModel('northern', base)
+  model.setGauge('metre')
+  // Graft each full mesh onto the matching pivot of this car, as the level picker will.
+  const grafts: Mesh[] = []
+  detail.traverse((item) => {
+    if (item instanceof Mesh && item.parent) grafts.push(item)
+  })
+  for (const item of grafts) {
+    const copy = item.clone()
+    const pivot = model.root.getObjectByName(item.parent?.name ?? '')
+    assert.ok(pivot, item.name)
+    pivot.add(copy)
+    model.adopt(copy)
+    model.adopt(copy)
+  }
+  model.setLevel('full')
+  assert.deepEqual(model.levels(), ['full', 'middle', 'far'])
+  const lit = new Set<Material>()
+  model.root.traverse((item) => {
+    if (!(item instanceof Mesh)) return
+    assert.equal(item.visible, !/_(Mid|Far)$/.test(item.name), item.name)
+    if (item.material.name !== 'Chassis') return
+    // Every level's running gear reads this car's warp, in light and in shadow.
+    assert.equal(
+      item.material.userData.gaugeWarp,
+      (item.customDepthMaterial as Material).userData.gaugeWarp,
+    )
+    lit.add(item.material)
+  })
+  const uniforms = new Set([...lit].map((material) => material.userData.gaugeWarp))
+  assert.equal(uniforms.size, 1)
+  // Adopting a mesh twice keeps its material: one warped Chassis per source material.
+  assert.ok(lit.size <= 2, `${lit.size} warped materials`)
+  model.dispose()
+})
