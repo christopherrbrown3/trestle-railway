@@ -14,7 +14,12 @@ export type Run = {
   limit: number
 }
 
-export type VehiclePose = Sample & { vehicle: Vehicle; front: Sample; rear: Sample }
+/**
+ * A vehicle on its rails. `position` is the model origin, midway between the two body
+ * pivots `front` and `rear`, and `tangent` follows their chord. `trucks` are the extra
+ * guided trucks of `STOCK`, in its order, each on the rails beneath its place on the body.
+ */
+export type VehiclePose = Sample & { vehicle: Vehicle; front: Sample; rear: Sample; trucks: Sample[] }
 export type Occupied = { track: string; from: number; to: number }
 
 function edge(sections: Section[], sign: Sign) {
@@ -155,12 +160,13 @@ export function trainPoses(graph: RailGraph, train: Train): VehiclePose[] {
   const sample = (x: number) => graph.sample(cursorAt(sections[locate(sections, x)], x))
   let coupler = nose
   return train.vehicles.map((vehicle) => {
-    const { length, wheelbase } = STOCK[vehicle]
-    const center = coupler - length / 2
+    const { length, wheelbase, offset = 0, trucks = [] } = STOCK[vehicle]
+    // The pivots straddle the model origin, which sits `offset` ahead of the length centre.
+    const origin = coupler - length / 2 + offset
     coupler -= length
     let half = wheelbase / 2
-    let front = sample(center + half)
-    let rear = sample(center - half)
+    let front = sample(origin + half)
+    let rear = sample(origin - half)
     // The wheelbase is a rigid chord. Solve symmetrically for the slightly
     // longer distance along curved rails using the two end tangents.
     for (let iteration = 0; iteration < 4; iteration++) {
@@ -173,11 +179,26 @@ export function trainPoses(graph: RailGraph, train: Train): VehiclePose[] {
       const next = half + error / slope
       if (next < wheelbase / 2 || next > length / 2) break
       half = next
-      front = sample(center + half)
-      rear = sample(center - half)
+      front = sample(origin + half)
+      rear = sample(origin - half)
     }
     const position = lerp(front.position, rear.position, 0.5)
     const tangent = unit(subtract(front.position, rear.position))
-    return { vehicle, position, tangent, front, rear }
+    // Each extra truck rides the rails where its pin on the body centre line projects, so
+    // on a curve it swings out from under the frame as a pilot truck does.
+    const extra = trucks.map((x) => {
+      let along = origin + x
+      let truck = sample(along)
+      for (let iteration = 0; iteration < 4; iteration++) {
+        const error = x - dot(subtract(truck.position, position), tangent)
+        if (Math.abs(error) < 1e-8) break
+        const slope = dot(truck.tangent, tangent)
+        if (!(slope > 0)) break
+        along += error / slope
+        truck = sample(along)
+      }
+      return truck
+    })
+    return { vehicle, position, tangent, front, rear, trucks: extra }
   })
 }
