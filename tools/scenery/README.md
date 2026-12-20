@@ -1,0 +1,33 @@
+# Laurel Gap coal tipple
+
+The [B6 model](../../docs/expansions/appalachian.md) is one fixed structure. Its riveted bents support two loading pockets, a picking floor, an inclined belt and a taller screen house. The corrugated iron, upper windows and open steelwork take cues from [Nuttallburg](https://www.nps.gov/neri/learn/historyculture/nuttallburg.htm). All geometry, finishes and lettering are original. The stock workshop supplies the engraving alphabet, fittings, primitives, vertex occlusion bake and glTF assembly.
+
+## Fit and loading
+
+Use the identity `Tipple` pivot at rail top, with the straight siding along X, Y up and the conveyor facing +Z. The model fits the 14 × 12 m site, rises 17.81 m above the rail and extends 0.80 m below it to seat the footings. Keep the track level across the site. All three levels leave the standard 2.6 m half-width clear up to 5.6 m. K3 owns snapping and the village loader.
+
+Show one pair of meshes at a time. Start with `Tipple_Satin_Mid` and `Tipple_Glow_Mid` from `public/village/tipple.glb`. Select the `_Far` pair in the distance. Phones on Auto and all Economy views can stay on that file. For full detail, `tipple-detail.glb` repeats the pivot and supplies the two meshes without suffixes. Both files use meshopt, quantized normals and colours, and one mipmapped ETC1S sheet. The `Glow` material shares the colour map as an emissive mask. The bench varies its emissive intensity from 0 in daylight to 27 at night, multiplied by the warm glTF factor. There are no light nodes.
+
+## Build from the repository root
+
+Use Blender 5.2.1 LTS and the locked npm dependencies. On macOS, substitute `/Applications/Blender.app/Contents/MacOS/Blender` for `blender`. Run the build and pack steps twice and compare the printed SHA-256 values.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/scenery/build.py
+node tools/scenery/pack.mjs
+node --test test/assets.test.ts
+npm run verify
+```
+
+The editable full scene and raw three-level export stay in `output/scenery/`. The packer writes just the two village GLBs. The asset test decodes each level, checks the named finishes and maps, tests whole triangles against the siding envelope, and compares outside extents every five degrees. The middle and far build limits of 7,000 and 3,000 triangles are local targets inside the 14,000-triangle B6 ceiling.
+
+## Inspect privately
+
+```sh
+node tools/scenery/review.mjs webkit --standin
+node tools/scenery/review.mjs webkit
+node tools/scenery/review.mjs webkit --base
+node scripts/review-shots.mjs webkit --world twin --label b6
+```
+
+The first three commands use the app's renderer and flat bench. They save images and camera records under `output/review/b6/<short-sha>/webkit/`. The stand-in is the current procedural village piece. The second command loads the actual GLBs with local Three.js decoders at 1600 × 1000 on Studio. The working and night views add a temporary straight section of rail and the B5 hopper for scale. The base check uses an 844 × 390 desktop viewport on Economy and verifies that the only model fetched is the base tipple. This is a loader fixture, independent of K3 and physical phone testing. The standard twin cameras check the existing scene, which has no tipple placement.

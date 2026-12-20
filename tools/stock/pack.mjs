@@ -217,7 +217,7 @@ async function encodeMaps(id, doc, detail) {
       .some((edge) => edge.getName() === 'normalTexture')
     const lettering = /letter|herald|board/i.test(name)
     if (detail && lettering) throw new Error(`${id}: ${name} belongs in the base file`)
-    const size = id === 'hopper' ? 1024 : 2048
+    const size = id === 'tipple' ? 512 : id === 'hopper' ? 1024 : 2048
     const full = normal || name === 'Lining' ? size / 2 : size
     const limit = lettering ? (id === 'northern' ? 1024 : 512) : detail ? full : full / 2
     const image = texture.getImage()
