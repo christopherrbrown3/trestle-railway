@@ -1,6 +1,7 @@
 import { check, checkPoint, lerp, subtract } from '../rail/geometry.ts'
 import {
   type Cursor,
+  GAUGES,
   occupancy,
   type Point,
   RailGraph,
@@ -11,7 +12,7 @@ import {
   type Track,
 } from '../rail/index.ts'
 import type { Layout } from '../world/types.ts'
-import { joinCrossings, type Railway } from './rail-crossings.ts'
+import { bridgeSpacing, joinCrossings, type Railway } from './rail-crossings.ts'
 import { horizontal, measureRail, offset, type RailOptions, shape } from './rail-curves.ts'
 
 export type { RailOptions } from './rail-curves.ts'
@@ -52,7 +53,8 @@ export function snapRail(layout: Layout, p: Point, tolerance = 2, grid = 0): Rai
     function consider(spot: RailSpot, distance: number) {
       if (distance > radius + 1e-8) return
       if (best) {
-        const levels = Math.abs(best.point.y - spot.point.y) >= 5.6 - 1e-6
+        const levels =
+          Math.abs(best.point.y - spot.point.y) >= GAUGES[layout.gauge ?? 'metre'].clearHeight - 1e-6
         const height = Math.abs(position.y - spot.point.y) - Math.abs(position.y - best.point.y)
         if (levels && Math.abs(height) > 1e-6) {
           if (height > 0) return
@@ -100,7 +102,7 @@ function begin(layout: Layout): Railway {
     ids.add(id)
     return id
   }
-  return { network, trains, newId, warnings: new Set() }
+  return { network, trains, newId, warnings: new Set(), profile: GAUGES[layout.gauge ?? 'metre'] }
 }
 
 function publish(layout: Layout, draft: Railway) {
@@ -169,15 +171,16 @@ function fitTrains(graph: RailGraph, draft: Railway) {
 }
 
 function finish(layout: Layout, draft: Railway, ids: string[], preview?: RailPreview) {
-  const { network, warnings } = draft
+  const { network, warnings, profile } = draft
   const graph = new RailGraph(network)
   for (const id of ids) {
-    const stats = measureRail(graph.span(id), warnings)
+    const stats = measureRail(graph.span(id), warnings, profile)
     if (preview) Object.assign(preview, stats)
     for (const p of stats.points) {
       const gap = Math.min(layout.width / 2 - Math.abs(p.x), layout.depth / 2 - Math.abs(p.z))
       check(gap >= -1e-6, 'Keep the entire track on the board.')
-      if (gap < 2.2) warnings.add('Close to the board edge. Allow 2.2 m on each side of the track.')
+      if (gap < profile.clear - 1e-6)
+        warnings.add(`Close to the board edge. Allow ${profile.clear} m on each side of the track.`)
     }
   }
   fitTrains(graph, draft)
@@ -306,8 +309,9 @@ export function setRailStructure(layout: Layout, trackId: string, structure: Str
   const draft = begin(layout)
   check(['ground', 'bridge', 'tunnel'].includes(structure), 'Choose ground, bridge or tunnel.')
   trackOf(draft, trackId).structure = structure
+  if (structure === 'bridge') bridgeSpacing(draft, new RailGraph(draft.network), trackId)
   publish(layout, draft)
-  return []
+  return [...draft.warnings]
 }
 
 export function removeRail(layout: Layout, trackId: string): string[] {
@@ -351,12 +355,13 @@ export function addRailTemplate(
   check([w, d, yaw].every(Number.isFinite) && w > 0 && d > 0, 'Choose a positive width and depth.')
   const cos = Math.cos(yaw),
     sin = Math.sin(yaw)
+  const margin = 2 * draft.profile.clear
   const scale =
     width === undefined && depth === undefined
       ? Math.min(
           1,
-          (layout.width - 4.4) / (w * Math.abs(cos) + d * Math.abs(sin)),
-          (layout.depth - 4.4) / (w * Math.abs(sin) + d * Math.abs(cos)),
+          (layout.width - margin) / (w * Math.abs(cos) + d * Math.abs(sin)),
+          (layout.depth - margin) / (w * Math.abs(sin) + d * Math.abs(cos)),
         )
       : 1
   const straight = Math.max(w - d, 0.4 * w) * scale

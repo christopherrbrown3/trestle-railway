@@ -84,6 +84,61 @@ test('preview, grade and commit agree without changing the original layout durin
   assert.equal(world.network.tracks[0].structure, 'bridge')
 })
 
+test('tight-curve and board-edge notes use each layout gauge profile', () => {
+  for (const [gauge, warn] of [
+    ['metre', false],
+    ['standard', true],
+  ] as const) {
+    const world = emptyLayout()
+    world.gauge = gauge
+    // The midpoint radius is 37.5 m. The nearer end is 2.4 m from the board edge.
+    const end = world.width / 2 - 2.4
+    const a = free(end - 60, 0),
+      b = free(end, 0)
+    const preview = previewRail(world, a, b, { bow: 12 })
+    assert.equal(preview.error, undefined)
+    assert.equal(
+      preview.warnings.some((note) => note.startsWith('Tight bend.')),
+      warn,
+    )
+    assert.equal(
+      preview.warnings.some((note) => note.includes('2.6 m')),
+      warn,
+    )
+    assert.deepEqual(addRail(world, a, b, { bow: 12 }).warnings, preview.warnings)
+    assert.equal(world.network.tracks.length, 1)
+  }
+  const legacy = emptyLayout()
+  const end = legacy.width / 2 - 2
+  const tight = addRail(legacy, free(end - 20, 0), free(end, 0), { bow: 5 })
+  assert.match(tight.warnings.join(' '), /Tight bend.*16 m.*board edge.*2.2 m/)
+})
+
+test('parallel centres and paired bridge decks produce soft spacing notes only', () => {
+  for (const [gauge, centres] of [
+    ['metre', 4.4],
+    ['standard', 5],
+  ] as const) {
+    const world = emptyLayout()
+    world.gauge = gauge
+    addRail(world, free(-80, 0), free(80, 0), { structure: 'bridge' })
+    const notes = (gap: number, y = 5.51) =>
+      previewRail(world, free(-50, gap, y), free(50, gap, y), { structure: 'bridge' }).warnings
+    assert.deepEqual(notes(8), [])
+    assert.deepEqual(notes(6, 12), [])
+    assert.match(notes(7.9)[0], /Bridge tracks.*8 m/)
+    assert.deepEqual(previewRail(world, free(-50, centres), free(50, centres)).warnings, [])
+    const close = addRail(world, free(-50, centres - 0.1), free(50, centres - 0.1))
+    assert.ok(close.warnings[0].includes(`${centres} m`))
+    const changed = setRailStructure(world, close.tracks[0], 'bridge')
+    assert.match(changed[0], /Bridge tracks.*8 m/)
+    assert.equal(world.network.tracks.length, 2)
+    assert.equal(world.network.tracks[1].structure, 'bridge')
+    const adjacent = addRail(world, free(-40, -7), free(40, -7), { structure: 'bridge' })
+    assert.deepEqual(adjacent.warnings, changed)
+  }
+})
+
 test('signed bows, elevated through points and automatic tangent joins', () => {
   const world = emptyLayout()
   const {

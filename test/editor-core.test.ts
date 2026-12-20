@@ -161,6 +161,30 @@ test('buildings stay clear of track and face a nearby line', () => {
   assert.throws(() => changePiece(layout, field, bench.id, { scale: 9 }), /quarter to four/)
 })
 
+test('scenery clears the gauge at the footprint edge, with room for station platforms', () => {
+  for (const [gauge, clear, platform] of [
+    ['metre', 2.2, 2.2],
+    ['standard', 2.6, 1.75],
+  ] as const) {
+    const layout = emptyLayout()
+    layout.gauge = gauge
+    line(layout, [-150, 0], [150, 0])
+    const { graph, field } = world(layout)
+    for (const [kind, gap] of [
+      ['lamp', clear],
+      ['church', 2.6], // The church keeps its own larger setback on metre gauge.
+      ['platform', platform],
+      ['depot', platform],
+    ] as const) {
+      const z = SCENERY[kind].half[1] + gap
+      const piece = placePiece(layout, field, graph, { kind, x: 0, z, yaw: 0 })
+      assert.equal(siteProblem(layout, field, piece), undefined)
+      assert.throws(() => changePiece(layout, field, piece.id, { z: z - 0.05 }), /track/)
+      assert.throws(() => placePiece(layout, field, graph, { kind, x: 0, z: 1, yaw: 0 }), /track/)
+    }
+  }
+})
+
 test('the shipped scenery passes the placement rules it was designed with', () => {
   const layout = lichtensee()
   const { field } = world(layout)

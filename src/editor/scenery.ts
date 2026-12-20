@@ -1,5 +1,6 @@
 import { check } from '../rail/geometry.ts'
 import type { Point, RailGraph } from '../rail/index.ts'
+import { GAUGES } from '../rail/types.ts'
 import { villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, PI, sin } from '../world/math.ts'
@@ -262,6 +263,13 @@ function freeId(layout: Layout, prefix: string) {
 /** Readable reason a piece cannot stand here, or nothing. Uses the live 1 m field. */
 export function siteProblem(layout: Layout, field: Field, piece: Placement) {
   const info = SCENERY[piece.kind]
+  const profile = GAUGES[layout.gauge ?? 'metre']
+  // A platform or the depot's integral platform reaches the train. Elsewhere
+  // keep the larger of the rolling clearance and the piece's own setback.
+  const clear =
+    piece.kind === 'platform' || piece.kind === 'depot'
+      ? profile.platform
+      : max(profile.clear, info.clear)
   const corners = footprint(piece)
   const hw = layout.width / 2,
     hd = layout.depth / 2
@@ -280,7 +288,8 @@ export function siteProblem(layout: Layout, field: Field, piece: Placement) {
         z = piece.z - lx * s + lz * c
       // Tree crowns overhang. Only the trunk and lower branches need clearance.
       const reach = isTree(piece.kind) ? hypot(lx, lz) * 0.6 : 0
-      if (field.at(x, z, field.rail) + reach < info.clear)
+      // Allow for roundoff at an exact edge, e.g. Lichtensee's 2.2 m platform.
+      if (field.at(x, z, field.rail) + reach < clear - 1e-6)
         return info.group === 'buildings'
           ? 'Keep buildings clear of the track.'
           : 'Too close to the track.'

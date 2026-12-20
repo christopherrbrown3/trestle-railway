@@ -1,13 +1,23 @@
-import { BoxGeometry, Color, Group, Vector2 } from 'three'
-import { GAUGE, type Network, type Point } from '../rail/types.ts'
-import type { Alignment } from '../world/field.ts'
+import { BoxGeometry, Color, CylinderGeometry, Group, Quaternion, Vector2, type Vector3 } from 'three'
+import type { GaugeProfile, Network, Point } from '../rail/types.ts'
+import type { Alignment, Field } from '../world/field.ts'
 import { cos, max, min, PI, random, smooth } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
 import type { Maps } from './materials.ts'
-import { at, Batch, type Frame, material, Surface } from './parts.ts'
+import { at, Batch, type Frame, material, Surface, X, Y } from './parts.ts'
 
-const width = GAUGE / 2 + 0.034
-const steel = 0xc3c4bd
+const halfHead = 0.035
+// Half-width and height of the head, web and foot, including the rolled edges.
+const section = [
+  [halfHead - 0.005, 0],
+  [halfHead, -0.005],
+  [halfHead, -0.041],
+  [0.019, -0.046],
+  [0.019, -0.112],
+  [0.074, -0.132],
+  [0.074, -0.149],
+] as const
+const steel = 0xd8d8d1
 const rust = 0x715043
 const dark = 0x3f3b33
 
@@ -37,15 +47,16 @@ function extrusion(
 }
 
 function railSection(web: Surface, cap: Surface, a: Frame, b: Frame, f: number, shade: number) {
-  const head = new Color(steel).multiplyScalar(shade)
+  const bright = new Color(steel).multiplyScalar(shade)
   const iron = new Color(rust).multiplyScalar(shade)
   // Bright rolled rail heads stand proud of the darker web and flared foot.
-  extrusion(cap, a, b, f + 0.035, 0, f - 0.035, 0, 0, 1, head)
-  for (const s of [-1, 1]) {
-    extrusion(web, a, b, f + s * 0.035, 0, f + s * 0.035, -0.041, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.019, -0.039, f + s * 0.019, -0.112, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.019, -0.112, f + s * 0.074, -0.132, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.074, -0.132, f + s * 0.074, -0.149, 0, 1, iron)
+  const flat = section[0][0]
+  extrusion(cap, a, b, f + flat, 0, f - flat, 0, 0, 1, bright)
+  for (let i = 1; i < section.length; i++) {
+    const [r, y] = section[i - 1]
+    const [q, h] = section[i]
+    for (const s of [-1, 1])
+      extrusion(i === 1 ? cap : web, a, b, f + s * r, y, f + s * q, h, 0, 1, i === 1 ? bright : iron)
   }
 }
 /**
@@ -130,28 +141,99 @@ function mast(masts: Batch, t: Frame, side: number) {
   }
   masts.put(at(t, side, 1.56), 0.19, 0.45, 0.18, 0xe8dcc2, t.rotation)
 }
-function buffer(blocks: Batch, t: Frame) {
+function buffer(blocks: Batch, web: Surface, t: Frame, width: number, beam: number) {
   for (const k of [-1, 1]) {
+    // Close the cut face of each rail under the stop.
+    const f = k * width
+    for (let i = 1; i < section.length; i++) {
+      const [r, y] = section[i - 1]
+      const [q, h] = section[i]
+      web.face(at(t, f - r, y), at(t, f + r, y), at(t, f + q, h), at(t, f - q, h), 0, 1, 0, 1, rust)
+    }
     blocks.bar(at(t, k * width, -0.1, 0.14), at(t, k * width, 0.88, 0.14), 0.13, dark)
     blocks.bar(at(t, k * width, -0.1, 1.32), at(t, k * width, 0.88, 0.14), 0.1, dark)
   }
-  blocks.put(at(t, 0, 0.8, 0.14), 0.21, 0.32, 2.05, 0xa42b21, t.rotation)
-  for (const x of [-0.76, 0, 0.76])
+  blocks.put(at(t, 0, 0.8, 0.14), 0.21, 0.32, beam, 0xa42b21, t.rotation)
+  for (const x of [-0.37 * beam, 0, 0.37 * beam])
     blocks.put(at(t, x, 0.8, 0.14), 0.23, 0.326, 0.24, 0xf9efd8, t.rotation)
 }
 
-export function buildRail(network: Network, graph: Alignment, maps: Maps, electrified = true) {
+/** Planked road surface just below rail level, with a flangeway on each inside face. */
+function crossing(planks: Batch, t: Frame, profile: GaugeProfile, step: number) {
+  const outer = profile.gauge / 2 + 2 * halfHead + 0.02
+  const width = profile.ballastTop - outer
+  const run = profile.ballastToe + 0.25 - profile.ballastTop
+  const rise = 0.51
+  for (const shift of [-step / 4, step / 4]) {
+    const atDeck = (z: number, w: number) =>
+      planks.put(at(t, z, -0.11, shift), step / 2 - 0.01, 0.19, w, 0xd7c4a9, t.rotation)
+    atDeck(0, profile.gauge - 0.16)
+    for (const side of [-1, 1]) {
+      atDeck(side * (outer + width / 2), width)
+      // Continue down the shoulder until the outer edge meets the road.
+      const slope = new Quaternion().setFromAxisAngle(X, side * Math.atan2(rise, run))
+      planks.put(
+        at(t, side * (profile.ballastTop + run / 2), -0.11 - rise / 2, shift),
+        step / 2 - 0.01,
+        0.19,
+        Math.hypot(run, rise) + 0.1,
+        0xc7b9a2,
+        t.rotation.clone().multiply(slope),
+      )
+    }
+  }
+}
+
+/** Vary the patch of oak along the grain and taper a fine split in from each sawn end. */
+function timberFinish(maps: Maps) {
+  const wood = material({ map: maps.oak })
+  wood.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 timber;\n' +
+      shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+       float seed = fract(dot(instanceMatrix[3].xz, vec2(.273, .379)));
+       vMapUv += vec2(seed, fract(seed * 7.9));
+       timber = vec3(position.xz, seed);`,
+      )
+    shader.fragmentShader =
+      'varying vec3 timber;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+       float end = .5 - abs(timber.y);
+       float split = abs(timber.x + .58*(timber.z-.5) + .013*sin(end*205.));
+       float taper = .022 * (1. - smoothstep(0., .035 + .08*timber.z, end));
+       diffuseColor.rgb *= .32 + .68*smoothstep(0., .008, split - taper + .008);`,
+      )
+  }
+  return wood
+}
+
+export function buildRail(field: Field, graph: Alignment, maps: Maps) {
+  const { layout, profile } = field
+  const { network } = layout
+  const timber = layout.gauge === 'standard'
+  const electrified = profile.catenary.includes(layout.land)
+  // Gauge is measured between the inner faces of the heads.
+  const rail = profile.gauge / 2 + halfHead
+  const { ballastTop: top, ballastToe: toe } = profile
+  const run = toe - top
   const root = new Group()
   const web = new Surface(),
     cap = new Surface(),
     ballast = new Surface()
   const sleepers = new Batch(),
+    planks = new Batch(),
     clips = new Batch(),
+    spikes = timber ? new Batch() : undefined,
     metal = new Batch(),
     wires = new Batch()
   const rng = random(701)
+  let hasCrossing = false
   const degrees = new Map<string, number>()
-  const seen = new Set<string>()
+  const switchTies = new Map<string, Vector3[]>()
   for (const track of network.tracks)
     for (const id of [track.a, track.b]) degrees.set(id, (degrees.get(id) ?? 0) + 1)
   const junction = (id: string) => (degrees.get(id) ?? 0) > 2
@@ -159,79 +241,139 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
   let index = 0
   for (const track of network.tracks) {
     const { sample, length } = roadbed(graph, track)
-    const count = max(1, Math.round(length / 0.67))
+    const count = max(1, Math.round(length / profile.tieSpacing))
     const tunnel = track.structure === 'tunnel'
     const bridge = track.structure === 'bridge'
-    const branch = junction(track.a) || junction(track.b)
     const lift = ((index++ % 9) - 4) * 0.0022
+    const bed = (timber ? -0.2 : -0.251) + lift
+    const base = -0.565 + lift
+    const slope = Math.hypot(run, bed - base) / 1.75
+    const stop = (t: Frame, gravel: Color) => {
+      buffer(metal, web, t, rail, profile.tie)
+      // Continue the shoulder down to ground level across the end of the line.
+      ballast.face(
+        at(t, -top, bed),
+        at(t, top, bed),
+        at(t, toe, base, -run),
+        at(t, -toe, base, -run),
+        0,
+        (2 * top) / 1.75,
+        0,
+        slope,
+        gravel,
+      )
+    }
     const light = (s: number) => (tunnel ? 0.088 + 0.912 * smooth(12, 0, min(s, length - s)) : 1)
     let last = sample(0)
     for (let i = 0; i < count; i++) {
       const u = (i * length) / count,
         w = ((i + 1) * length) / count
-      const t = sample((u + w) * 0.5)
+      const middle = (u + w) * 0.5
+      const t = sample(middle + (timber ? (rng() - 0.5) * min(0.01, w - u) : 0))
       const b = sample(w)
       const l = light(u)
-      const gravel = new Color(0xc4b1a0).multiplyScalar((1.7 + rng() * 0.23) * l)
-      extrusion(
-        ballast,
-        last,
-        b,
-        1.12,
-        -0.251 + lift,
-        -1.12,
-        -0.251 + lift,
-        u / 1.75,
-        w / 1.75,
-        gravel,
-      )
+      const gravel = timber
+        ? new Color(0xfff4e8).multiplyScalar((3.3 + rng() * 0.45) * l)
+        : new Color(0xc4b1a0).multiplyScalar((1.7 + rng() * 0.23) * l)
+      const start = i === 0 && degrees.get(track.a) === 1
+      const end = i === count - 1 && degrees.get(track.b) === 1
+      extrusion(ballast, last, b, top, bed, -top, bed, u / 1.75, w / 1.75, gravel)
+      if (start) stop(last, gravel)
+      if (end) stop(sample(length, -1), gravel)
       for (const sign of [-1, 1]) {
-        extrusion(
-          ballast,
-          last,
-          b,
-          sign * 1.12,
-          -0.251 + lift,
-          sign * 1.69,
-          -0.565 + lift,
+        ballast.face(
+          at(last, sign * top, bed),
+          at(b, sign * top, bed),
+          at(b, sign * toe, base, end ? run : 0),
+          at(last, sign * toe, base, start ? -run : 0),
           u / 1.75,
           w / 1.75,
+          0,
+          slope,
           gravel,
         )
-        railSection(web, cap, last, b, sign * width, l)
+        railSection(web, cap, last, b, sign * rail, l)
         if (bridge) {
+          const guard = sign * (rail - 0.185)
           extrusion(
             web,
             last,
             b,
-            sign * 0.35,
+            guard,
             -0.045,
-            sign * 0.296,
+            guard - sign * 0.054,
             -0.045,
             0,
             1,
             new Color(0x635247),
           )
-          extrusion(web, last, b, sign * 0.35, -0.045, sign * 0.35, -0.12, 0, 1, new Color(0x746659))
+          extrusion(web, last, b, guard, -0.045, guard, -0.12, 0, 1, new Color(0x746659))
         }
       }
-      // Align sleepers to tangent at their centres. Insulated clips flank each flange.
-      const switchEnd =
-        branch && ((junction(track.a) && u < 7) || (junction(track.b) && length - u < 7))
-      const key = `${Math.round(t.origin.x * 1.9)},${Math.round(t.origin.z * 1.9)},${Math.round(t.origin.y)}`
-      if (!switchEnd || !seen.has(key)) {
-        const tie = new Color(0xffebd6).multiplyScalar((0.58 + rng() * 0.39) * l)
+      if (
+        track.structure === 'ground' &&
+        layout.lanes &&
+        field.at(t.origin.x, t.origin.z, field.lane) > 0.5
+      ) {
+        crossing(planks, sample(middle), profile, w - u)
+        hasCrossing = true
+      }
+      // The two legs initially share ties. Compare positions directly so the small
+      // jitter either side of a grid boundary can never skip a whole sleeper.
+      const joint =
+        junction(track.a) && middle < 7
+          ? track.a
+          : junction(track.b) && length - middle < 7
+            ? track.b
+            : undefined
+      const prior = joint ? switchTies.get(joint) : undefined
+      if (!prior?.some((p) => p.distanceTo(t.origin) < profile.tieSpacing * 0.65)) {
+        if (joint) {
+          if (prior) prior.push(t.origin)
+          else switchTies.set(joint, [t.origin])
+        }
+        const tie = timber
+          ? new Color(0xfafeea).multiplyScalar((0.53 + rng() * 0.98) * l)
+          : new Color(0xffebd6).multiplyScalar((0.58 + rng() * 0.39) * l)
+        const tieLength = joint ? profile.switchTie : profile.tie
+        const skew = timber ? ((rng() - 0.5) * PI) / 180 : 0
+        const rotation = timber
+          ? t.rotation.clone().multiply(new Quaternion().setFromAxisAngle(Y, skew))
+          : t.rotation
+        const offset = (rng() - 0.5) * 0.055
         sleepers.put(
-          at(t, (rng() - 0.5) * 0.055, -0.213 + lift * 0.23),
-          0.211,
-          0.138,
-          switchEnd ? 2.36 : 2.05,
+          at(t, offset, timber ? -0.253 : -0.213 + lift * 0.23),
+          timber ? 0.229 : 0.211,
+          timber ? 0.17 : 0.138,
+          tieLength,
           tie,
-          t.rotation,
+          rotation,
         )
         for (const k of [-1, 1]) {
+          if (spikes) {
+            // The plate bears on the tie at -168 mm and meets the foot at -149 mm.
+            const shift = k * rail * skew
+            clips.put(
+              at(t, k * rail, -0.1585, shift),
+              0.195,
+              0.019,
+              0.33,
+              new Color(dark).multiplyScalar(l),
+              rotation,
+            )
+            for (const delta of [-0.087, 0.087])
+              spikes.put(
+                at(t, k * rail + delta, -0.13, shift),
+                0.048,
+                0.038,
+                0.056,
+                new Color(0x8f8073).multiplyScalar(l),
+                rotation,
+              )
+            continue
+          }
           clips.put(
-            at(t, k * width, -0.145),
+            at(t, k * rail, -0.145),
             0.209,
             0.031,
             0.28,
@@ -240,7 +382,7 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
           )
           for (const delta of [-0.103, 0.103])
             clips.put(
-              at(t, k * width + delta, -0.117),
+              at(t, k * rail + delta, -0.117),
               0.072,
               0.058,
               0.043,
@@ -249,11 +391,8 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
             )
         }
       }
-      if (switchEnd) seen.add(key)
       last = b
     }
-    if (degrees.get(track.a) === 1) buffer(metal, sample(0))
-    if (degrees.get(track.b) === 1) buffer(metal, sample(length, -1))
     if (electrified) {
       const spans = Math.ceil(length / 21)
       const sides = masts?.get(track.id) ?? []
@@ -282,17 +421,23 @@ export function buildRail(network: Network, graph: Alignment, maps: Maps, electr
       root,
       { map: maps.ballast, normalMap: maps['ballast-n'], normalScale: new Vector2(1.18, 1.18) },
       false,
-    )
+    ).name = 'Ballast'
     // A bright glint on the rail head is essential at the viewing distance of a model.
-    cap.mount(root, { roughness: 0.24, metalness: 0.78 }, false)
+    cap.mount(root, { roughness: 0.24, metalness: 0.62 }, false).name = 'Rail heads'
     web.mount(root, { roughness: 0.67, metalness: 0.34 }, false)
     const tie = new BoxGeometry()
     const uv = tie.getAttribute('uv')
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * 0.65, uv.getX(i) * 0.093)
-    sleepers.mount(root, material({ map: maps.oak }), false, tie)
-    clips.mount(root, material({ metalness: 0.53, roughness: 0.57 }), false)
+    sleepers.mount(root, timber ? timberFinish(maps) : material({ map: maps.oak }), false, tie).name =
+      'Ties'
+    if (hasCrossing)
+      planks.mount(root, material({ map: maps.oak }), false, tie).name = 'Crossing planks'
+    const iron = material({ metalness: 0.53, roughness: 0.57 })
+    clips.mount(root, iron, false).name = 'Fastenings'
+    if (spikes)
+      spikes.mount(root, iron, false, new CylinderGeometry(0.5, 0.34, 1, 6)).name = 'Spike heads'
     metal.mount(root, material({ metalness: 0.42, roughness: 0.61 }))
-    wires.mount(root, material({ metalness: 0.4, roughness: 0.4 }), false)
+    if (electrified) wires.mount(root, material({ metalness: 0.4, roughness: 0.4 }), false)
   }
   return root
 }

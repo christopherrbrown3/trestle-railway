@@ -25,6 +25,21 @@ test('embankments, tunnel cover and bridge clearances follow the track type', ()
     if (structure === 'tunnel') assert.ok(f.at(8, 0) > 23)
   }
 })
+test('a gauge change alone widens the level cut and invalidates the cached grade', () => {
+  const layout = emptyLayout()
+  layout.network.tracks = [{ id: 'p', a: 'a', b: 'b', structure: 'ground' }]
+  const metre = new Field(layout, straight)
+  layout.gauge = 'standard'
+  const standard = new Field(layout, straight, metre)
+  assert.notEqual(standard.heights, metre.heights)
+  assert.deepEqual(standard.heights, new Field(layout, straight).heights)
+  assert.equal(standard.at(0, 3), standard.at(0, 0))
+  assert.ok(metre.at(0, 3) < metre.at(0, 0))
+  assert.ok(standard.at(0, 2, standard.road) > metre.at(0, 2, metre.road))
+  layout.gauge = 'metre'
+  assert.deepEqual(new Field(layout, straight, standard).heights, metre.heights)
+})
+
 test('terrain edits affect only the footprint and are reproducible', () => {
   const data = emptyLayout()
   data.strokes.push(

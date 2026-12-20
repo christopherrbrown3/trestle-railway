@@ -24,7 +24,16 @@ Topic notes are in [rail](rail.md), [rail tools](rail-tools.md), [library](libra
 
 ## Shared contract
 
-Trestle uses original fictional locomotives on metre gauge at a conceptual 1∶87 table scale. The runtime works in prototype metres with +Y up, +X toward the locomotive nose and +Z toward its right. Track coordinates are at the top of the rail. Stock origins are on track level midway between the bogies. Keep 2.2 m of clear space each side and 5.6 m above. The contact wire is at 5 m. Dimensions live in `src/rail/types.ts`.
+Trestle uses a conceptual 1∶87 table scale. The runtime works in prototype metres with +Y up, +X toward the locomotive nose and +Z toward its right. Track coordinates follow the centre line at the top of the rails. Stock origins are on track level midway between the bogies.
+
+The layout sets the track gauge, measured between the inner faces of the rail heads. An omitted gauge means metre. Both gauges accept every train. [GAUGES](../src/rail/types.ts) supplies the rail, tie, ballast and clearance dimensions shared by the renderer, terrain and editor.
+
+| Layout gauge | Rail spacing | Clear on each side | Platform edge from centre | Contact wire |
+| --- | --- | --- | --- | --- |
+| Metre | 1.000 m | 2.2 m | 2.2 m | 5 m above the rail on Alpine and plain land |
+| Standard | 1.435 m | 2.6 m | 1.75 m | None |
+
+Both gauges need 5.6 m of headroom. Scenery keeps the greater of its own setback and the layout clearance, except for platform edges. The [rail tools](rail-tools.md) give advisory notes for tight bends, close tracks and board edges. The existing rules for crossing heights and keeping track on the board still apply.
 
 Built-in and saved layouts are plain data with one schema. Nodes join straight and cubic tracks. Curves that cross at grade only connect through a junction or a diamond. A train is a signed speed and an oriented arc length, and every vehicle is evaluated along its path. Keep the graph, simulation and editor operations deterministic and free of WebGL. Keep GPU state, controls and audio out of the saved world. Repeated objects share materials and draw calls.
 

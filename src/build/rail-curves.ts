@@ -1,5 +1,5 @@
 import { check, checkPoint, lerp, type Span, subtract } from '../rail/geometry.ts'
-import type { Point, RailGraph, RailNode, Structure, Track } from '../rail/index.ts'
+import type { GaugeProfile, Point, RailGraph, RailNode, Structure, Track } from '../rail/index.ts'
 
 export type RailOptions = {
   curve?: boolean
@@ -114,7 +114,7 @@ export function evaluate([a, p, q, b]: Cubic, t: number) {
 
 /** A short polyline for the pointer overlay. The slope is the steepest
  * absolute grade sampled along the span, expressed as a percentage. */
-export function measureRail(span: Span, warnings: Set<string>) {
+export function measureRail(span: Span, warnings: Set<string>, profile: GaugeProfile) {
   const curve = cubic(span)
   const count = Math.max(16, Math.min(256, Math.ceil(span.length / 1.5)))
   const points: Point[] = []
@@ -134,6 +134,9 @@ export function measureRail(span: Span, warnings: Set<string>) {
     radius = Math.min(radius, speed ** 3 / (6 * Math.abs(cross(v, acceleration))))
   }
   if (grade > 8) warnings.add('Steep grade. Give the climb more length for a gentler slope.')
-  if (radius < 16) warnings.add('Tight bend. Long coaches may overhang the rails.')
+  if (radius < profile.tightCurve)
+    warnings.add(
+      `Tight bend. Long coaches may overhang on curves below ${profile.tightCurve} m radius.`,
+    )
   return { points, length: span.length, grade }
 }
