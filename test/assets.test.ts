@@ -3,8 +3,17 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { NodeIO } from '@gltf-transform/core'
+import {
+  EXTMeshoptCompression,
+  KHRMeshQuantization,
+  KHRTextureBasisu,
+} from '@gltf-transform/extensions'
+import { MeshoptDecoder } from 'meshoptimizer'
+import { Box3, Triangle, Vector3 } from 'three'
 import { FORMAT_1 } from '../src/library/layout.ts'
-import { STOCK, type Vehicle } from '../src/rail/types.ts'
+import { GAUGES, STOCK, type Vehicle } from '../src/rail/types.ts'
+import { villageFootprints } from '../src/village/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 import { RIG, rigNodes } from './fixtures/rig.ts'
@@ -83,6 +92,7 @@ function webpSize(bytes: Buffer): [number, number] {
 
 type GlbJson = {
   asset?: { version?: string }
+  extensionsRequired?: string[]
   nodes?: { name?: string; mesh?: number }[]
   meshes?: unknown[]
   scenes?: { nodes?: number[] }[]
@@ -150,8 +160,12 @@ test('every material map is referenced by the renderer and nothing is orphaned',
   )
 })
 
+// Only this pair is a model. Every other village file must be a workshop image.
+const tippleFiles = ['tipple.glb', 'tipple-detail.glb']
+const villageImages = shelf('public/village').filter((name) => !tippleFiles.includes(name))
+
 test('village images are complete WebPs with real dimensions inside the cap', () => {
-  for (const name of shelf('public/village')) {
+  for (const name of villageImages) {
     const path = `public/village/${name}`
     const bytes = read(path)
     assert.match(name, /\.webp$/, `${path} is not a .webp image`)
@@ -178,7 +192,7 @@ test('the village shelf and the workshop agree on which maps exist', () => {
   assert.ok(bumps, 'workshop.ts no longer declares relief bump maps')
   const reliefs = [...bumps[1].matchAll(/'([a-z-]+)'/g)].map((match) => match[1])
   const required = new Set([...painted, ...atlases, ...reliefs.map((key) => `${key}-relief`)])
-  const onShelf = shelf('public/village').map((name) => name.replace(/\.webp$/, ''))
+  const onShelf = villageImages.map((name) => name.replace(/\.webp$/, ''))
   for (const name of required)
     assert.ok(onShelf.includes(name), `public/village/${name}.webp is missing`)
   for (const name of onShelf) {
@@ -188,6 +202,114 @@ test('the village shelf and the workshop agree on which maps exist', () => {
       `public/village/${name}.webp is not referenced by the workshop`,
     )
   }
+})
+
+test('the packed tipple fits its footprint and keeps the standard siding clear at every level', async (t) => {
+  await MeshoptDecoder.ready
+  const io = new NodeIO()
+    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
+  const { width, depth, height } = villageFootprints.tipple
+  const { clear, clearHeight } = GAUGES.standard
+  const siding = new Box3(
+    new Vector3(-width, -height, -clear),
+    new Vector3(width, clearHeight, clear),
+  )
+  const points = { Full: [] as Vector3[], Mid: [] as Vector3[], Far: [] as Vector3[] }
+  let total = 0
+  for (const file of tippleFiles) {
+    const bytes = read(`public/village/${file}`)
+    total += bytes.length
+    const raw = glbJson(bytes)
+    assert.equal(raw.asset?.version, '2.0')
+    assert.deepEqual(raw.extensionsRequired?.sort(), [
+      'EXT_meshopt_compression',
+      'KHR_mesh_quantization',
+      'KHR_texture_basisu',
+    ])
+    assert.ok(raw.buffers?.every((b) => !b.uri))
+    assert.equal(raw.images?.length, 1)
+    assert.ok(raw.images?.every((image) => !image.uri && image.bufferView !== undefined))
+    const root = (await io.readBinary(bytes)).getRoot()
+    const detail = file.endsWith('-detail.glb')
+    const levels = detail ? (['Full'] as const) : (['Mid', 'Far'] as const)
+    const [pivot] = root.getDefaultScene()?.listChildren() ?? []
+    assert.equal(pivot?.getName(), 'Tipple')
+    assert.ok(pivot.getMatrix().every((x, i) => x === (i % 5 === 0 ? 1 : 0)))
+    assert.equal(root.listNodes().length, 1 + levels.length * 2)
+    const [atlas] = root.listTextures()
+    assert.equal(atlas.getMimeType(), 'image/ktx2')
+    const image = atlas.getImage()
+    assert.ok(image)
+    const ktx = new DataView(image.buffer, image.byteOffset, image.byteLength)
+    const size = detail ? 512 : 256
+    assert.equal(ktx.getUint32(20, true), size)
+    assert.equal(ktx.getUint32(24, true), size)
+    assert.equal(ktx.getUint32(40, true), Math.log2(size) + 1)
+    for (const level of levels) {
+      let triangles = 0
+      for (const finish of ['Satin', 'Glow']) {
+        const name = `Tipple_${finish}${detail ? '' : `_${level}`}`
+        const node = pivot.listChildren().find((n) => n.getName() === name)
+        assert.ok(node, name)
+        assert.ok(
+          node.getWorldMatrix().every((x, i) => x === (i % 5 === 0 ? 1 : 0)),
+          name,
+        )
+        const primitives = node.getMesh()?.listPrimitives()
+        assert.ok(primitives && primitives.length === 1, name)
+        const prim = primitives[0]
+        const material = prim.getMaterial()
+        assert.equal(material?.getName(), finish)
+        assert.equal(material?.getBaseColorTexture(), atlas)
+        if (finish === 'Glow') assert.equal(material?.getEmissiveTexture(), atlas)
+        const pos = prim.getAttribute('POSITION')
+        const indices = prim.getIndices()?.getArray()
+        assert.ok(pos && indices && indices.length > 0 && indices.length % 3 === 0, name)
+        for (const key of ['COLOR_0', 'NORMAL', 'TEXCOORD_0'])
+          assert.equal(prim.getAttribute(key)?.getCount(), pos.getCount(), name)
+        const vertices = Array.from({ length: pos.getCount() }, (_, i) =>
+          new Vector3().fromArray(pos.getElement(i, [])),
+        )
+        // A diagonal can cross the opening with both ends outside it.
+        const tri = new Triangle()
+        for (let i = 0; i < indices.length; i += 3) {
+          tri.set(vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]])
+          assert.ok(tri.getArea() > 0 && !siding.intersectsTriangle(tri), `${name} triangle ${i / 3}`)
+        }
+        triangles += indices.length / 3
+        points[level].push(...vertices)
+      }
+      const { min, max } = new Box3().setFromPoints(points[level])
+      assert.ok(
+        min.x >= -width / 2 && max.x <= width / 2 && min.z >= -depth / 2 && max.z <= depth / 2,
+      )
+      assert.ok(min.y < 0 && max.y <= height)
+      assert.ok(triangles <= { Full: 14000, Mid: 7000, Far: 3000 }[level])
+      t.diagnostic(`${file} ${bytes.length} bytes, ${level} ${triangles} triangles, 2 draws`)
+    }
+  }
+  assert.ok(total <= 0.7 * MiB)
+
+  // Compare directional extents on a five-degree grid, including all six
+  // bounds used by stock-stats. This catches silhouette jumps at oblique views.
+  const worst = { Mid: 0, Far: 0 }
+  const direction = new Vector3()
+  const extent = (vertices: Vector3[]) => {
+    let max = -Infinity
+    for (const point of vertices) max = Math.max(max, point.dot(direction))
+    return max
+  }
+  for (let elevation = 0; elevation <= 180; elevation += 5) {
+    for (let azimuth = 0; azimuth < 360; azimuth += 5) {
+      direction.setFromSphericalCoords(1, (elevation * Math.PI) / 180, (azimuth * Math.PI) / 180)
+      const full = extent(points.Full)
+      for (const level of ['Mid', 'Far'] as const)
+        worst[level] = Math.max(worst[level], Math.abs(full - extent(points[level])))
+    }
+  }
+  t.diagnostic(`Tipple outline drift in metres, middle ${worst.Mid}, far ${worst.Far}`)
+  assert.ok(worst.Mid <= 0.02 && worst.Far <= 0.1)
 })
 
 test('stock models are embedded glTF 2.0 binaries with the pivots the renderer poses', () => {
