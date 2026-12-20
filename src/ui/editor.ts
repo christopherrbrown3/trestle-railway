@@ -90,6 +90,8 @@ import {
 } from '../editor/trains.ts'
 import { offered } from '../preview.ts'
 import {
+  BRIDGE_STYLES,
+  type BridgeStyle,
   type Cursor,
   type Point,
   RailGraph,
@@ -116,6 +118,17 @@ import {
 import type { Desk } from './desk.ts'
 import { type Mark, Overlay, type Projection, type Tone } from './editor-overlay.ts'
 import './editor.css'
+import {
+  bridgeStyles,
+  GROUPS,
+  landTheme,
+  plateCount,
+  plated,
+  THEMES,
+  type TrayTheme,
+  themeKinds,
+  trayThemes,
+} from './tray-model.ts'
 
 export type Tool = 'select' | 'track' | 'scenery' | 'terrain' | 'trains'
 const TOOLS: [Tool, string, IconNode][] = [
@@ -140,8 +153,10 @@ const STRUCTURES: [Structure, string][] = [
 ]
 /** The kinds this build offers. Production builds leave out the kinds that are not ready. */
 const PALETTE: Kind[] = offered([...objects], (kind) => SCENERY[kind].ready)
-/** Plates in public/scenery.png, one for each of the first kinds in `objects`. */
-const PLATES = 17
+/** The tray themes this build offers. The theme control appears only when there is more than one. */
+const TRAY_THEMES = trayThemes(PALETTE)
+/** The bridge styles this build offers. The style picker appears only when there is more than one. */
+const STYLES = bridgeStyles()
 /** Drawn plates for the scenery shelf while its photographed sheet is loading or missing. */
 const MARKS: Record<Kind, IconNode> = {
   pine: TreePine,
@@ -177,19 +192,41 @@ const MARKS: Record<Kind, IconNode> = {
   mailcart: Mail,
   crossbuck: Signpost,
 }
-let plates: Promise<void> | undefined
-/** Load and decode the scenery sheet once, so its plates appear complete or not at all. */
+let plates: Promise<number> | undefined
+/**
+ * Load and decode the scenery sheet once, so its plates appear complete or not at all. It resolves
+ * to the number of plates the strip holds, one for each of the first kinds in `objects`.
+ */
 function loadPlates() {
   if (!plates) {
     const img = new Image()
     img.src = './scenery.png'
     // A failed sheet is tried again the next time the shelf opens.
-    plates = img.decode().catch((err) => {
-      plates = undefined
-      throw err
-    })
+    plates = img.decode().then(
+      () => plateCount(img.naturalWidth, img.naturalHeight),
+      (err) => {
+        plates = undefined
+        throw err
+      },
+    )
   }
   return plates
+}
+/** Plates in the loaded sheet. A kind past the end of the strip keeps its drawn mark. */
+let plateTotal = 0
+/** Give a bridge track its style. Arch is left out, so a layout with only arches stays format 1. */
+function styleRails(layout: Layout, ids: readonly string[], style: BridgeStyle) {
+  for (const track of layout.network.tracks) {
+    if (!ids.includes(track.id)) continue
+    if (track.structure === 'bridge' && style !== 'arch') track.style = style
+    else delete track.style
+  }
+}
+/** A track's structure as the tray describes it, with its bridge style once there is a choice. */
+function structureName(structure: Structure, style: BridgeStyle = 'arch') {
+  return structure === 'bridge' && STYLES.length > 1
+    ? `${BRIDGE_STYLES[style].label.toLowerCase()} bridge`
+    : structure
 }
 /** Fade whichever end of a sideways strip of choices has more beyond it. */
 function shelfEdges(strip: Element) {
@@ -259,6 +296,10 @@ export class Editor {
   private tray: HTMLElement
   private curve = false
   private structure: Structure = 'ground'
+  /** The style of the next bridge laid. */
+  private style: BridgeStyle = 'arch'
+  /** The scenery tray's theme, chosen by hand. Unset, it follows the open layout's land. */
+  private theme?: TrayTheme
   private level = 0
   private kind: Kind = 'pine'
   private shelfOffset = 0
@@ -406,6 +447,8 @@ export class Editor {
     this.cancel()
     this.selection = undefined
     this.consist = this.firstDraft()
+    this.theme = undefined
+    this.shelfOffset = 0
     this.opened++
     this.session.clear()
     if (build) {
@@ -561,6 +604,15 @@ export class Editor {
       case 'structure':
         this.structure = arg as Structure
         return this.render()
+      case 'style':
+        this.style = arg as BridgeStyle
+        return this.render()
+      case 'theme':
+        // The selected kind stays chosen even where this theme does not show it.
+        if (arg === this.trayTheme()) return
+        this.theme = arg as TrayTheme
+        this.shelfOffset = 0
+        return this.render()
       case 'level':
         this.level = clamp(this.level + (arg === 'up' ? 1 : -1), -12, 30)
         return this.render()
@@ -637,7 +689,7 @@ export class Editor {
         if (sel?.kind !== 'track') return
         const id = sel.id
         if (arg === 'straight' || arg === 'curve')
-          return this.commit((d) => reshapeRail(d, id, arg === 'curve' ? { curve: true } : {}))
+          return this.noted((d) => reshapeRail(d, id, arg === 'curve' ? { curve: true } : {}))
         return
       }
       case 'bend': {
@@ -645,12 +697,26 @@ export class Editor {
         const id = sel.id
         const bow = this.bow(id)
         const step = Math.max(1, game.graph.length(id) * 0.05) * (arg === 'left' ? -1 : 1)
-        return this.commit((d) => reshapeRail(d, id, { bow: round(bow + step) }))
+        return this.noted((d) => reshapeRail(d, id, { bow: round(bow + step) }))
       }
       case 'set': {
         if (sel?.kind !== 'track') return
         const id = sel.id
-        return this.commit((d) => setRailStructure(d, id, arg as Structure))
+        // A bridge keeps its style through a change of structure only while it stays a bridge.
+        return this.noted((d) => {
+          const warnings = setRailStructure(d, id, arg as Structure)
+          styleRails(d, [id], arg === 'bridge' ? this.styleOf(id) : 'arch')
+          return warnings
+        })
+      }
+      case 'restyle': {
+        if (sel?.kind !== 'track') return
+        const id = sel.id
+        return this.noted((d) => {
+          const warnings = setRailStructure(d, id, 'bridge')
+          styleRails(d, [id], arg as BridgeStyle)
+          return warnings
+        })
       }
       case 'route': {
         if (sel?.kind !== 'node') return
@@ -786,9 +852,14 @@ export class Editor {
 
   private lay(a: RailSpot, b: RailSpot, chain: boolean) {
     const options = this.railOptions()
+    const style = this.style
     const end = b
     this.commit(
-      (d) => addRail(d, a, this.heightFor(a, end), options),
+      (d) => {
+        const edit = addRail(d, a, this.heightFor(a, end), options)
+        styleRails(d, edit.tracks, style)
+        return edit
+      },
       (edit) => {
         const node = this.game.layout.network.nodes.find((n) => n.id === edit.end)
         this.anchor = chain && node ? { kind: 'node', node: node.id, point: { ...node } } : undefined
@@ -848,7 +919,7 @@ export class Editor {
       const node = game.layout.network.nodes.find((n) => n.id === sel.id)
       if (!node) return false
       const id = sel.id
-      void this.commit((d) => moveRailNode(d, id, { x: node.x + x, y: node.y, z: node.z + z }))
+      void this.noted((d) => moveRailNode(d, id, { x: node.x + x, y: node.y, z: node.z + z }))
       return true
     }
     return false
@@ -871,7 +942,7 @@ export class Editor {
       const node = game.layout.network.nodes.find((n) => n.id === sel.id)
       if (!node) return
       const id = sel.id
-      return this.commit((d) => moveRailNode(d, id, { ...node, y: round(node.y + sign * 0.5) }))
+      return this.noted((d) => moveRailNode(d, id, { ...node, y: round(node.y + sign * 0.5) }))
     }
     if (this.tool === 'scenery' && verb === 'rot') {
       this.yaw = normal((this.yaw ?? 0) + (sign * PI) / 12)
@@ -932,6 +1003,26 @@ export class Editor {
         this.dirty = true
         this.panels.report(error)
       })
+  }
+
+  /**
+   * Commit a rail edit and show its first soft note, as laying track does. A note never refuses
+   * the edit.
+   */
+  private noted(change: (draft: Layout) => string[]) {
+    return this.commit(change, (warnings) => {
+      if (warnings.length) this.panels.toast(warnings[0], 3600)
+    })
+  }
+
+  /** A bridge track's style. Absent means arch. */
+  private styleOf(id: string): BridgeStyle {
+    return this.game.layout.network.tracks.find((t) => t.id === id)?.style ?? 'arch'
+  }
+
+  /** The scenery tray's theme: the one chosen by hand, else the open layout's own. */
+  private trayTheme(): TrayTheme {
+    return this.theme ?? landTheme(this.game.layout.land, TRAY_THEMES)
   }
 
   private changed() {
@@ -1225,7 +1316,7 @@ export class Editor {
       shape: from.kind === 'node' ? 'ring' : undefined,
     })
     const mid = result.points[Math.floor(result.points.length / 2)]
-    const facts = `${metres(result.length)} · ${abs(result.grade).toFixed(1)} %${this.structure === 'ground' ? '' : ` · ${this.structure}`}`
+    const facts = `${metres(result.length)} · ${abs(result.grade).toFixed(1)} %${this.structure === 'ground' ? '' : ` · ${structureName(this.structure, this.style)}`}`
     this.preview = {
       marks,
       label: {
@@ -1354,7 +1445,10 @@ export class Editor {
     const sel = this.selection
     if (!sel) return
     const probe = this.probe()
-    const show = (ids: string[], tone: Tone, text: string) => {
+    /** Bands over the moved tracks, labelled as the Track tool labels a new line, notes included. */
+    const show = (ids: string[], warnings: readonly string[], facts: string) => {
+      const tone: Tone = warnings.length ? 'ghost' : 'ok'
+      const text = warnings.length ? `${facts}\n${warnings[0]}` : facts
       const graph = new RailGraph(probe.network)
       const marks: Mark[] = ids
         .filter((id) => probe.network.tracks.some((t) => t.id === id))
@@ -1362,7 +1456,7 @@ export class Editor {
           kind: 'band',
           points: polyline(graph, id, 1.5).map((s) => s.point),
           width: 4.4,
-          tone,
+          tone: 'ok',
         }))
       const at =
         marks[0]?.kind === 'band'
@@ -1413,10 +1507,10 @@ export class Editor {
           .map((t) => t.id)
         const id = sel.id
         try {
-          moveRailNode(probe, id, to)
+          const warnings = moveRailNode(probe, id, to)
           this.preview = {
-            ...show(attached, 'ok', `${metres(hypot(to.x - node.x, to.z - node.z))} moved`),
-            commit: () => void this.commit((d) => moveRailNode(d, id, to)),
+            ...show(attached, warnings, `${metres(hypot(to.x - node.x, to.z - node.z))} moved`),
+            commit: () => void this.noted((d) => moveRailNode(d, id, to)),
           }
         } catch (error) {
           this.preview = {
@@ -1432,10 +1526,10 @@ export class Editor {
         if (!mid || !hit) return
         const through = { x: round(hit.x), y: mid.y, z: round(hit.z) }
         const id = sel.id
-        reshapeRail(probe, id, { through })
+        const warnings = reshapeRail(probe, id, { through })
         this.preview = {
-          ...show([id], 'ok', 'Bend'),
-          commit: () => void this.commit((d) => reshapeRail(d, id, { through })),
+          ...show([id], warnings, 'Bend'),
+          commit: () => void this.noted((d) => reshapeRail(d, id, { through })),
         }
         return
       }
@@ -1450,15 +1544,20 @@ export class Editor {
           game.layout.network.nodes.find((n) => n.id === id),
         )
         const move = (d: Layout) => {
-          for (const n of ends) if (n) moveRailNode(d, n.id, { x: n.x + dx, y: n.y, z: n.z + dz })
+          const notes = new Set<string>()
+          for (const n of ends) {
+            if (!n) continue
+            for (const w of moveRailNode(d, n.id, { x: n.x + dx, y: n.y, z: n.z + dz })) notes.add(w)
+          }
+          return [...notes]
         }
-        move(probe)
+        const warnings = move(probe)
         const touched = probe.network.tracks
           .filter((t) => ends.some((n) => n && (t.a === n.id || t.b === n.id)))
           .map((t) => t.id)
         this.preview = {
-          ...show(touched, 'ok', metres(hypot(dx, dz))),
-          commit: () => void this.commit(move),
+          ...show(touched, warnings, metres(hypot(dx, dz))),
+          commit: () => void this.noted(move),
         }
         return
       }
@@ -1498,18 +1597,25 @@ export class Editor {
     this.syncBar()
     const mode = this.selection ? 'inspect' : this.tool
     const shelf = this.tray.querySelector<HTMLElement>('.ed-shelf')
-    if (shelf && mode === 'scenery') {
+    if (shelf && mode === 'scenery' && shelf.dataset.theme === this.trayTheme()) {
       // Keep the live strip, including its scroll position and keyboard focus.
       for (const button of shelf.querySelectorAll('button'))
         button.setAttribute('aria-pressed', String(button.dataset.action === `ed-kind-${this.kind}`))
       el('.ed-facing .ed-note', this.tray).textContent = this.facing()
     } else {
       if (shelf) {
-        this.shelfOffset = shelf.scrollLeft
+        // Another theme's shelf starts at its own beginning.
+        if (shelf.dataset.theme === this.trayTheme()) this.shelfOffset = shelf.scrollLeft
         this.shelfSize.unobserve(shelf)
       }
       for (const row of this.tray.querySelectorAll('.ed-fades > .ed-row'))
         this.shelfSize.unobserve(row)
+      // A control redrawn in place keeps keyboard focus, so the focus order carries on from it.
+      const focused = document.activeElement
+      const held =
+        focused instanceof HTMLElement && this.tray.contains(focused)
+          ? focused.dataset.action
+          : undefined
       this.tray.innerHTML = this.selection ? this.inspector(this.selection) : this.options()
       this.tray.dataset.mode = mode
       // On a phone a row of controls scrolls sideways. Fade the end with more beyond it,
@@ -1522,16 +1628,24 @@ export class Editor {
         row.onscroll = () => shelfEdges(row)
         this.shelfSize.observe(row)
       }
+      if (held)
+        this.tray
+          .querySelector<HTMLElement>(`[data-action="${CSS.escape(held)}"]`)
+          ?.focus({ preventScroll: true })
       if (mode === 'scenery') {
         const strip = el('.ed-shelf', this.tray)
         strip.scrollLeft = this.shelfOffset
         strip.onscroll = () => shelfEdges(strip)
         this.shelfSize.observe(strip)
+        this.markPlates()
         const sheet = this.root.dataset
         if (sheet.plates !== 'ready' && sheet.plates !== 'loading') {
           sheet.plates = 'loading'
           loadPlates().then(
-            () => {
+            (count) => {
+              plateTotal = count
+              this.root.style.setProperty('--plates', String(count))
+              this.markPlates()
               sheet.plates = 'ready'
             },
             () => {
@@ -1544,12 +1658,25 @@ export class Editor {
     this.dirty = true
   }
 
+  /** A kind past the end of the loaded strip shows its drawn mark, so it is usable before its plate. */
+  private markPlates() {
+    for (const button of this.tray.querySelectorAll<HTMLElement>('.ed-palette button')) {
+      const kind = button.dataset.action?.split('-')[2] as Kind
+      button.classList.toggle('ed-drawn', !plated(kind, plateTotal))
+    }
+  }
+
   private facing() {
     return this.yaw === undefined ? 'Automatic facing' : `${Math.round((this.yaw * 180) / PI)}°`
   }
 
   private choice(action: string, label: string, on: boolean, shape?: IconNode) {
     return `<button type="button" data-action="${safe(action)}" aria-pressed="${on}">${shape ? icon(shape, 18) : ''}<span>${safe(label)}</span></button>`
+  }
+  /** Bridge styles beside the structure choices, once this build offers more than the arch. */
+  private stylePicker(verb: string, style: BridgeStyle) {
+    if (STYLES.length < 2) return ''
+    return `<div class="ed-seg ed-styles" role="group" aria-label="Bridge style">${STYLES.map((s) => this.choice(`${verb}-${s}`, BRIDGE_STYLES[s].label, s === style)).join('')}</div>`
   }
   private stepper(down: string, up: string, label: string, value: string) {
     return `<div class="ed-step" role="group" aria-label="${safe(label)}">${control(down, `Less ${label.toLowerCase()}`, Minus)}<output><small>${safe(label)}</small>${safe(value)}</output>${control(up, `More ${label.toLowerCase()}`, Plus)}</div>`
@@ -1598,23 +1725,29 @@ export class Editor {
         return `${empty ? this.starter() : ''}<div class="ed-row">
  <div class="ed-seg" role="group" aria-label="Shape">${this.choice('ed-shape-straight', 'Straight', !this.curve)}${this.choice('ed-shape-curve', 'Curve', this.curve, Spline)}</div>
  <div class="ed-seg" role="group" aria-label="Structure">${STRUCTURES.map(([s, label]) => this.choice(`ed-structure-${s}`, label, this.structure === s)).join('')}</div>
+ ${this.structure === 'bridge' ? this.stylePicker('ed-style', this.style) : ''}
  ${this.stepper('ed-level-down', 'ed-level-up', 'Height', `${this.level > 0 ? '+' : ''}${this.level} m`)}
  ${this.anchor ? control('ed-sel-close', 'Finish line', X, 'Finish', 'class="ed-plain"') : ''}
  ${empty ? '' : this.presetButtons()}
 </div>${hint}`
       case 'scenery': {
-        const groups = (['trees', 'buildings', 'details'] as const).map(
-          (group) =>
-            `<div class="ed-palette" role="group" aria-label="${group}">${PALETTE.filter(
-              (k) => SCENERY[k].group === group,
-            )
-              .map(
-                (k) =>
-                  `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
-              )
-              .join('')}</div>`,
-        )
-        return `<div class="ed-strip"><div class="ed-shelf" style="--plates:${PLATES}">${groups.join('<i class="rule"></i>')}</div></div>
+        const theme = this.trayTheme()
+        const groups = GROUPS.map((group) => [group, themeKinds(PALETTE, theme, group)] as const)
+          .filter(([, kinds]) => kinds.length)
+          .map(
+            ([group, kinds]) =>
+              `<div class="ed-palette" role="group" aria-label="${group}">${kinds
+                .map(
+                  (k) =>
+                    `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
+                )
+                .join('')}</div>`,
+          )
+        const themes =
+          TRAY_THEMES.length > 1
+            ? `<div class="ed-seg ed-themes" role="group" aria-label="Scenery theme">${TRAY_THEMES.map((t) => this.choice(`ed-theme-${t}`, THEMES[t], t === theme)).join('')}</div>`
+            : ''
+        return `${themes}<div class="ed-strip"><div class="ed-shelf" data-theme="${theme}">${groups.join('<i class="rule"></i>')}</div></div>
 <div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
       }
       case 'terrain':
@@ -1667,10 +1800,11 @@ export class Editor {
       const span = game.graph.span(track.id)
       const grade = (abs(span.b.y - span.a.y) / Math.max(0.01, span.length)) * 100
       const curved = !!track.c1
-      return `${head(curved ? 'Curved track' : 'Straight track', `${metres(span.length)} · ${grade.toFixed(1)} % · ${track.structure}`)}<div class="ed-row">
+      return `${head(curved ? 'Curved track' : 'Straight track', `${metres(span.length)} · ${grade.toFixed(1)} % · ${structureName(track.structure, track.style)}`)}<div class="ed-row">
 <div class="ed-seg" role="group" aria-label="Shape">${this.choice('ed-track-straight', 'Straight', !curved)}${this.choice('ed-track-curve', 'Curve', curved, Spline)}</div>
 <div class="ed-seg" role="group" aria-label="Bend">${control('ed-bend-left', 'Bend left', RotateCcw)}${control('ed-bend-right', 'Bend right', RotateCw)}</div>
 <div class="ed-seg" role="group" aria-label="Structure">${STRUCTURES.map(([s, label]) => this.choice(`ed-set-${s}`, label, track.structure === s)).join('')}</div>
+${track.structure === 'bridge' ? this.stylePicker('ed-restyle', track.style ?? 'arch') : ''}
 ${remove}</div><p class="ed-hint">Drag the diamond to bend it, a ring to move a joint, or the line to move it.</p>`
     }
     if (sel.kind === 'node') {
