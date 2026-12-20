@@ -7,6 +7,16 @@ import type { Maps } from './materials.ts'
 import { at, Batch, type Frame, material, Surface, X, Y } from './parts.ts'
 
 const halfHead = 0.035
+// Half-width and height of the head, web and foot, including the rolled edges.
+const section = [
+  [halfHead - 0.005, 0],
+  [halfHead, -0.005],
+  [halfHead, -0.041],
+  [0.019, -0.046],
+  [0.019, -0.112],
+  [0.074, -0.132],
+  [0.074, -0.149],
+] as const
 const steel = 0xd8d8d1
 const rust = 0x715043
 const dark = 0x3f3b33
@@ -40,15 +50,13 @@ function railSection(web: Surface, cap: Surface, a: Frame, b: Frame, f: number, 
   const bright = new Color(steel).multiplyScalar(shade)
   const iron = new Color(rust).multiplyScalar(shade)
   // Bright rolled rail heads stand proud of the darker web and flared foot.
-  const flat = halfHead - 0.005
+  const flat = section[0][0]
   extrusion(cap, a, b, f + flat, 0, f - flat, 0, 0, 1, bright)
-  for (const s of [-1, 1]) {
-    extrusion(cap, a, b, f + s * flat, 0, f + s * halfHead, -0.005, 0, 1, bright)
-    extrusion(web, a, b, f + s * halfHead, -0.005, f + s * halfHead, -0.041, 0, 1, iron)
-    extrusion(web, a, b, f + s * halfHead, -0.041, f + s * 0.019, -0.046, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.019, -0.046, f + s * 0.019, -0.112, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.019, -0.112, f + s * 0.074, -0.132, 0, 1, iron)
-    extrusion(web, a, b, f + s * 0.074, -0.132, f + s * 0.074, -0.149, 0, 1, iron)
+  for (let i = 1; i < section.length; i++) {
+    const [r, y] = section[i - 1]
+    const [q, h] = section[i]
+    for (const s of [-1, 1])
+      extrusion(i === 1 ? cap : web, a, b, f + s * r, y, f + s * q, h, 0, 1, i === 1 ? bright : iron)
   }
 }
 /**
@@ -133,8 +141,15 @@ function mast(masts: Batch, t: Frame, side: number) {
   }
   masts.put(at(t, side, 1.56), 0.19, 0.45, 0.18, 0xe8dcc2, t.rotation)
 }
-function buffer(blocks: Batch, t: Frame, width: number, beam: number) {
+function buffer(blocks: Batch, web: Surface, t: Frame, width: number, beam: number) {
   for (const k of [-1, 1]) {
+    // Close the cut face of each rail under the stop.
+    const f = k * width
+    for (let i = 1; i < section.length; i++) {
+      const [r, y] = section[i - 1]
+      const [q, h] = section[i]
+      web.face(at(t, f - r, y), at(t, f + r, y), at(t, f + q, h), at(t, f - q, h), 0, 1, 0, 1, rust)
+    }
     blocks.bar(at(t, k * width, -0.1, 0.14), at(t, k * width, 0.88, 0.14), 0.13, dark)
     blocks.bar(at(t, k * width, -0.1, 1.32), at(t, k * width, 0.88, 0.14), 0.1, dark)
   }
@@ -203,6 +218,8 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
   const electrified = profile.catenary.includes(layout.land)
   // Gauge is measured between the inner faces of the heads.
   const rail = profile.gauge / 2 + halfHead
+  const { ballastTop: top, ballastToe: toe } = profile
+  const run = toe - top
   const root = new Group()
   const web = new Surface(),
     cap = new Surface(),
@@ -229,6 +246,23 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
     const bridge = track.structure === 'bridge'
     const lift = ((index++ % 9) - 4) * 0.0022
     const bed = (timber ? -0.2 : -0.251) + lift
+    const base = -0.565 + lift
+    const slope = Math.hypot(run, bed - base) / 1.75
+    const stop = (t: Frame, gravel: Color) => {
+      buffer(metal, web, t, rail, profile.tie)
+      // Continue the shoulder down to ground level across the end of the line.
+      ballast.face(
+        at(t, -top, bed),
+        at(t, top, bed),
+        at(t, toe, base, -run),
+        at(t, -toe, base, -run),
+        0,
+        (2 * top) / 1.75,
+        0,
+        slope,
+        gravel,
+      )
+    }
     const light = (s: number) => (tunnel ? 0.088 + 0.912 * smooth(12, 0, min(s, length - s)) : 1)
     let last = sample(0)
     for (let i = 0; i < count; i++) {
@@ -241,29 +275,21 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
       const gravel = timber
         ? new Color(0xfff4e8).multiplyScalar((3.3 + rng() * 0.45) * l)
         : new Color(0xc4b1a0).multiplyScalar((1.7 + rng() * 0.23) * l)
-      extrusion(
-        ballast,
-        last,
-        b,
-        profile.ballastTop,
-        bed,
-        -profile.ballastTop,
-        bed,
-        u / 1.75,
-        w / 1.75,
-        gravel,
-      )
+      const start = i === 0 && degrees.get(track.a) === 1
+      const end = i === count - 1 && degrees.get(track.b) === 1
+      extrusion(ballast, last, b, top, bed, -top, bed, u / 1.75, w / 1.75, gravel)
+      if (start) stop(last, gravel)
+      if (end) stop(sample(length, -1), gravel)
       for (const sign of [-1, 1]) {
-        extrusion(
-          ballast,
-          last,
-          b,
-          sign * profile.ballastTop,
-          bed,
-          sign * profile.ballastToe,
-          -0.565 + lift,
+        ballast.face(
+          at(last, sign * top, bed),
+          at(b, sign * top, bed),
+          at(b, sign * toe, base, end ? run : 0),
+          at(last, sign * toe, base, start ? -run : 0),
           u / 1.75,
           w / 1.75,
+          0,
+          slope,
           gravel,
         )
         railSection(web, cap, last, b, sign * rail, l)
@@ -367,8 +393,6 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
       }
       last = b
     }
-    if (degrees.get(track.a) === 1) buffer(metal, sample(0), rail, profile.tie)
-    if (degrees.get(track.b) === 1) buffer(metal, sample(length, -1), rail, profile.tie)
     if (electrified) {
       const spans = Math.ceil(length / 21)
       const sides = masts?.get(track.id) ?? []

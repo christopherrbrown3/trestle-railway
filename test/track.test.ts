@@ -66,7 +66,21 @@ for (const gauge of ['metre', 'standard'] as const) {
         Math.abs(gravel.getZ(i)),
         gravel.getY(i) === bed ? profile.ballastTop : profile.ballastToe,
       )
-    assert.ok(new Box3().setFromObject(ballast).min.y < bed - 0.3)
+    const foot = new Box3().setFromObject(ballast).min.y
+    assert.ok(foot < bed - 0.3)
+    // At each buffer the shoulder should continue across the end of the bed.
+    for (const side of [-1, 1]) {
+      const ray = new Raycaster(new Vector3(side * 35, (bed + foot) / 2, 0), new Vector3(-side, 0, 0))
+      const [end] = ray.intersectObject(ballast)
+      assert.ok(end, 'the end of the ballast is open under the buffer')
+      close(Math.abs(end.point.x), 33.5 + (profile.ballastToe - profile.ballastTop) / 2)
+      const railCentre = (profile.gauge / 2 + Math.max(...edges)) / 2
+      for (const z of [-railCentre, railCentre]) {
+        ray.ray.origin.set(side * 35, 16 - 0.08, z)
+        const [web] = ray.intersectObject(root)
+        close(Math.abs(web.point.x), 33.5)
+      }
+    }
 
     const ties = root.getObjectByName('Ties') as InstancedMesh
     const timbers = transforms(ties)
