@@ -1,9 +1,15 @@
 import { check, lerp, type Span, subtract } from '../rail/geometry.ts'
-import { type Network, type Point, type RailGraph, splitTrack, type Train } from '../rail/index.ts'
+import {
+  type GaugeProfile,
+  type Network,
+  type Point,
+  type RailGraph,
+  splitTrack,
+  type Train,
+} from '../rail/index.ts'
 import { type Cubic, cross, cubic, evaluate, horizontal, offset } from './rail-curves.ts'
 
-const CLEARANCE = 5.6
-const WIDTH = 4.4
+const BRIDGE_CENTRES = 8
 const AT_GRADE = 0.025
 const EPS = 1e-6
 
@@ -11,6 +17,7 @@ type Piece = { a: Point; b: Point; lo: number; hi: number }
 type Road = { span: Span; curve: Cubic; pieces: Piece[] }
 type Joint = { point: Point; nodes: Set<string>; cuts: Map<string, number> }
 export type Railway = {
+  profile: GaugeProfile
   network: Network
   trains: Train[]
   newId: (kind: 'track' | 'joint') => string
@@ -53,17 +60,17 @@ function projection(p: Point, a: Point, d: Point) {
   return n === 0 ? 0 : ((p.x - a.x) * d.x + (p.z - a.z) * d.z) / n
 }
 
-function near(p: Point, { a, b }: Piece) {
+function near(p: Point, { a, b }: Piece, width: number, height: number) {
   const u = Math.max(0, Math.min(1, projection(p, a, subtract(b, a))))
   const d = subtract(p, lerp(a, b, u))
-  return horizontal(d) < WIDTH - EPS && Math.abs(d.y) < CLEARANCE - EPS
+  return horizontal(d) < width - EPS && Math.abs(d.y) < height - EPS
 }
 
 function endpoint(span: Span, t: number) {
   return t <= 1e-8 ? span.track.a : t >= 1 - 1e-8 ? span.track.b : undefined
 }
 
-function intersection(a: Road, b: Road, s: Piece, v: Piece) {
+function intersection(a: Road, b: Road, s: Piece, v: Piece, clearance: number) {
   if (separated(s, v, EPS)) return
   const r = subtract(s.b, s.a),
     q = subtract(v.b, v.a),
@@ -80,7 +87,7 @@ function intersection(a: Road, b: Road, s: Piece, v: Piece) {
       const x = a.span.nearest(p, true).position,
         y = b.span.nearest(p, true).position
       check(
-        horizontal(subtract(x, y)) > EPS || Math.abs(x.y - y.y) >= CLEARANCE - EPS,
+        horizontal(subtract(x, y)) > EPS || Math.abs(x.y - y.y) >= clearance - EPS,
         'These rails overlap. Move the new line to one side or give it more height.',
       )
     }
@@ -120,20 +127,35 @@ function mark(joint: Joint, span: Span, t: number, p: Point) {
   }
 }
 
-function inspect(a: Road, b: Road, joints: Joint[], warnings: Set<string>) {
+function road(span: Span): Road {
+  const curve = cubic(span)
+  const pieces: Piece[] = []
+  flatten(curve, pieces)
+  return { span, curve, pieces }
+}
+
+function inspect(a: Road, b: Road, { warnings, profile }: Railway, joints?: Joint[]) {
   const self = a === b
   const left = a.span.track,
     right = b.span.track
+  const bridges = left.structure === 'bridge' && right.structure === 'bridge'
+  const width = bridges ? BRIDGE_CENTRES : profile.centres
+  const clearance = profile.clearHeight
   let joined = left.a === right.a || left.a === right.b || left.b === right.a || left.b === right.b
   let close = false
   for (let i = 0; i < a.pieces.length; i++) {
     const s = a.pieces[i]
     for (let j = self ? i + 2 : 0; j < b.pieces.length; j++) {
       const v = b.pieces[j]
-      if (separated(s, v, WIDTH)) continue
-      const hit = intersection(a, b, s, v)
-      if (!hit) {
-        if (!joined && !close) close = near(s.a, v) || near(s.b, v) || near(v.a, s) || near(v.b, s)
+      if (separated(s, v, width)) continue
+      const hit = joints && intersection(a, b, s, v, clearance)
+      if (!hit || !joints) {
+        if (!joined && !close)
+          close =
+            near(s.a, v, width, clearance) ||
+            near(s.b, v, width, clearance) ||
+            near(v.a, s, width, clearance) ||
+            near(v.b, s, width, clearance)
         continue
       }
       const { t, u, p, q } = hit
@@ -142,8 +164,11 @@ function inspect(a: Road, b: Road, joints: Joint[], warnings: Set<string>) {
       if (x && x === y) continue
       check(!self, 'The curve folds back across itself. Ease the bend or use two spans.')
       const height = Math.abs(p.y - q.y)
-      if (height >= CLEARANCE - EPS) continue
-      check(height <= AT_GRADE, 'Match the rail heights at the crossing or allow 5.6 m of headroom.')
+      if (height >= clearance - EPS) continue
+      check(
+        height <= AT_GRADE,
+        `Match the rail heights at the crossing or allow ${clearance} m of headroom.`,
+      )
       joined = true
       let joint = joints.find(
         (k) => horizontal(subtract(p, k.point)) < EPS && Math.abs(p.y - k.point.y) <= AT_GRADE,
@@ -157,28 +182,35 @@ function inspect(a: Road, b: Road, joints: Joint[], warnings: Set<string>) {
     }
   }
   if (close && !joined)
-    warnings.add('Nearby rails are less than 4.4 m apart. Check vehicle clearance.')
+    warnings.add(
+      bridges
+        ? `Bridge tracks are less than ${width} m apart. Their structures may overlap.`
+        : `Nearby rails are less than ${width} m apart. Check vehicle clearance.`,
+    )
+}
+
+/** Changing a deck alone must not split tracks or re-route trains. */
+export function bridgeSpacing(draft: Railway, graph: RailGraph, id: string) {
+  const deck = road(graph.span(id))
+  for (const track of draft.network.tracks) {
+    if (track.id !== id && track.structure === 'bridge')
+      inspect(deck, road(graph.span(track.id)), draft)
+  }
 }
 
 /** Split from b towards a so every pending distance remains on the original ID.
  * Temporary split nodes allow each train to retain its route until both lines
  * are ready to share the crossing. */
 export function joinCrossings(draft: Railway, graph: RailGraph, changed: Set<string>) {
-  const { network, trains, newId, warnings } = draft
+  const { network, trains, newId } = draft
   const joints: Joint[] = []
-  const roads = network.tracks.map((track) => {
-    const span = graph.span(track.id)
-    const curve = cubic(span)
-    const pieces: Piece[] = []
-    flatten(curve, pieces)
-    return { span, curve, pieces }
-  })
+  const roads = network.tracks.map((track) => road(graph.span(track.id)))
   for (let i = 0; i < roads.length; i++) {
     const a = roads[i]
     if (!changed.has(a.span.track.id)) continue
     for (let j = 0; j < roads.length; j++) {
       if (j < i && changed.has(roads[j].span.track.id)) continue
-      inspect(a, roads[j], joints, warnings)
+      inspect(a, roads[j], draft, joints)
     }
   }
 

@@ -39,7 +39,7 @@ import { Weather } from './weather.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
-function signals(graph: RailGraph, root: Group) {
+function signals(graph: RailGraph, root: Group, field: Field) {
   const stand = new Batch()
   const lights: RouteLight[] = []
   for (const n of graph.network.nodes) {
@@ -51,7 +51,21 @@ function signals(graph: RailGraph, root: Group) {
       dir: 1,
     })
     const t = frame(n, s.tangent)
-    const side = 2
+    const side = field.profile.clear + 0.3
+    // Seat the paired headblocks on a crib extending the shoulder to the stand.
+    const end = field.profile.switchTie / 2
+    const reach = side + 0.36 - end
+    stand.put(at(t, end + reach / 2, -0.5), 1.14, 0.39, reach + 0.11, 0x70665a, t.rotation)
+    for (const sign of [-1, 1]) {
+      stand.put(
+        at(t, end + reach / 2 - 0.02, -0.25, (sign * field.profile.tieSpacing) / 2),
+        0.213,
+        0.17,
+        reach + 0.04,
+        0x514338,
+        t.rotation,
+      )
+    }
     stand.put(at(t, side, -0.13), 0.53, 0.78, 0.37, 0x605950, t.rotation)
     stand.put(at(t, side, 1.5), 0.13, 3.6, 0.13, 0x353f36, t.rotation)
     stand.put(at(t, side, 2.97), 0.31, 0.93, 0.47, 0x171e1c, t.rotation)
@@ -107,15 +121,21 @@ class Table {
       grass(this.field, this.earth.group)
       this.root.add(this.earth.group)
     }
-    this.alignment = JSON.stringify([winter, layout.network.nodes, layout.network.tracks])
+    this.alignment = JSON.stringify([
+      layout.land,
+      layout.gauge ?? 'metre',
+      layout.lanes,
+      layout.network.nodes,
+      layout.network.tracks,
+    ])
     if (previous?.alignment === this.alignment) {
       this.rails = previous.rails
     } else {
-      this.rails = buildRail(layout.network, this.graph, maps, !winter)
+      this.rails = buildRail(this.field, this.graph, maps)
       this.root.add(this.rails)
     }
     this.root.add(forest(this.field, maps))
-    this.signals = signals(this.graph, this.root)
+    this.signals = signals(this.graph, this.root, this.field)
     const buildings = layout.pieces
       .filter((p) => Object.hasOwn(villageFootprints, p.kind))
       .map((p) => ({

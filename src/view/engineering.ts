@@ -97,7 +97,8 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
   const { length, sample } = guide
   const count = max(1, Math.round(length / 16.5))
   const span = length / count
-  const half = 2.12
+  // The railings sit just inboard of the masonry. Keep their feet outside the clearance.
+  const half = field.profile.clear + 0.14
   const pier = min(1.47, span * 0.19)
   const radius = span * 0.5 - pier
   const crown = -2.48
@@ -237,10 +238,10 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
         0xd1cbbf,
       )
     }
-    coping.put(at(mid, 0, cy - 0.25), pier * 2 + 0.28, 0.42, 4.72, 0x999183, mid.rotation)
-    coping.put(at(mid, 0, cy - 0.55), pier * 2 + 0.11, 0.18, 4.48, 0x797367, mid.rotation)
+    coping.put(at(mid, 0, cy - 0.25), pier * 2 + 0.28, 0.42, 2 * half + 0.48, 0x999183, mid.rotation)
+    coping.put(at(mid, 0, cy - 0.55), pier * 2 + 0.11, 0.18, 2 * half + 0.24, 0x797367, mid.rotation)
     for (const sign of [-1, 1])
-      coping.put(at(mid, sign * 2.12, -0.66), 1.17, 0.65, 0.48, 0xb3a793, mid.rotation)
+      coping.put(at(mid, sign * half, -0.66), 1.17, 0.65, 0.48, 0xb3a793, mid.rotation)
   }
   // Capstones and riveted iron handrails follow the actual curve, not a chord.
   const n = Math.ceil(length / 2.4)
@@ -249,9 +250,9 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
       b = sample(((j + 1) * length) / n)
     const t = sample(((j + 0.5) * length) / n)
     const len = length / n
-    coping.put(at(t, 0, -0.69), len * 1.08, 0.43, 4.62, 0x796e61, t.rotation)
+    coping.put(at(t, 0, -0.69), len * 1.08, 0.43, 2 * half + 0.38, 0x796e61, t.rotation)
     for (const side of [-1, 1]) {
-      const x = side * 2.08
+      const x = side * (half - 0.04)
       coping.put(at(t, x, -0.36), len * 1.045, 0.29, 0.49, 0xa39d8e, t.rotation)
       coping.put(at(t, x, -0.181), len * 1.044, 0.11, 0.54, 0xc3baab, t.rotation)
       coping.put(at(t, x, -0.87), len * 0.34, 0.34, 0.42, 0x918878, t.rotation)
@@ -267,7 +268,7 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
 function bore(kit: Works, guide: Guide, field: Field) {
   const { sample, length } = guide
   const n = Math.ceil(length / 2)
-  const r = 2.91,
+  const r = field.profile.clear + 0.71,
     h = 3.16
   const contour: [number, number][] = [[-r, -0.62]]
   for (let j = 0; j <= 20; j++) contour.push([-r * cos((j * PI) / 20), h + r * sin((j * PI) / 20)])
@@ -309,18 +310,17 @@ function bore(kit: Works, guide: Guide, field: Field) {
       color,
     )
     for (const sign of [-1, 1]) {
-      kit.iron.bar(at(a, sign * 2.8, 1), at(b, sign * 2.8, 1), 0.083, 0x312c28)
-      if (i % 6 === 0) kit.lamps.put(at(a, sign * 2.79, 3.35), 0.48, 0.1, 0.12, 0xffffff, a.rotation)
+      kit.iron.bar(at(a, sign * (r - 0.11), 1), at(b, sign * (r - 0.11), 1), 0.083, 0x312c28)
+      if (i % 6 === 0)
+        kit.lamps.put(at(a, sign * (r - 0.12), 3.35), 0.48, 0.1, 0.12, 0xffffff, a.rotation)
     }
   }
-  portal(kit, sample(0), field)
-  portal(kit, sample(length, -1), field)
+  portal(kit, sample(0), field, r - 0.08, h)
+  portal(kit, sample(length, -1), field, r - 0.08, h)
 }
-function portal(kit: Works, t: Frame, field: Field) {
+function portal(kit: Works, t: Frame, field: Field, r: number, h: number) {
   const { ashlar, trim, coping, rng } = kit
-  const top = 8.5,
-    h = 3.16,
-    r = 2.83
+  const top = 8.5
   const face = (x: number, y: number, z = -0.72) => at(t, x, y, z)
   // The cut terrain drops grid cells beside the opening. Carry the floor
   // under that seam so there is no gap between the ballast and the jambs.

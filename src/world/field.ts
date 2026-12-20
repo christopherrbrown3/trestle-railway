@@ -1,4 +1,4 @@
-import type { Cursor, Point } from '../rail/types.ts'
+import { type Cursor, GAUGES, type GaugeProfile, type Point } from '../rail/types.ts'
 import { elevation } from './elevation.ts'
 import { abs, clamp, cos, fbm, hypot, max, min, mix, noise, random, sin, smooth } from './math.ts'
 import type { Kind, Layout, Placement, Stroke } from './types.ts'
@@ -21,6 +21,7 @@ type Apply = (i: number, dx: number, dz: number) => void
 /** A one metre grid shared by the landscape mesh, scenery, camera and construction tools. */
 export class Field {
   readonly layout: Layout
+  readonly profile: Readonly<GaugeProfile>
   readonly stride: number
   readonly heights: Float32Array
   readonly rail: Float32Array
@@ -35,6 +36,8 @@ export class Field {
   private readonly gradeKey: string
   constructor(layout: Layout, graph: Alignment, previous?: Field) {
     this.layout = layout
+    const gauge = layout.gauge ?? 'metre'
+    this.profile = GAUGES[gauge]
     const { width: w, depth: d } = layout
     this.stride = w + 1
     const n = (w + 1) * (d + 1)
@@ -43,6 +46,7 @@ export class Field {
     // so in-place changes to the previous layout cannot hide a grade change.
     this.gradeKey = JSON.stringify([
       this.terrain,
+      gauge,
       layout.strokes,
       layout.lanes,
       layout.network.nodes,
@@ -130,6 +134,7 @@ export class Field {
   }
   private grade(graph: Alignment) {
     const n = this.heights.length
+    const { clear, ballastToe } = this.profile
     const meadow = this.layout.land === 'plain'
     const rule = new Uint8Array(n),
       along = new Float32Array(n),
@@ -158,14 +163,15 @@ export class Field {
       const hill = meadow && rule[i] === 3 && along[i] >= 0
       if (d >= (hill ? 25 : 14)) continue
       const y = trackY[i] - 0.51
-      const weight = smooth(11, 2.65, d)
+      // Leave a level shoulder beyond the clearance envelope, even on a steep cut.
+      const weight = smooth(11, clear + 0.45, d)
       const height = this.heights[i]
       const s = along[i]
       const variation = noise((i % w) * 0.36, Math.floor(i / w) * 0.36) * 1.2
       if (rule[i] === 3 && s >= 0) {
         // Leave the hillside over the bore intact. The masonry lining fills the
         // cutaway triangles at the mouth. Its front face masks the terrain seam.
-        this.portal[i] = s < 1.6 && d < 3.1 ? 1 : 0
+        this.portal[i] = s < 1.6 && d < clear + 0.9 ? 1 : 0
         const minRoof = y + 8.31 + variation * 0.25
         if (hill) {
           // A tunnel through a meadow needs its own hill. Keep the portal
@@ -178,12 +184,16 @@ export class Field {
           const width = mix(12, 21 + 3.2 * ridge, inland)
           const rise = (1.8 + 3.7 * inland + ridge * 2.6) * smooth(width - 4, 0, d)
           const cap = minRoof + rise + clamp((height - 5) * 0.27, 0, 2.7) * inland
-          const bank = mix(height, max(height, cap), smooth(width, 3.7, d))
-          this.heights[i] = mix(mix(height, minRoof, smooth(13, 4.1, d)), bank, smooth(0, 4, s))
+          const bank = mix(height, max(height, cap), smooth(width, clear + 1.5, d))
+          this.heights[i] = mix(
+            mix(height, minRoof, smooth(13, clear + 1.9, d)),
+            bank,
+            smooth(0, 4, s),
+          )
           continue
         }
         const cap = mix(minRoof, max(minRoof, height), smooth(3, 12, s))
-        this.heights[i] = mix(height, cap, smooth(13, 4.1, d))
+        this.heights[i] = mix(height, cap, smooth(13, clear + 1.9, d))
         continue
       }
       if (rule[i] === 2) {
@@ -192,7 +202,7 @@ export class Field {
       } else {
         // Shoulder width stays constant. Only the cut face receives roughness.
         this.heights[i] = mix(height, y, weight) + variation * (1 - weight) * weight * 2
-        this.road[i] = smooth(4.1, 1.75, d)
+        this.road[i] = smooth(clear + 1.9, ballastToe + 0.06, d)
       }
     }
     // Keep adjacent building cuts from sinking the ends of a continuous deck.
@@ -214,10 +224,11 @@ export class Field {
     const y = station && rule[i] === 1 && this.rail[i] < 13.3 ? trackY[i] - 0.51 : this.at(x, z)
     const c = cos(yaw),
       s = sin(yaw)
+    const { ballastToe, clear } = this.profile
     this.each(x, z, hypot(...size) * scale + 6, (i, dx, dz) => {
       const dist = max(abs(c * dx - s * dz) - size[0] * scale, abs(s * dx + c * dz) - size[1] * scale)
       this.site[i] = max(this.site[i], smooth(4, 0.3, dist))
-      const amount = smooth(5, 0.4, dist) * smooth(1.7, 2.8, this.rail[i])
+      const amount = smooth(5, 0.4, dist) * smooth(ballastToe, clear + 0.6, this.rail[i])
       this.heights[i] = mix(this.heights[i], y, amount)
     })
   }

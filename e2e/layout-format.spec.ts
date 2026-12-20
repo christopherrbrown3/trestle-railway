@@ -57,6 +57,33 @@ for (const name of ['lichtensee.json', 'wintertal.json', 'blank.json', 'built.js
   })
 }
 
+test('laying track on an imported standard-gauge board keeps its gauge through undo and redo', async ({
+  page,
+  errors,
+}) => {
+  const board: Layout = { ...emptyLayout('Main line'), version: 2, gauge: 'standard' }
+  await importFile(page, { name: 'standard.json', buffer: Buffer.from(encodeLayout(board)) })
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
+  await expect.poll(async () => (await live(page)).gauge).toBe('standard')
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  await page.getByRole('button', { name: /^Track/ }).click()
+  await frames(page, 8)
+  await page.mouse.move(350, 320)
+  await page.mouse.down()
+  await page.mouse.move(610, 320, { steps: 6 })
+  await expect(page.locator('#editor-chip')).toContainText(' m')
+  await page.mouse.up()
+  const tracks = async () => (await live(page)).network.tracks
+  await expect.poll(tracks).toHaveLength(1)
+  const laid = await tracks()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(tracks).toHaveLength(0)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(tracks).toEqual(laid)
+  expect((await live(page)).gauge).toBe('standard')
+  expect(errors).toEqual([])
+})
+
 /** A standard-gauge Appalachian board: an oval with a steel bridge, a Swiss train and two stand-ins. */
 function steelBoard(): Layout {
   const layout: Layout = {

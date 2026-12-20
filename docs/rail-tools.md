@@ -19,7 +19,9 @@ if (!preview.error) {
 - `previewRail` provides the sampled `points`, arc `length`, steepest sampled absolute `grade` in percent, `warnings` and optional `error`. Preview and commit use the same validation. A stale midspan gesture should be picked again.
 - Omit options for straight track on the ground. Set `curve: true` to follow adjacent tangents where possible. With neither tangent available, the default bow is one sixth of the horizontal chord. An explicit `bow` specifies signed metres at the midpoint. Positive bows lie to the right, towards +Z along +X. An absolute `through` point takes precedence over bow and includes height. Either argument requests a curve. The `structure` may be ground, bridge or tunnel. Structure alone does not change rail height.
 
-The tool splits occupied routes at new joints. At intersections within 2.5 cm of the same height, both lines share a node. At least 5.6 m of vertical separation preserves independent routes. Intermediate heights and overlapping rails are rejected. Approaches less than 4.4 m apart, tight bends, steep grades and board-edge proximity can produce warnings. Check scenery clearance separately.
+The tool splits occupied routes at new joints. At intersections within 2.5 cm of the same height, both lines share a node. At least 5.6 m of vertical separation preserves independent routes. Intermediate heights and overlapping rails are rejected.
+
+You can still lay track when a warning appears. On metre gauge the tool warns below a 16 m curve radius, 4.4 m between track centres or 2.2 m to the board edge. On standard gauge those thresholds are 45 m, 5 m and 2.6 m. Two nearby bridge tracks need 8 m between centres on either gauge to keep their structures apart. Grades over 8% also produce a warning. Check scenery clearance separately.
 
 ## Instant circuits
 
