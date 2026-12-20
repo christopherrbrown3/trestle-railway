@@ -200,6 +200,16 @@ test('each car warps its own running gear with one program, in light and in shad
       assert.equal(material.customProgramCacheKey(), twin.customProgramCacheKey())
       assert.equal(shadow.customProgramCacheKey(), material.customProgramCacheKey())
     }
+    // Culling keeps every warped vertex: the bounds grow by the farthest the warp can move one.
+    for (const { mesh } of own) {
+      const sphere = mesh.geometry.boundingSphere
+      assert.ok(sphere)
+      const points = mesh.geometry.getAttribute('position')
+      for (let i = 0; i < points.count; i += 7) {
+        const moved = new Vector3(points.getX(i), points.getY(i), warpZ(points.getZ(i), other.warp))
+        assert.ok(moved.distanceTo(sphere.center) <= sphere.radius + 1e-6, mesh.name)
+      }
+    }
     // Nothing but the running gear is warped.
     swiss.root.traverse((item) => {
       if (item instanceof Mesh && item.material.name !== 'Chassis') {

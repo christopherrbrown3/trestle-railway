@@ -111,6 +111,10 @@ function warpChassis(this: Material, shader: WebGLProgramParametersWithUniforms)
     .replace('#include <begin_vertex>', WARP_VERTEX)
 }
 
+/** The farthest the warp moves any vertex, between the narrowest and widest gauges. */
+const gauges = Object.values(GAUGES).map((profile) => profile.gauge)
+const REACH = (Math.max(...gauges) - Math.min(...gauges)) / 2
+
 /** The axle, driver and truck wheelsets that roll with travel. */
 const ROLLING = /^(?:(?:Front|Rear|Pilot|Trailing)Axle[A-C]|Driver\d+)$/
 /** Detail levels, finest first. Middle and far meshes end in `_Mid` and `_Far` (plan 2.7.1). */
@@ -318,6 +322,13 @@ export class VehicleModel {
       }
       item.material = warped
       item.customDepthMaterial = this.shadow
+      // Culling reads the unwarped geometry, so widen its bounds by the warp's reach once.
+      const { geometry } = item
+      if (!geometry.userData.warpReach) {
+        geometry.computeBoundingSphere()
+        if (geometry.boundingSphere) geometry.boundingSphere.radius += REACH
+        geometry.userData.warpReach = REACH
+      }
     }
     if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
       const own = this.finishes.get(finish) ?? material.clone()
