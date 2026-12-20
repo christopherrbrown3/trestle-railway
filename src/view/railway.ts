@@ -319,6 +319,8 @@ export class Railway {
       previous?.root.removeFromParent()
       this.table = candidate
       this.scene.add(candidate.root)
+      // The sky, its sun path and the light it reflects follow the layout's land.
+      this.sky.setLand(layout.land)
       const state = reset
         ? opening(layout)
         : continuing({ paused: this.paused, time: this.time, active: this.active }, layout)
