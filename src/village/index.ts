@@ -73,19 +73,19 @@ export const villageFootprints = {
     height: 18,
   },
   camphouse: {
-    width: 8,
-    depth: 7,
-    height: 6.5,
+    width: 7.1,
+    depth: 11.6,
+    height: 7.1,
   },
   store: {
-    width: 12,
-    depth: 16,
-    height: 8,
+    width: 7.8,
+    depth: 14.6,
+    height: 8.3,
   },
   chapel: {
-    width: 9,
-    depth: 15,
-    height: 16,
+    width: 7.6,
+    depth: 17.2,
+    height: 16.1,
   },
   tank: {
     width: 8,
