@@ -145,7 +145,6 @@ test('a blank board starts in either gauge, and metre stays a format 1 board', (
   const { gauge, version, ...rest } = standard
   const { version: _, ...plain } = metre
   assert.deepEqual(rest, plain)
-  assert.equal(boardSummary(standard), 'Meadow board 320 × 224 m · no track yet · standard gauge')
   assert.equal(boardSummary(metre), 'Meadow board 320 × 224 m · no track yet')
 })
 

@@ -118,7 +118,6 @@ export function boardSummary(layout: Layout) {
     lengths ? `${lengths} ${lengths === 1 ? 'track' : 'tracks'}` : 'no track yet',
   ]
   if (trains) parts.push(`${trains} ${trains === 1 ? 'train' : 'trains'}`)
-  if (layout.gauge === 'standard') parts.push(GAUGES.standard.label.toLowerCase())
   return parts.join(' · ')
 }
 

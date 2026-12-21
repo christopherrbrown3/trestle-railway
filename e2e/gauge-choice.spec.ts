@@ -151,7 +151,7 @@ test('production shows no gauge choice and starts a metre board', { tag: '@smoke
   await page.locator('[data-choice=blank]').click()
   await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
   await expect(page.getByText('Blank board ready for track')).toBeVisible()
-  // The save sheet names a standard-gauge board, and does not name this one.
+  // The save sheet summary describes a plain metre board, with no gauge in it.
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.locator('[data-choice=save]').click()
   await expect(page.locator('#modal .save-status')).toContainText(
