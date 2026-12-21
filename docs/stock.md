@@ -56,13 +56,16 @@ The counts exclude three optional headlamp sprites. Both passenger arrangements 
 
 ## Operating a vehicle
 
-[loadVehicle](../src/stock/index.ts) loads `electric`, `coach`, `diesel`, `boxcar` or `flatbed` from the local Vite base. Call it once per car. It coalesces concurrent downloads. Add each model's `root` to the scene at identity, then drive the model with [rail poses](rail.md).
+[loadVehicle](../src/stock/index.ts) loads any vehicle id from the local Vite base. A vehicle that names another `model` in `STOCK` loads that file, so `emptyhopper` loads `hopper.glb` and hides its `Load`. Call it once per car. It coalesces concurrent downloads. Add each model's `root` to the scene at identity, call `setGauge` with the layout's gauge, then drive the model with [rail poses](rail.md).
+
+The loader has no meshopt or KTX2 decoder yet, so a browser cannot open the packed expansion files. T13 adds both decoders. Until then the Node tests and the browser test in `e2e/running-gear.spec.ts` decode those files themselves.
 
 ```ts
+models.forEach((model) => model.setGauge(layout.gauge ?? 'metre'))
 const poses = trainPoses(graph, train)
 models.forEach((model, index) => {
-  const { front, rear } = poses[index]
-  model.pose(front, rear, signedTravelMetres)
+  const { front, rear, trucks } = poses[index]
+  model.pose(front, rear, signedTravelMetres, trucks)
   model.setSpeed(train.speed)
   model.setControls(train, elapsedSeconds)
   model.setLights(train.lights, train.direction, index === models.length - 1, index === 0)
@@ -70,12 +73,30 @@ models.forEach((model, index) => {
 })
 ```
 
-- Accumulate signed travel in metres. Both pivot tangents point toward the nose even while reversing. The body follows the chord and each bogie follows its own tangent. Axle height supplies the rolling radius.
+- Accumulate signed travel in metres. Both pivot tangents point toward the nose even while reversing. The body follows the chord and each bogie follows its own tangent. Axle height supplies the rolling radius for every axle from A to C, each driver and the pilot and trailing axles.
+- Lamp markers are optional. Each `FrontLamp` and `RearLamp` marker that a model has carries a halo, which shows on a white driving end. The Swiss jewelled panel runs only in cabs that have it.
 - Call `setColor(train.color)` on a livery change and `setPassengers(index)` when forming the consist. Default enamel is `#b72724` for the passenger set and `#19466a` on the diesel. On the wagons, repainting changes the plaques and flatbed stakes while preserving wood and lettering.
 - Only the outer ends of a consist carry running lights. A driving end shows white, a trailing vehicle red. When a train pushes its cars, the renderer moves the projected light to the outermost car. Single locomotives use the selected headlamps.
 - Use `model.eye.getWorldPosition(target)` after posing. No. 614 uses a local eye at (4.287, 2.726, 0.48). The capture looks toward local (8.787, 2.03, 0.31) with a 60° vertical field of view. The speedometer reads absolute speed up to 90 km/h. The brake demand drives the two pressure gauges with a fill and release delay. The gauges approximate the effort for the driver. No pneumatic system is simulated. The odometer, centre toggle and wipers remain fixed.
 - For No. 241 the corresponding local eye and target are (1.66, 2.972, 0.48) and (6.16, 2.276, 0.31). The exhaust outlet is at (−0.406, 3.62, 0). Wipers and fans are fixed, as are the wagon door and cargo.
 - Call `model.dispose()` when removing a car. It detaches the root and frees the shared geometry and textures once the last instance is gone.
+
+## Steam rig and running gear
+
+The [plan](expansions/appalachian.md#24-nodes) names every node of the steam rig. No. 917 runs on it.
+
+- **Frame.** `FrontBogie` and `RearBogie` are empty pivots at the first and last driving axles. The body hangs between them like any other vehicle. The four drivers turn with travel in the frame. `PilotTruck` and `TrailingTruck` take the extra truck samples of `trainPoses`. Without samples they ride rigidly under the body.
+- **Rods.** [SteamGear](../src/stock/steam.ts) reads the rest pose of the file once. It takes the crank and return-crank pins on the main driver, each link's length from its `<Part>End`, the height of the crosshead guides, the expansion link trunnion, the die block and the union link's place on the crosshead. Each frame it turns those with the main driver. The side rods translate with the crank pin and never rotate. The main rods turn to keep their small end on the crossheads, which slide on their guides. The return crank swings the expansion link about its trunnion through the eccentric rod. The radius rod and combination lever meet between the die block and the union link. Every pin meets exactly, and the right side leads the left by a quarter turn.
+- **Mid gear.** The reversing yoke is fixed at centre in the model, so the die block stays on the trunnion. The valve gear carries only lap and lead, and the reverser lever does not move it.
+- **Levels.** The rig drives pivots only and never a mesh, so it moves whichever level hangs meshes under them. The far level keeps every valve-gear pivot without meshes. `setLevel('full' | 'middle' | 'far')` shows one level and falls back to the finest one loaded. A new model shows its finest level. A single-level file shows its one level at every setting. `adopt(mesh)` gives a mesh grafted onto one of the car's pivots the car's own finishes and warp, so a detail level loaded later follows the rails too. T13 picks the level for each car.
+
+### Running gear on any gauge
+
+Each car follows the rails of its layout. `setGauge(gauge)` sets k = G/g and Δ = (G − g)/2 for a model built for gauge g on a layout of gauge G. In the vertex shader of the car's `Chassis` material, a vertex at |z| ≤ g/2 moves to z·k and one beyond moves out by Δ. Treads land on the rails, and axles and bolsters stretch. Side frames, axleboxes and cylinders move rigidly. Only the inner halves of the wheels change thickness, out of sight behind the rails.
+
+Each car clones its `Chassis` material and gives its shadow depth material the same warp and uniform. Every car shares one shader program, so the old and new layouts can overlap during a switch with no extra draw calls. The rods, crossheads and valve gear move by ±Δ on their own pivots. The crank and return-crank markers and the cylinder cocks move with them. `warpZ` in the same module applies the warp on the CPU.
+
+On metre gauge No. 917's running gear draws in by 21.75 cm on each side. On standard gauge the Swiss bogies spread by the same amount. The bodies keep their full size on every layout.
 
 ## Review conditions
 
