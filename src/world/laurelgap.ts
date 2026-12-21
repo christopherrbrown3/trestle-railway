@@ -1,16 +1,883 @@
-import type { Layout } from './types.ts'
+import { RailGraph } from '../rail/graph.ts'
+import type {
+  BridgeStyle,
+  Cursor,
+  Network,
+  Point,
+  RailNode,
+  Structure,
+  Track,
+  Train,
+} from '../rail/types.ts'
+import { fbm, noise, random, smooth } from './math.ts'
+import type { Kind, Layout, Placement } from './types.ts'
 
-/** Laurel Gap's ground before cuts and the player's sculpting. Flat until L1 shapes the valley. */
-export function laurelgapHeight(_x: number, _z: number) {
-  return 5
+// Laurel Gap, the Appalachian layout (plan section 3.5, docs/laurelgap.md). A passenger loop runs
+// high round the board and crosses the river gorge on a steel trestle viaduct. A coal loop runs
+// inside it, low beside the river, and the two share a double track past the depot. A branch
+// climbs a hollow from the coal loop to the tipple. Prototype metres, +Y up, the water table at 0.
+
+/** A point on a horizontal alignment. Heading is measured from +X toward +Z. */
+type Station = { x: number; z: number; heading: number }
+type Piece = {
+  length: number
+  /** Turning radius, or 0 on a straight. */
+  radius: number
+  /** Signed turn in radians. Positive turns from +X toward +Z. */
+  sweep: number
+  at(u: number): Station
+}
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+function straight(from: Station, length: number): Piece {
+  const c = Math.cos(from.heading),
+    s = Math.sin(from.heading)
+  return {
+    length,
+    radius: 0,
+    sweep: 0,
+    at: (u) => ({ x: from.x + c * u, z: from.z + s * u, heading: from.heading }),
+  }
+}
+function curve(from: Station, radius: number, sweep: number): Piece {
+  const side = Math.sign(sweep)
+  const cx = from.x - Math.sin(from.heading) * radius * side,
+    cz = from.z + Math.cos(from.heading) * radius * side
+  const start = Math.atan2(from.z - cz, from.x - cx)
+  return {
+    length: radius * Math.abs(sweep),
+    radius,
+    sweep,
+    at: (u) => {
+      const a = start + (side * u) / radius
+      return {
+        x: cx + radius * Math.cos(a),
+        z: cz + radius * Math.sin(a),
+        heading: from.heading + (side * u) / radius,
+      }
+    },
+  }
 }
 
-/**
- * Laurel Gap, the Appalachian layout: a standard-gauge board on Appalachian land. For now it is a
- * flat, empty stand-in that later pull requests can build and test against.
- */
-export function laurelgap(): Layout {
+/** Straights and circular curves laid end to end, measured by distance from the start. */
+class Alignment {
+  readonly pieces: Piece[]
+  readonly starts: number[] = []
+  readonly length: number
+  readonly closed: boolean
+  constructor(pieces: Piece[], closed: boolean) {
+    this.pieces = pieces.filter((p) => p.length > 1e-9)
+    this.closed = closed
+    let s = 0
+    for (const p of this.pieces) {
+      this.starts.push(s)
+      s += p.length
+    }
+    this.length = s
+  }
+  /** A closed loop surveyed from a tangent polygon of [x, z, radius] corners. */
+  static loop(corners: readonly (readonly [number, number, number])[]) {
+    const n = corners.length
+    const turns = corners.map(([x, z, radius], i) => {
+      const [px, pz] = corners[(i + n - 1) % n],
+        [nx, nz] = corners[(i + 1) % n]
+      const into = Math.atan2(z - pz, x - px),
+        out = Math.atan2(nz - z, nx - x)
+      const sweep = wrap(out - into)
+      const reach = radius * Math.tan(Math.abs(sweep) / 2)
+      return {
+        radius,
+        sweep,
+        enter: { x: x - Math.cos(into) * reach, z: z - Math.sin(into) * reach, heading: into },
+        leave: { x: x + Math.cos(out) * reach, z: z + Math.sin(out) * reach, heading: out },
+      }
+    })
+    const pieces: Piece[] = []
+    for (let i = 0; i < n; i++) {
+      const from = turns[i].leave,
+        next = turns[(i + 1) % n]
+      const dx = next.enter.x - from.x,
+        dz = next.enter.z - from.z
+      const length = Math.hypot(dx, dz)
+      if (length > 1e-6 && Math.abs(wrap(Math.atan2(dz, dx) - from.heading)) > 1e-6)
+        throw new RangeError(`Laurel Gap corners ${i} and ${(i + 1) % n} overlap`)
+      pieces.push(straight(from, length), curve(next.enter, next.radius, next.sweep))
+    }
+    return new Alignment(pieces, true)
+  }
+  /** An open path of straights [length] and curves [radius, degrees] from a start station. */
+  static path(start: Station, steps: readonly (number | readonly [number, number])[]) {
+    const pieces: Piece[] = []
+    let at = start
+    for (const step of steps) {
+      const piece =
+        typeof step === 'number' ? straight(at, step) : curve(at, step[0], (step[1] * Math.PI) / 180)
+      pieces.push(piece)
+      at = piece.at(piece.length)
+    }
+    return new Alignment(pieces, false)
+  }
+  index(s: number) {
+    let i = this.pieces.length - 1
+    while (i > 0 && this.starts[i] > s + 1e-9) i--
+    return i
+  }
+  /** Distance along the path to the point nearest (x, z), snapped to a change of curvature. */
+  find(x: number, z: number) {
+    const gap = (s: number) => {
+      const p = this.at(s)
+      return Math.hypot(p.x - x, p.z - z)
+    }
+    let best = 0
+    for (let s = 0; s <= this.length; s += 0.5) if (gap(s) < gap(best)) best = s
+    for (let step = 0.25; step > 1e-9; step /= 2) {
+      if (gap(best - step) < gap(best)) best -= step
+      else if (gap(best + step) < gap(best)) best += step
+    }
+    const edge = this.starts.find((start) => Math.abs(start - best) < 0.5)
+    return edge ?? best
+  }
+  at(s: number): Station {
+    const t = this.closed ? ((s % this.length) + this.length) % this.length : s
+    const i = this.index(t)
+    return this.pieces[i].at(Math.min(this.pieces[i].length, t - this.starts[i]))
+  }
+}
+
+/** Straight grades between [distance, height] points, eased by parabolic vertical curves. */
+class Profile {
+  private readonly points: readonly (readonly [number, number])[]
+  private readonly ease: number
+  constructor(points: readonly (readonly [number, number])[], ease = 60) {
+    this.points = points
+    this.ease = ease
+  }
+  private slope(i: number) {
+    const [s0, y0] = this.points[i],
+      [s1, y1] = this.points[i + 1]
+    return (y1 - y0) / (s1 - s0)
+  }
+  height(s: number) {
+    const p = this.points
+    const h = this.ease / 2
+    let y = p[0][1] + this.slope(0) * (s - p[0][0])
+    for (let i = 1; i < p.length - 1; i++) {
+      const u = s - p[i][0]
+      const k = this.slope(i) - this.slope(i - 1)
+      y += k * (u < -h ? 0 : u > h ? u : (u + h) ** 2 / (2 * this.ease))
+    }
+    return y
+  }
+  /** Where the vertical curves begin and end, so that each track is a plain grade or one curve. */
+  breaks(length: number) {
+    const h = this.ease / 2
+    return this.points
+      .slice(1, -1)
+      .flatMap(([s]) => [s - h, s + h])
+      .map((s) => ((s % length) + length) % length)
+  }
+  grade(s: number) {
+    const p = this.points
+    const h = this.ease / 2
+    let g = this.slope(0)
+    for (let i = 1; i < p.length - 1; i++) {
+      const u = s - p[i][0]
+      g += (this.slope(i) - this.slope(i - 1)) * (u < -h ? 0 : u > h ? 1 : (u + h) / this.ease)
+    }
+    return g
+  }
+}
+
+/** One named run of track, from a distance along its alignment to the next section. */
+type Section = { from: number; id: string; structure?: Structure; style?: BridgeStyle }
+
+/** Lays cubic tracks along an alignment with continuous bearings and grades at every joint. */
+class Surveyor {
+  readonly nodes: RailNode[] = []
+  readonly tracks: Track[] = []
+  private readonly byId = new Map<string, RailNode>()
+  node(id: string) {
+    const node = this.byId.get(id)
+    if (!node) throw new RangeError(`No node ${id}`)
+    return node
+  }
+  /**
+   * Plain sections split at every change of curvature and every `most` metres. A bridge or a
+   * tunnel is always one straight or one curve. `join` reuses existing nodes at either end.
+   */
+  lay(
+    path: Alignment,
+    profile: Profile,
+    sections: readonly Section[],
+    end = path.length,
+    join: { start?: string; end?: string } = {},
+    most = 72,
+  ) {
+    const cuts: { s: number; id: string; section: Section }[] = []
+    sections.forEach((section, i) => {
+      const to = i + 1 < sections.length ? sections[i + 1].from : end
+      const solid = section.structure !== undefined && section.structure !== 'ground'
+      const within = (s: number) => s > section.from + 1e-6 && s < to - 1e-6
+      if (solid && path.starts.some(within)) throw new RangeError(`${section.id} changes curvature`)
+      const inner = solid
+        ? []
+        : [...new Set([...path.starts, ...profile.breaks(path.length)])]
+            .filter((s) => within(s))
+            .sort((x, y) => x - y)
+            // Keep no stub of track shorter than 6 m beside a change of curvature.
+            .filter(
+              (s, _, all) =>
+                path.starts.includes(s) || all.every((o) => o === s || Math.abs(o - s) > 6),
+            )
+            .filter((s) => path.starts.includes(s) || (s > section.from + 6 && s < to - 6))
+      const marks = [section.from, ...inner, to]
+      const parts: number[] = []
+      for (let j = 0; j < marks.length - 1; j++) {
+        const piece = path.pieces[path.index((marks[j] + marks[j + 1]) / 2)]
+        const longest = piece.radius ? Math.min(most, (piece.radius * Math.PI) / 4) : most
+        const n = solid ? 1 : Math.ceil((marks[j + 1] - marks[j]) / longest - 1e-9)
+        for (let k = 0; k < n; k++) parts.push(marks[j] + ((marks[j + 1] - marks[j]) * k) / n)
+      }
+      parts.forEach((s, k) => {
+        cuts.push({ s, id: k ? `${section.id}-${k + 1}` : section.id, section })
+      })
+    })
+    const closed = path.closed && Math.abs(end - path.length) < 1e-6 && cuts[0].s === 0
+    const ids = cuts.map((c, i) => (i === 0 && join.start ? join.start : c.id))
+    ids.push(closed ? ids[0] : (join.end ?? `${cuts[cuts.length - 1].section.id}-end`))
+    const place = (s: number, id: string) => {
+      const existing = this.byId.get(id)
+      if (existing) return existing
+      const p = path.at(s)
+      const node = { id, x: round(p.x), y: round(profile.height(s)), z: round(p.z) }
+      this.byId.set(id, node)
+      this.nodes.push(node)
+      return node
+    }
+    for (let i = 0; i < cuts.length; i++) {
+      const a = cuts[i].s,
+        b = i + 1 < cuts.length ? cuts[i + 1].s : end
+      const from = place(a, ids[i]),
+        to = place(b, ids[i + 1])
+      const piece = path.pieces[path.index((a + b) / 2)]
+      const turn = piece.radius ? (piece.sweep * (b - a)) / piece.length : 0
+      const reach = piece.radius ? (4 / 3) * Math.tan(Math.abs(turn) / 4) * piece.radius : (b - a) / 3
+      const { section } = cuts[i]
+      const track: Track = {
+        id: cuts[i].id,
+        a: from.id,
+        b: to.id,
+        c1: handle(from, path.at(a).heading, profile.grade(a), reach),
+        c2: handle(to, path.at(b).heading, profile.grade(b), -reach),
+        structure: section.structure ?? 'ground',
+      }
+      if (section.style) track.style = section.style
+      this.tracks.push(track)
+    }
+    return ids
+  }
+}
+function handle(p: Point, heading: number, grade: number, reach: number): Point {
   return {
+    x: round(p.x + Math.cos(heading) * reach),
+    y: round(p.y + grade * reach),
+    z: round(p.z + Math.sin(heading) * reach),
+  }
+}
+const round = (n: number) => Math.round(n * 1e6) / 1e6
+
+// The heights the plan fixes. The viaduct deck stands about 30 m over the river, the double
+// track past the depot is level between the two loops, and the coal loop dips to the narrows.
+const VIADUCT = 29
+const DEPOT = 19.7
+const NARROWS = 11.3
+const EASE = 60
+
+/** The passenger loop: a tangent polygon run clockwise from the south-east corner. */
+const PASSENGER = Alignment.loop([
+  [275, 110, 75],
+  [-255, 110, 75],
+  [-255, -150, 80],
+  [275, -150, 75],
+])
+/** The coal loop inside it, clockwise from the south-east corner. */
+const COAL = Alignment.loop([
+  [245, 72, 60],
+  [-215, 72, 60],
+  [-215, -125, 137],
+  [-50.71, -125, 70],
+  [-13.71, -145, 70],
+  [128.75, -145, 70],
+  [162.75, -130, 70],
+  [245, -130, 60],
+])
+/** The branch leaves the coal loop here, then runs [curve], trestle, [curve], siding. */
+const BRANCH_AT = 148
+const BRANCH: readonly (number | readonly [number, number])[] = [[50, -70], 70, [50, 45], 55]
+/** The double track past the depot, level on both loops between these two x positions. */
+const DOUBLE = [4, 114] as const
+/** The branch alignment, leaving the coal loop facing back along it. */
+const SPUR = (() => {
+  const start = COAL.at(BRANCH_AT)
+  return Alignment.path({ ...start, heading: start.heading + Math.PI }, BRANCH)
+})()
+/** Where each loop's level stretches lie, as [from, to] distances along it. The viaduct and the
+ * narrows sit half way round from the depot, so each loop climbs or falls evenly both ways. */
+const SPANS = (() => {
+  const passengerDepot = [PASSENGER.find(DOUBLE[0], -150), PASSENGER.find(DOUBLE[1], -150)]
+  const coalDepot = [COAL.find(DOUBLE[0], -145), COAL.find(DOUBLE[1], -145)]
+  const v = (passengerDepot[0] + passengerDepot[1] - PASSENGER.length) / 2
+  const n = (coalDepot[0] + coalDepot[1] - COAL.length) / 2
+  return { viaduct: [v - 110, v + 110], passengerDepot, narrows: [n - 12, n + 12], coalDepot }
+})()
+
+/** Level over two stretches, in order along the loop, with even grades between them both ways. */
+function loopProfile(
+  length: number,
+  [a0, a1]: readonly number[],
+  first: number,
+  [b0, b1]: readonly number[],
+  second: number,
+) {
+  const h = EASE / 2
+  return new Profile(
+    [
+      [b1 + h - length, second],
+      [a0 - h, first],
+      [a1 + h, first],
+      [b0 - h, second],
+      [b1 + h, second],
+      [a0 - h + length, first],
+    ],
+    EASE,
+  )
+}
+
+const RISE = loopProfile(PASSENGER.length, SPANS.viaduct, VIADUCT, SPANS.passengerDepot, DEPOT)
+// The coal loop climbs both ways from the narrows to the depot, a reverse of the passenger's.
+const DIP = loopProfile(COAL.length, SPANS.narrows, NARROWS, SPANS.coalDepot, DEPOT)
+
+function railway(): Network {
+  const survey = new Surveyor()
+  const P = PASSENGER.starts,
+    C = COAL.starts
+  const passenger = RISE
+  survey.lay(PASSENGER, passenger, [
+    { from: 0, id: 'gap-east' },
+    { from: SPANS.viaduct[0], id: 'viaduct', structure: 'bridge', style: 'steel' },
+    { from: SPANS.viaduct[1], id: 'gap-west' },
+    { from: P[1], id: 'laurel-bend' },
+    { from: P[2], id: 'west-face' },
+    { from: P[2] + 23, id: 'falls-girder', structure: 'bridge', style: 'steel' },
+    { from: P[2] + 47, id: 'ridgeway' },
+    { from: P[3], id: 'hemlock-tunnel', structure: 'tunnel' },
+    { from: P[4], id: 'north-bench' },
+    { from: SPANS.passengerDepot[0], id: 'depot-main' },
+    { from: SPANS.passengerDepot[1], id: 'tipple-run' },
+    { from: P[5], id: 'east-bend' },
+    { from: P[6], id: 'east-ridge' },
+    { from: P[7], id: 'gap-bend' },
+  ])
+  const coal = DIP
+  survey.lay(COAL, coal, [
+    { from: 0, id: 'hollow-mouth' },
+    { from: BRANCH_AT, id: 'tipple-switch' },
+    { from: SPANS.narrows[0], id: 'narrows', structure: 'bridge', style: 'steel' },
+    { from: SPANS.narrows[1], id: 'river-bank' },
+    { from: C[1], id: 'coal-bend' },
+    { from: C[2], id: 'mill-girder', structure: 'bridge', style: 'steel' },
+    { from: C[2] + 24, id: 'town-curve' },
+    { from: SPANS.coalDepot[0], id: 'depot-coal' },
+    { from: SPANS.coalDepot[1], id: 'coal-yard' },
+    { from: C[12], id: 'tipple-bend' },
+    { from: C[13], id: 'coal-ridge' },
+    { from: C[14], id: 'hollow-bend' },
+  ])
+  // The branch leaves the coal loop facing up its grade, crosses the hollow on the timber trestle
+  // and climbs to the tipple siding at 3.4 %.
+  const branch = SPUR
+  const rise = coal.grade(BRANCH_AT) * -1
+  const y0 = coal.height(BRANCH_AT)
+  const top = y0 + 0.032 * (branch.length - 70) + rise * 20
+  const climb = new Profile(
+    [
+      [-20, y0 - rise * 20],
+      [20, y0 + rise * 20],
+      [branch.length - 55, top],
+      [branch.length, top],
+    ],
+    30,
+  )
+  const B = branch.starts
+  survey.lay(
+    branch,
+    climb,
+    [
+      { from: 0, id: 'tipple-branch' },
+      { from: B[1], id: 'hollow-trestle', structure: 'bridge', style: 'timber' },
+      { from: B[2], id: 'tipple-lead' },
+      { from: B[3], id: 'tipple-siding' },
+    ],
+    branch.length,
+    { start: 'tipple-switch', end: 'tipple-stop' },
+  )
+  // The points stand for the coal loop, so both trains lap from the opening.
+  const main = survey.tracks.find((t) => t.b === 'tipple-switch')
+  return {
+    nodes: survey.nodes,
+    tracks: survey.tracks,
+    switches: { 'tipple-switch': main?.id ?? '' },
+  }
+}
+
+// ---- The land -------------------------------------------------------------------------------
+// A dissected plateau: high ridges round the edges of the board, a lower interior where the river
+// runs east under the town and turns south through a gap in the front ridge. The ground is laid
+// out round the railway, as a real one is built along a valley: benches for the formation, sandstone
+// cuts where it passes through a spur, and a ridge over the tunnel.
+
+/** Smooth design heights [x, z, y], blended with Gaussian weights 50 m wide. */
+const RELIEF: readonly (readonly [number, number, number])[] = [
+  // The western ridge, highest over the tunnel.
+  [-300, -210, 78],
+  [-300, -150, 92],
+  [-300, -80, 86],
+  [-300, -10, 74],
+  [-300, 60, 66],
+  [-300, 130, 56],
+  [-300, 210, 44],
+  [-284, -180, 70],
+  [-286, -110, 72],
+  [-284, -40, 60],
+  [-284, 30, 52],
+  [-284, 100, 46],
+  [-284, 170, 40],
+  [-226, -122, 52],
+  [-205, -150, 56],
+  [-200, -185, 62],
+  // The back ridge behind the depot.
+  [-200, -210, 72],
+  [-120, -210, 66],
+  [-40, -210, 60],
+  [40, -210, 62],
+  [120, -210, 66],
+  [200, -210, 70],
+  [300, -210, 76],
+  [-140, -190, 52],
+  [-60, -192, 46],
+  [40, -196, 46],
+  [130, -190, 50],
+  [220, -190, 56],
+  // The eastern ridge.
+  [300, -140, 68],
+  [300, -60, 64],
+  [300, 20, 58],
+  [300, 100, 50],
+  [300, 210, 34],
+  [290, -100, 56],
+  [290, -20, 50],
+  [290, 60, 44],
+  [260, -40, 32],
+  [260, 40, 32],
+  // The front ridge carries the line either side of the gap, then falls to the fascia.
+  [-205, 112, 32],
+  [-150, 108, 31],
+  [80, 108, 30],
+  [215, 110, 30],
+  [-300, 210, 26],
+  [-200, 210, 16],
+  [-120, 210, 12],
+  [40, 210, 12],
+  [140, 210, 12],
+  [230, 210, 16],
+  [-170, 165, 20],
+  [150, 168, 17],
+  // The interior: the river flats, the knoll above them, the town hill and the hill across the
+  // hollow from the tipple.
+  [-236, -40, 21],
+  [-236, 60, 20],
+  [-160, -60, 22],
+  [-95, -75, 31],
+  [-50, -110, 26],
+  [-120, -5, 16],
+  [-60, 10, 15],
+  [0, 0, 16],
+  [50, -45, 22],
+  [60, -95, 32],
+  [105, -108, 35],
+  [145, -100, 31],
+  [195, 0, 40],
+  [215, 35, 34],
+  [150, 45, 22],
+  [80, 48, 16],
+  [-110, 70, 10],
+  [-60, 68, 10],
+]
+/** The river's centre line from the west edge to the front, with its half-width. */
+const RIVER: readonly (readonly [number, number, number])[] = [
+  [-306, -10, 9],
+  [-255, -1, 7],
+  [-214, -2, 7],
+  [-182, 16, 9],
+  [-150, 37, 10],
+  [-100, 45, 11],
+  [-55, 47, 11],
+  [-26, 55, 9],
+  [-12, 64, 7],
+  [-10, 72, 6.5],
+  [-17, 88, 10],
+  [-38, 110, 13],
+  [-50, 140, 14],
+  [-64, 175, 14],
+  [-72, 216, 14],
+]
+/** The hollow's creek from its mouth above the narrows to its head, with [x, z, bed height]. */
+const HOLLOW: readonly (readonly [number, number, number])[] = [
+  [-16, 58, -0.6],
+  [25, 40, 0.8],
+  [62, 20, 1.8],
+  [96, 6, 2.8],
+  [130, -6, 5],
+  [166, -22, 9],
+  [200, -40, 13],
+  [226, -64, 16],
+]
+/** Distance to a polyline of [x, z, width] points, and the segment position (index plus fraction). */
+const near = { d: 0, t: 0, w: 0 }
+function reach(line: readonly (readonly [number, number, number])[], x: number, z: number) {
+  let best = Number.POSITIVE_INFINITY,
+    at = 0,
+    width = 0
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i],
+      b = line[i + 1]
+    const dx = b[0] - a[0],
+      dz = b[1] - a[1]
+    let t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)
+    t = Math.max(0, Math.min(1, t))
+    const ex = x - a[0] - dx * t,
+      ez = z - a[1] - dz * t
+    const d2 = ex * ex + ez * ez
+    if (d2 < best) {
+      best = d2
+      at = i + t
+      width = a[2] + (b[2] - a[2]) * t
+    }
+  }
+  near.d = Math.sqrt(best)
+  near.t = at
+  near.w = width
+  return near
+}
+const smin = (a: number, b: number, k: number) => {
+  const h = Math.max(k - Math.abs(a - b), 0) / k
+  return Math.min(a, b) - (h * h * k) / 4
+}
+
+let relief: Float32Array | undefined
+/** The design relief sampled on a 5 m grid once, read bilinearly. */
+function designed(x: number, z: number) {
+  const step = 5,
+    nx = 121,
+    nz = 85
+  if (!relief) {
+    relief = new Float32Array(nx * nz)
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const px = -300 + i * step,
+          pz = -210 + j * step
+        let sum = 0,
+          weight = 1e-9
+        for (const [cx, cz, cy] of RELIEF) {
+          const w = Math.exp(-((px - cx) ** 2 + (pz - cz) ** 2) / (2 * 50 * 50))
+          sum += w * cy
+          weight += w
+        }
+        relief[j * nx + i] = sum / weight
+      }
+    }
+  }
+  const u = Math.max(0, Math.min(nx - 1.0001, (x + 300) / step)),
+    v = Math.max(0, Math.min(nz - 1.0001, (z + 210) / step))
+  const i = Math.floor(u),
+    j = Math.floor(v)
+  const fu = u - i,
+    fv = v - j
+  const r = relief
+  return (
+    (r[j * nx + i] * (1 - fu) + r[j * nx + i + 1] * fu) * (1 - fv) +
+    (r[(j + 1) * nx + i] * (1 - fu) + r[(j + 1) * nx + i + 1] * fu) * fv
+  )
+}
+
+/** Planned sandstone cuts: steeper faces allowed near these points, [x, z, radius, extra slope]. */
+const CUTS: readonly (readonly [number, number, number, number])[] = [[-100, -150, 34, 1.8]]
+/** Spurs of the ridges that the line cuts through, as [x, z, height] points along each crest. */
+const SPURS: readonly (readonly [number, number, number])[][] = [
+  [
+    [-104, -206, 46],
+    [-100, -170, 39],
+    [-96, -134, 33],
+    [-92, -106, 25],
+  ],
+]
+
+type Bed = { low: Float32Array; high: Float32Array; cover: Float32Array }
+let bed: Bed | undefined
+/**
+ * The railway's formation, rasterised once on a 2 m grid as two cones round every track: the ground
+ * may rise no steeper than a cut face above it and fall no steeper than a fill below it. Natural
+ * slopes inside the cones are left alone. Bridges leave their gorge, and tunnels keep a ridge.
+ */
+function formation(): Bed {
+  if (bed) return bed
+  const nx = 301,
+    nz = 211
+  const low = new Float32Array(nx * nz).fill(-1e9)
+  const high = new Float32Array(nx * nz).fill(1e9)
+  const cover = new Float32Array(nx * nz).fill(-1e9)
+  const network = railway()
+  const graph = new RailGraph(network)
+  const reach = 34
+  // Ground under a bridge keeps its gorge: no approach embankment fills it.
+  const bridged = new Uint8Array(nx * nz)
+  for (const track of network.tracks) {
+    if (track.structure !== 'bridge') continue
+    const length = graph.length(track.id)
+    for (let s = 3; s <= length - 3; s += 1) {
+      const { x, z } = graph.sample({ track: track.id, s, dir: 1 }).position
+      for (let j = Math.floor((z - 8 + 210) / 2); j <= Math.ceil((z + 8 + 210) / 2); j++) {
+        for (let i = Math.floor((x - 8 + 300) / 2); i <= Math.ceil((x + 8 + 300) / 2); i++) {
+          if (
+            i >= 0 &&
+            j >= 0 &&
+            i < nx &&
+            j < nz &&
+            Math.hypot(-300 + 2 * i - x, -210 + 2 * j - z) < 8
+          )
+            bridged[j * nx + i] = 1
+        }
+      }
+    }
+  }
+  for (const track of network.tracks) {
+    const length = graph.length(track.id)
+    const n = Math.ceil(length)
+    for (let k = 0; k <= n; k++) {
+      const s = (length * k) / n
+      const { x, y, z } = graph.sample({ track: track.id, s, dir: 1 }).position
+      const along = Math.min(s, length - s)
+      if (track.structure === 'bridge') continue
+      const bore = track.structure === 'tunnel' && along > 4
+      let deep = 0
+      for (const [cx, cz, r, depth] of CUTS)
+        deep = Math.max(deep, depth * smooth(r, r * 0.4, Math.hypot(x - cx, z - cz)))
+      const i0 = Math.max(0, Math.floor((x - reach + 300) / 2)),
+        i1 = Math.min(nx - 1, Math.ceil((x + reach + 300) / 2))
+      const j0 = Math.max(0, Math.floor((z - reach + 210) / 2)),
+        j1 = Math.min(nz - 1, Math.ceil((z + reach + 210) / 2))
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const d = Math.hypot(-300 + 2 * i - x, -210 + 2 * j - z)
+          if (d > reach) continue
+          const c = j * nx + i
+          const out = Math.max(0, d - 3.2)
+          if (bore) {
+            cover[c] = Math.max(cover[c], y + 15 - 0.7 * Math.max(0, d - 8))
+            continue
+          }
+          if (!bridged[c]) low[c] = Math.max(low[c], y - 0.51 - 0.68 * out)
+          high[c] = Math.min(high[c], y - 0.51 + (1.15 + deep) * out)
+        }
+      }
+    }
+  }
+  bed = { low, high, cover }
+  return bed
+}
+type Ring = { distance: Float32Array; height: Float32Array }
+let rings: Ring[] | undefined
+/**
+ * Each loop's signed distance (positive outside it) and the height of its formation at the nearest
+ * point, on a 5 m grid. The land is laid out from these: outside the passenger loop it climbs to
+ * the ridges, between the loops it falls from one formation to the other, and inside the coal loop
+ * it rises into the town hill and the hills round the hollow.
+ */
+function loops(): Ring[] {
+  if (rings) return rings
+  rings = (
+    [
+      [PASSENGER, RISE],
+      [COAL, DIP],
+    ] as const
+  ).map(([path, profile]) => {
+    const n = Math.ceil(path.length / 2)
+    const xs = new Float64Array(n),
+      zs = new Float64Array(n),
+      ys = new Float64Array(n)
+    for (let k = 0; k < n; k++) {
+      const s = (path.length * k) / n
+      const p = path.at(s)
+      xs[k] = p.x
+      zs[k] = p.z
+      ys[k] = profile.height(s) - 0.51
+    }
+    const distance = new Float32Array(121 * 85),
+      height = new Float32Array(121 * 85)
+    for (let j = 0; j < 85; j++) {
+      for (let i = 0; i < 121; i++) {
+        const x = -300 + 5 * i,
+          z = -210 + 5 * j
+        let best = Number.POSITIVE_INFINITY,
+          y = 0,
+          inside = false
+        for (let k = 0, m = n - 1; k < n; m = k++) {
+          const d = (xs[k] - x) ** 2 + (zs[k] - z) ** 2
+          if (d < best) {
+            best = d
+            y = ys[k]
+          }
+          if (
+            zs[k] > z !== zs[m] > z &&
+            x < ((xs[m] - xs[k]) * (z - zs[k])) / (zs[m] - zs[k]) + xs[k]
+          )
+            inside = !inside
+        }
+        distance[j * 121 + i] = inside ? -Math.sqrt(best) : Math.sqrt(best)
+        height[j * 121 + i] = y
+      }
+    }
+    return { distance, height }
+  })
+  return rings
+}
+function coarse(values: Float32Array, x: number, z: number) {
+  const u = Math.max(0, Math.min(119.999, (x + 300) / 5)),
+    v = Math.max(0, Math.min(83.999, (z + 210) / 5))
+  const i = Math.floor(u),
+    j = Math.floor(v)
+  const fu = u - i,
+    fv = v - j
+  return (
+    (values[j * 121 + i] * (1 - fu) + values[j * 121 + i + 1] * fu) * (1 - fv) +
+    (values[(j + 1) * 121 + i] * (1 - fu) + values[(j + 1) * 121 + i + 1] * fu) * fv
+  )
+}
+function sample(values: Float32Array, x: number, z: number) {
+  const u = Math.max(0, Math.min(299.999, (x + 300) / 2)),
+    v = Math.max(0, Math.min(209.999, (z + 210) / 2))
+  const i = Math.floor(u),
+    j = Math.floor(v)
+  const fu = u - i,
+    fv = v - j,
+    nx = 301
+  return (
+    (values[j * nx + i] * (1 - fu) + values[j * nx + i + 1] * fu) * (1 - fv) +
+    (values[(j + 1) * nx + i] * (1 - fu) + values[(j + 1) * nx + i + 1] * fu) * fv
+  )
+}
+
+/** Laurel Gap's ground before cuts and the player's sculpting. */
+export function laurelgapHeight(x: number, z: number) {
+  const [outer, inner] = loops()
+  const dp = coarse(outer.distance, x, z),
+    dc = coarse(inner.distance, x, z)
+  const yp = coarse(outer.height, x, z),
+    yc = coarse(inner.height, x, z)
+  const design = designed(x, z)
+  let h: number
+  if (dp > 0) h = yp + (design - yp) * smooth(0, 32, dp)
+  else if (dc > 0) {
+    const t = dc / (dc - dp)
+    const between = yc + (yp - yc) * t
+    h = between + 3.2 * t * (1 - t) * Math.max(1, design - between)
+  } else h = yc + (design - yc) * smooth(0, 26, -dc)
+  const grain = fbm(x / 23 + 4.1, z / 23 - 7.3) - 0.5
+  const rough = fbm(x / 71 - 2.7, z / 64 + 9.1) - 0.5
+  h += (grain * 5 + rough * 9) * smooth(4, 24, Math.min(Math.abs(dp), Math.abs(dc)))
+  // Sandstone spurs run down from the back ridge across the line, which cuts through them.
+  for (const spur of SPURS) {
+    const at = reach(spur, x, z)
+    const k = Math.min(spur.length - 2, Math.floor(at.t))
+    const crest = spur[k][2] + (spur[k + 1][2] - spur[k][2]) * (at.t - k)
+    h = -smin(-h, -(crest - 0.75 * at.d - 0.006 * at.d * at.d), 4)
+  }
+  // The river cuts a channel with steep rock banks, and a broad gorge where it leaves through the
+  // front ridge under the viaduct.
+  const river = reach(RIVER, x, z)
+  const out = Math.max(0, river.d - river.w)
+  // Through the gap the walls step back to rims 220 m apart at the height of the deck.
+  const gorge = smooth(84, 100, z) * smooth(205, 172, z)
+  const rim = smooth(150, 128, z) * 7 * smooth(80, 110, out)
+  const bank = 2.5 + (6 - 2.5 * gorge) * smooth(0, 8, out)
+  const side = bank + out * (0.5 - 0.37 * gorge) + gorge * rim
+  const bottom = -2.3 * Math.max(0, 1 - (river.d / river.w) ** 2)
+  const valley = river.d < river.w ? bottom : side
+  h = smin(h, valley, 4)
+  // A sandstone bluff on the downstream bank, where the gorge camera stands.
+  h = Math.max(h, 10.3 - 0.016 * ((x + 36) ** 2 + (z - 183) ** 2))
+  // The hollow is a V cut into the hills, steepest near its mouth.
+  const hollow = reach(HOLLOW, x, z)
+  const i = Math.min(HOLLOW.length - 2, Math.floor(hollow.t)),
+    f = hollow.t - i
+  const floor = HOLLOW[i][2] + (HOLLOW[i + 1][2] - HOLLOW[i][2]) * f
+  h = smin(h, floor + 0.62 * hollow.d + 0.004 * hollow.d * hollow.d, 5)
+  // A knoll across the hollow from the tipple, where the town camera stands.
+  h = -smin(-h, -(35.4 - 0.012 * ((x - 216) ** 2 + (z + 14) ** 2)), 3)
+  const rail = formation()
+  const low = sample(rail.low, x, z),
+    high = sample(rail.high, x, z)
+  h = -smin(-h, -low, 1.5)
+  h = smin(h, Math.max(high, low), 1.5)
+  h = Math.max(h, sample(rail.cover, x, z))
+  return h
+}
+
+/** The cursor of a locomotive centred over (x, z), its nose toward the heading. */
+function standing(network: Network, x: number, z: number, heading: number): Cursor {
+  const graph = new RailGraph(network)
+  const hit = graph.nearest({ x, y: 0, z }, true)
+  const ahead = hit?.tangent.x ?? 1
+  const along = Math.cos(heading) * ahead + Math.sin(heading) * (hit?.tangent.z ?? 0)
+  return {
+    track: hit?.cursor.track ?? '',
+    s: Math.round((hit?.cursor.s ?? 0) * 1000) / 1000,
+    dir: along >= 0 ? 1 : -1,
+  }
+}
+
+/** Laurel Gap: a standard-gauge board on Appalachian land with two loops, a branch and a town. */
+export function laurelgap(): Layout {
+  const network = railway()
+  const trains: Train[] = [
+    {
+      // The passenger train opens on the viaduct, the Northern leading west across the gorge.
+      id: 'laurel-limited',
+      name: 'Laurel Gap Limited',
+      vehicles: ['northern', 'northerntender', 'daycoach', 'daycoach', 'observation'],
+      color: '#6f2a20',
+      cursor: standing(network, -84, 110, Math.PI),
+      speed: 8,
+      throttle: 0.38,
+      direction: 1,
+      brake: false,
+      lights: true,
+    },
+    {
+      // The coal train climbs out of the narrows into the hollow, under the viaduct.
+      id: 'hollow-coal',
+      name: 'Hollow Coal',
+      vehicles: ['widecab', 'hopper', 'hopper', 'hopper', 'hopper', 'hopper', 'hopper'],
+      color: '#1d1e20',
+      cursor: standing(network, 9, 72, 0),
+      speed: 5,
+      throttle: 0.3125,
+      direction: 1,
+      brake: false,
+      lights: true,
+    },
+  ]
+  const layout: Layout = {
     version: 2,
     name: 'Laurel Gap',
     land: 'appalachian',
@@ -18,9 +885,348 @@ export function laurelgap(): Layout {
     seed: 1941,
     width: 600,
     depth: 420,
-    network: { nodes: [], tracks: [], switches: {} },
-    trains: [],
+    network,
+    trains,
     pieces: [],
     strokes: [],
   }
+  town(layout)
+  layout.pieces.push(...woodland(layout))
+  return layout
+}
+
+// ---- The town -------------------------------------------------------------------------------
+// The brick depot faces the double track from the north. Across the tracks a street climbs over
+// the town hill and down three terraces of company houses to the store and the tipple, which
+// straddles the end of the branch. The chapel stands at the top of the hill.
+
+/** The formation level along the double track. */
+const YARD = DEPOT - 0.51
+/** The tipple siding's direction, and the uphill side of it where the houses stand. */
+const SIDING = SPUR.at(SPUR.starts[3])
+const ALONG = { x: Math.cos(SIDING.heading), z: Math.sin(SIDING.heading) }
+const UPHILL = { x: ALONG.z, z: -ALONG.x }
+/** Houses face down the hill toward the hollow, the siding and the evening sun. */
+const FACING = Math.atan2(-UPHILL.x, -UPHILL.z)
+
+function town(layout: Layout) {
+  const rng = random(layout.seed)
+  const place = (kind: Kind, x: number, z: number, yaw = 0, scale = 1, lift = 0) => {
+    layout.pieces.push({
+      id: `town-${layout.pieces.length}`,
+      kind,
+      x: Math.round(x * 100) / 100,
+      z: Math.round(z * 100) / 100,
+      yaw: Math.round(yaw * 1000) / 1000,
+      scale,
+      lift,
+      seed: Math.floor(1e6 * rng()),
+    })
+  }
+  const flatten = (x: number, z: number, radius: number, target: number) =>
+    layout.strokes.push({ x, z, radius, target: Math.round(target * 100) / 100, delta: 0 })
+
+  // The depot faces the double track, its platform coping 1.75 m from the passenger line and its
+  // floor at platform height. The water tank stands west of it, the houses of the agent and the
+  // section foreman behind.
+  for (const x of [8, 24, 41, 58, 74]) flatten(x, -160, 13, YARD)
+  place('depot', 41, -150 - 8.9 - 1.75, 0, 1, 0.91)
+  place('tank', 8, -157.4)
+  place('mailcart', 38.5, -154.6, Math.PI / 2, 1, 0.91)
+  place('traveler', 30, -154.3, 2.4, 1, 0.91)
+  place('traveler', 52.5, -153.9, -0.6, 1, 0.91)
+  place('bench', 69, -154.2)
+  flatten(28, -181, 10, YARD + 4.2)
+  flatten(54, -183, 10, YARD + 6.4)
+  place('camphouse', 28, -181, 0.04)
+  place('camphouse', 54, -183, -0.05)
+  // Searchlight signals guard each end of the double track. Crossbucks stand at the road crossing.
+  place('signal', -2, -153.8)
+  place('signal', -2, -141.2, Math.PI)
+  place('signal', 118, -153.8)
+  place('signal', 118, -141.2, Math.PI)
+  place('crossbuck', 95.5, -153.9)
+  place('crossbuck', 104.5, -141.1, Math.PI)
+
+  // Three terraces of company houses step up the hill above the siding.
+  const siding = SIDING
+  const terraces = [
+    { offset: 21, level: 20.6, at: [4, 20, 36, 52] },
+    { offset: 39, level: 24.8, at: [-6, 10, 26, 42] },
+    { offset: 57, level: 28.9, at: [-18, -2, 14] },
+  ]
+  for (const { offset, level, at } of terraces) {
+    for (const u of at) {
+      const x = siding.x + ALONG.x * u + UPHILL.x * offset,
+        z = siding.z + ALONG.z * u + UPHILL.z * offset
+      flatten(x, z, 11, level)
+      place('camphouse', x, z, FACING + (rng() - 0.5) * 0.08)
+    }
+  }
+  const top = {
+    x: siding.x + ALONG.x * 31 + UPHILL.x * 67,
+    z: siding.z + ALONG.z * 31 + UPHILL.z * 67,
+  }
+  flatten(top.x, top.z, 13, 30.4)
+  place('chapel', top.x, top.z, FACING)
+  const store = {
+    x: siding.x + ALONG.x * -26 + UPHILL.x * 12,
+    z: siding.z + ALONG.z * -26 + UPHILL.z * 12,
+  }
+  flatten(store.x, store.z, 11, 18.2)
+  place('store', store.x, store.z, FACING)
+  place('bench', store.x + 6, store.z + 6.5, FACING)
+  place('traveler', store.x - 5, store.z + 8, FACING + 0.5)
+
+  // The tipple straddles the siding, black with dust, with coal piles round its feet.
+  const at = (u: number, v: number) => ({
+    x: siding.x + ALONG.x * u + UPHILL.x * v,
+    z: siding.z + ALONG.z * u + UPHILL.z * v,
+  })
+  const plant = at(27.5, 0)
+  place('tipple', plant.x, plant.z, -Math.atan2(ALONG.z, ALONG.x), 1, 0.51)
+  for (const [u, v] of [
+    [14, 12],
+    [40, 11],
+    [22, -13],
+    [45, -12],
+  ]) {
+    const p = at(u, v)
+    place('coalpile', p.x, p.z, rng() * Math.PI, 0.8 + 0.4 * rng())
+  }
+
+  layout.lanes = [
+    {
+      width: 4,
+      points: [
+        [100, -178],
+        [100, -150],
+        [101, -136],
+        [104, -124],
+        [112, -114],
+        [store.x - 18, store.z - 30],
+        [store.x - 8, store.z + 6],
+        [store.x + 14, store.z + 10],
+        [at(6, -14).x, at(6, -14).z],
+        [at(30, -18).x, at(30, -18).z],
+      ],
+    },
+    ...terraces.map(({ offset, at }) => ({
+      width: 3,
+      points: [at[0] - 12, at[at.length - 1] + 12].map((u): [number, number] => [
+        Math.round((siding.x + ALONG.x * u + UPHILL.x * (offset - 9.5)) * 10) / 10,
+        Math.round((siding.z + ALONG.z * u + UPHILL.z * (offset - 9.5)) * 10) / 10,
+      ]),
+    })),
+  ]
+}
+
+// ---- The forest -----------------------------------------------------------------------------
+// About 2,500 trees close the canopy on every slope, in drifts that follow the ground: red maple by
+// water, tulip poplar in the coves and on the lower slopes, oak on the ridges, hemlock in the
+// ravines with laurel thickets beneath, and a few green holdouts. Open ground is only where people
+// cleared it: the town, the right of way and the river.
+
+/**
+ * Where the fixed review cameras look (docs/laurelgap.md), kept free of trees though not of laurel:
+ * circles [x, z, radius] along each sightline.
+ */
+function sights(layout: Layout): [number, number, number][] {
+  const line = (ax: number, az: number, bx: number, bz: number, r0: number, r1: number) => {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5)
+    return Array.from({ length: n + 1 }, (_, k): [number, number, number] => [
+      ax + ((bx - ax) * k) / n,
+      az + ((bz - az) * k) / n,
+      r0 + ((r1 - r0) * k) / n,
+    ])
+  }
+  // The gorge camera stands 70 m downstream of mid-span and looks through the viaduct to the narrows.
+  const deck = PASSENGER.at((SPANS.viaduct[0] + SPANS.viaduct[1]) / 2)
+  const circles = [
+    ...line(deck.x, deck.z + 68, deck.x, deck.z, 3, 30),
+    ...line(deck.x - 22, deck.z - 4, deck.x - 22, deck.z - 36, 18, 18),
+    ...line(deck.x + 22, deck.z - 4, deck.x + 22, deck.z - 36, 18, 18),
+  ]
+  // The town camera looks across the hollow at the tipple, the terraces and the chapel.
+  const tipple = layout.pieces.find((p) => p.kind === 'tipple')
+  const chapel = layout.pieces.find((p) => p.kind === 'chapel')
+  if (tipple && chapel) {
+    const eye = { x: tipple.x + 62 * 0.6, z: tipple.z + 62 * 0.8 }
+    // A wedge as wide as most of the frame, so trees frame its edges without hiding the plant.
+    circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 9, 34))
+    circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 9, 40).slice(0, 24))
+  }
+  return circles
+}
+
+let forest: Placement[] | undefined
+function woodland(layout: Layout): Placement[] {
+  if (!forest) forest = grow(layout)
+  return forest.map((p) => ({ ...p }))
+}
+
+function grow(layout: Layout): Placement[] {
+  const { width, depth } = layout
+  const nx = width / 2 + 1,
+    nz = depth / 2 + 1
+  const free = new Float32Array(nx * nz).fill(1e9)
+  const cell = (x: number, z: number) =>
+    Math.round((z + depth / 2) / 2) * nx + Math.round((x + width / 2) / 2)
+  const keep = (x: number, z: number, r: number) => {
+    for (let i = Math.floor((x - r + width / 2) / 2); i <= Math.ceil((x + r + width / 2) / 2); i++) {
+      for (
+        let j = Math.floor((z - r + depth / 2) / 2);
+        j <= Math.ceil((z + r + depth / 2) / 2);
+        j++
+      ) {
+        if (i < 0 || j < 0 || i >= nx || j >= nz) continue
+        const d = Math.hypot(-width / 2 + 2 * i - x, -depth / 2 + 2 * j - z)
+        free[j * nx + i] = Math.min(free[j * nx + i], d - r)
+      }
+    }
+  }
+  // Clear the right of way, the town and its streets, and the camera sightlines.
+  const graph = new RailGraph(layout.network)
+  for (const { id, structure } of layout.network.tracks) {
+    const length = graph.length(id)
+    for (let s = 0; s <= length; s += 2) {
+      const p = graph.sample({ track: id, s, dir: 1 }).position
+      keep(p.x, p.z, structure === 'bridge' ? 13 : 7)
+    }
+  }
+  for (const p of layout.pieces)
+    keep(p.x, p.z, p.kind === 'coalpile' ? 6 : p.kind === 'depot' ? 22 : 12)
+  for (const { width: w, points } of layout.lanes ?? []) {
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1],
+        [bx, bz] = points[i]
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 2)
+      for (let k = 0; k <= n; k++) keep(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, w / 2 + 2)
+    }
+  }
+  const view = new Float32Array(nx * nz).fill(1e9)
+  for (const [x, z, r] of sights(layout)) {
+    for (let i = Math.floor((x - r + width / 2) / 2); i <= Math.ceil((x + r + width / 2) / 2); i++) {
+      for (
+        let j = Math.floor((z - r + depth / 2) / 2);
+        j <= Math.ceil((z + r + depth / 2) / 2);
+        j++
+      ) {
+        if (i < 0 || j < 0 || i >= nx || j >= nz) continue
+        const d = Math.hypot(-width / 2 + 2 * i - x, -depth / 2 + 2 * j - z)
+        view[j * nx + i] = Math.min(view[j * nx + i], d - r)
+      }
+    }
+  }
+
+  const rng = random(2500)
+  const pieces: Placement[] = []
+  const put = (kind: Kind, x: number, z: number, yaw: number, scale: number) =>
+    pieces.push({
+      id: `wood-${pieces.length}`,
+      kind,
+      x: Math.round(x * 100) / 100,
+      z: Math.round(z * 100) / 100,
+      yaw: Math.round(yaw * 1000) / 1000,
+      scale: Math.round(scale * 100) / 100,
+      lift: 0,
+      seed: Math.floor(1e6 * rng()),
+    })
+  const ground = laurelgapHeight
+  const water = (x: number, z: number) =>
+    Math.min(Math.max(0, reach(RIVER, x, z).d - reach(RIVER, x, z).w), reach(HOLLOW, x, z).d)
+  const spacing = 8.1
+  type Spot = { x: number; z: number; y: number; slope: number; score: number[] }
+  const spots: Spot[] = []
+  for (let gz = -depth / 2 + 4; gz < depth / 2 - 4; gz += spacing) {
+    for (let gx = -width / 2 + 4; gx < width / 2 - 4; gx += spacing) {
+      const x = gx + (rng() - 0.5) * spacing * 0.8,
+        z = gz + (rng() - 0.5) * spacing * 0.8
+      if (Math.abs(x) > width / 2 - 3 || Math.abs(z) > depth / 2 - 3) continue
+      const edge = Math.min(width / 2 - Math.abs(x), depth / 2 - Math.abs(z))
+      const room = free[cell(x, z)]
+      const y = ground(x, z)
+      if (y < 1.5) continue
+      const gx1 = ground(x + 2, z) - ground(x - 2, z),
+        gz1 = ground(x, z + 2) - ground(x, z - 2)
+      const slope = Math.hypot(gx1, gz1) / 4
+      const ring =
+        (ground(x + 15, z) + ground(x - 15, z) + ground(x, z + 15) + ground(x, z - 15)) / 4 - y
+      // Rock shows on the steepest banks and along the ridges, with laurel below the ledges.
+      const rock = noise(x / 19 + 3.3, z / 19 - 8.1)
+      if (slope > 1.12 || (ring < -2.5 && rock > 0.72 && slope > 0.3)) {
+        if (room > 1.5 && rng() < 0.55)
+          put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.75 + 0.6 * rng())
+        else if (room > 1 && slope < 1.3 && rng() < 0.5)
+          put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
+        continue
+      }
+      if (view[cell(x, z)] < 0 && room > 1) {
+        // Laurel and bare rock line the open banks in front of a camera.
+        if (rng() < 0.6) put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
+        else if (slope > 0.5 && rng() < 0.4)
+          put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.7 + 0.5 * rng())
+        continue
+      }
+      if (room < 0 || edge < 7.5) {
+        // Laurel grows into the edge of a clearing and the fascia, but no tree stands in either.
+        if (room > -1 && slope > 0.35 && rng() < 0.3)
+          put('laurel', x, z, rng() * 6.28, 0.7 + 0.5 * rng())
+        continue
+      }
+      const wet = smooth(28, 5, water(x, z))
+      const cove = smooth(0, 4, ring),
+        crest = smooth(0, 4, -ring)
+      const north = smooth(0, 0.4, -gz1 / 4)
+      const drift = (k: number) => noise(x / 46 + 17 * k, z / 46 - 11 * k)
+      spots.push({
+        x,
+        z,
+        y,
+        slope,
+        score: [
+          1.2 * wet + 0.6 * drift(1),
+          0.8 * cove + 0.5 * smooth(26, 12, y) + 0.6 * drift(2),
+          1.0 * crest + 0.7 * smooth(22, 40, y) + 0.6 * drift(3),
+          0.9 * cove * wet + 0.5 * north + 0.5 * wet + 0.6 * drift(4),
+          0.9 * drift(5),
+        ],
+      })
+    }
+  }
+  // Fit one bias per species so the forest holds the section 4.1 mix, then give each spot the
+  // species that suits it best. Drifts come from the ground and from slow noise, never from chance.
+  const KINDS: readonly Kind[] = ['maple', 'poplar', 'oak', 'pine', 'birch']
+  const share = [0.3, 0.2, 0.25, 0.15, 0.1]
+  const bias = [0, 0, 0, 0, 0]
+  const pick = (spot: Spot) => {
+    let best = 0
+    for (let k = 1; k < 5; k++) if (spot.score[k] + bias[k] > spot.score[best] + bias[best]) best = k
+    return best
+  }
+  for (let round = 0; round < 80; round++) {
+    const count = [0, 0, 0, 0, 0]
+    for (const spot of spots) count[pick(spot)]++
+    for (let k = 0; k < 5; k++) bias[k] += 0.4 * (share[k] - count[k] / spots.length)
+  }
+  for (const spot of spots) {
+    const kind = KINDS[pick(spot)]
+    const { x, z, y, slope } = spot
+    const tall = kind === 'poplar' ? 1.08 : 1
+    const exposed = 1 - 0.18 * smooth(30, 50, y)
+    put(kind, x, z, rng() * 6.28, (0.9 + 0.38 * rng()) * tall * exposed)
+    // Laurel and rhododendron thickets crowd the steep banks under the hemlocks and by water.
+    if ((kind === 'pine' || spot.score[0] > 1) && slope > 0.28 && rng() < 0.5) {
+      const n = 2 + Math.floor(rng() * 3)
+      for (let k = 0; k < n; k++) {
+        const a = rng() * 6.28,
+          r = 2.5 + rng() * 2.5
+        const lx = x + Math.cos(a) * r,
+          lz = z + Math.sin(a) * r
+        if (free[cell(lx, lz)] > 0.5 && ground(lx, lz) > 0.8)
+          put('laurel', lx, lz, rng() * 6.28, 0.75 + 0.5 * rng())
+      }
+    }
+  }
+  return pieces
 }
