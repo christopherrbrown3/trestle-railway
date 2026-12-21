@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import test from 'node:test'
-import { Box3, Group, LOD, Mesh, type Object3D, Texture, Triangle, Vector3 } from 'three'
+import { type TestContext, test } from 'node:test'
+import { Box3, type Group, LOD, Mesh, type Object3D, Texture, Triangle, Vector3 } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   changePiece,
   duplicatePiece,
+  faceTrack,
   placePiece,
   RAIL_TOP,
   restingLift,
@@ -15,7 +16,6 @@ import {
 } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/layout.ts'
 import { GAUGES, type Gauge, RailGraph } from '../src/rail/index.ts'
-import { mountTipples } from '../src/village/appalachian/tipple.ts'
 import { createVillage, villageFootprints } from '../src/village/index.ts'
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
@@ -54,7 +54,19 @@ for (const gauge of ['standard', 'metre'] as const) {
     for (const sign of [-1, 1]) {
       const { layout, graph, field } = site(gauge)
       layout.strokes.push({ x: 0, z: sign * 14, radius: 20, delta: 11 })
-      const depot = placePiece(layout, field, graph, { kind: 'depot', x: 0, z: sign * 12 })
+      const preview = {
+        id: 'preview',
+        kind: 'depot' as const,
+        x: 0,
+        z: sign * 7,
+        yaw: faceTrack(graph, 0, sign * 7, 26) ?? 0,
+        scale: 1,
+        lift: 0.91,
+        seed: 1,
+      }
+      assert.equal(siteProblem(layout, field, preview), undefined)
+      const depot = placePiece(layout, field, graph, { kind: 'depot', x: 0, z: sign * 7 })
+      near(preview.z, depot.z)
       const graded = new Field(layout, graph, field)
       const y = surfaceY(graded, depot)
       near(Math.cos(depot.yaw), -sign)
@@ -114,6 +126,19 @@ for (const gauge of ['standard', 'metre'] as const) {
     assert.equal(blocked.layout.pieces.length, 0)
   })
 }
+
+test('a tipple requires room for the complete loading road on level track', () => {
+  const { layout, field, graph } = site('standard')
+  assert.throws(() => placePiece(layout, field, graph, { kind: 'tipple', x: 90, z: 2 }), /room/)
+  layout.network.nodes[1].y += 3.8
+  const grade = new RailGraph(layout.network)
+  assert.throws(
+    () => placePiece(layout, new Field(layout, grade), grade, { kind: 'tipple', x: 0, z: 0 }),
+    /level/,
+  )
+  assert.equal(layout.pieces.length, 0)
+})
+
 test('the canopy spans 36 m, stays behind the running clearance and fits the measured depot budget', () => {
   assert.equal(SCENERY.depot.ready, false)
   assert.equal(SCENERY.tipple.ready, false)
@@ -180,8 +205,8 @@ test('a ground-level Appalachian contact shadow ends on the graded pad even on a
   }
 })
 
-// Use the actual meshopt payload. The browser exercises the embedded Basis
-// texture. A single observable map here verifies shared-resource teardown.
+// Use the actual meshopt payload and one observable map in place of the
+// embedded Basis texture to verify shared-resource teardown in Node.
 async function readPlant() {
   const bytes = await readFile(new URL('../public/village/tipple.glb', import.meta.url))
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -225,6 +250,15 @@ function checkRoad(root: Object3D) {
 }
 
 const origin = { kind: 'tipple' as const, x: 0, y: 0, z: 0 }
+function loaderFor(t: TestContext, load: () => Promise<Group>) {
+  const loader = new GLTFLoader()
+  t.mock.method(loader, 'loadAsync', async (url: string) => {
+    assert.equal(url, './village/tipple.glb')
+    return { scene: await load() }
+  })
+  return loader
+}
+
 function deferredPlant() {
   let resolve!: (scene: Group) => void
   const promise = new Promise<Group>((done) => {
@@ -232,13 +266,19 @@ function deferredPlant() {
   })
   return { promise, resolve }
 }
-test('stand-in, Mid and Far clear both roads and the in-memory base file sets the budget', async () => {
-  const root = new Group()
-  const plant = mountTipples(root, [origin], readPlant)
+test('stand-in, Mid and Far clear both roads and the in-memory base file sets the budget', async (t) => {
+  const simple = createVillage([origin])
+  await simple.ready
+  checkRoad(simple.root)
+  assert.ok(simple.root.getObjectByName('village/matt'))
+  const plant = createVillage([origin], false, loaderFor(t, readPlant))
+  const { root } = plant
   const cost = PIECE_COST.tipple
   assert.ok(cost && cost <= 0.85)
   checkRoad(root)
   assert.ok(vertices(root) < cost * 54000)
+  assert.equal(vertices(root), vertices(simple.root))
+  simple.dispose()
   await plant.ready
   const model = root.getObjectByName('Tipple')
   assert.ok(model instanceof LOD)
@@ -249,24 +289,28 @@ test('stand-in, Mid and Far clear both roads and the in-memory base file sets th
   assert.equal(root.children.length, 0)
 })
 
-test('one pending request serves every site and overlapping village, and only the last releases it', async () => {
+test('one pending request serves every site and overlapping village, and only the last releases it', async (t) => {
   const scene = await readPlant()
   const request = deferredPlant()
   let calls = 0
-  const load = () => {
+  const loader = loaderFor(t, () => {
     calls++
     return request.promise
-  }
-  const first = new Group(),
-    second = new Group(),
-    cancelled = new Group()
-  const a = mountTipples(
-    first,
+  })
+  const empty = createVillage([], false, loader)
+  await empty.ready
+  empty.dispose()
+  assert.equal(calls, 0)
+  const a = createVillage(
     [origin, { ...origin, x: 42, y: 2, z: -7, yaw: 1.2, scale: 1.3 }],
-    load,
+    false,
+    loader,
   )
-  const b = mountTipples(second, [origin], load)
-  const c = mountTipples(cancelled, [origin], load)
+  const b = createVillage([origin], false, loader)
+  const c = createVillage([origin], false, loader)
+  const first = a.root,
+    second = b.root,
+    cancelled = c.root
   const dispose = { geometry: 0, material: 0, map: 0, lamp: 0, temporary: 0 }
   const source = scene.getObjectByName('Tipple_Satin_Mid')
   assert.ok(source instanceof Mesh)
@@ -313,16 +357,23 @@ test('one pending request serves every site and overlapping village, and only th
 
 test('failure keeps a clear stand-in, and a late load after disposal only releases resources', async (t) => {
   t.mock.method(console, 'warn', () => {})
-  const root = new Group()
-  const broken = mountTipples(root, [origin], async () => {
-    throw new Error('unavailable')
-  })
+  const broken = createVillage(
+    [origin],
+    false,
+    loaderFor(t, async () => {
+      throw new Error('unavailable')
+    }),
+  )
   await broken.ready
-  assert.ok(root.getObjectByName('village/matt'))
-  checkRoad(root)
+  assert.ok(broken.root.getObjectByName('village/matt'))
+  checkRoad(broken.root)
   broken.dispose()
   const pending = deferredPlant()
-  const late = mountTipples(root, [origin], () => pending.promise)
+  const late = createVillage(
+    [origin],
+    false,
+    loaderFor(t, () => pending.promise),
+  )
   late.dispose()
   const scene = await readPlant()
   const mesh = scene.getObjectByName('Tipple_Satin_Far')
@@ -332,5 +383,5 @@ test('failure keeps a clear stand-in, and a late load after disposal only releas
   pending.resolve(scene)
   await late.ready
   assert.equal(count, 1)
-  assert.equal(root.children.length, 0)
+  assert.equal(late.root.children.length, 0)
 })

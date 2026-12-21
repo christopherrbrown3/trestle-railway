@@ -229,6 +229,9 @@ export function faceTrack(graph: RailGraph, x: number, z: number, reach: number)
   if (!graph.network.tracks.length) return
   const hit = graph.nearest({ x, y: 0, z }, true)
   if (!hit || hit.distance > reach) return
+  return facing(hit, x, z)
+}
+function facing(hit: Hit, x: number, z: number) {
   const t = hit.tangent
   let yaw = Math.atan2(-t.z, t.x)
   if (sin(yaw) * (hit.position.x - x) + cos(yaw) * (hit.position.z - z) < 0) yaw += PI
@@ -305,8 +308,8 @@ function straddle(piece: Placement, hit: Hit) {
   piece.lift = RAIL_TOP
 }
 
-/** Check a proposed site. A straddling preview and its commit use the same snapped footprint. */
-export function siteProblem(layout: Layout, field: Field, piece: Placement) {
+/** Snap a proposed site before checking it so the preview and commit show the same footprint. */
+export function siteProblem(layout: Layout, field: Field, piece: Placement, autoFace = true) {
   const info = SCENERY[piece.kind]
   const profile = GAUGES[layout.gauge ?? 'metre']
   // A platform or the depot's integral platform reaches the train. Elsewhere
@@ -316,6 +319,20 @@ export function siteProblem(layout: Layout, field: Field, piece: Placement) {
       ? profile.platform
       : max(profile.clear, info.clear)
   const [w, d] = info.half
+  // Only a new, track-facing depot docks its platform automatically. Preserve
+  // saved positions and the player's explicit rotations and subsequent edits.
+  if (piece.kind === 'depot' && autoFace && !layout.pieces.some((p) => p.id === piece.id)) {
+    const hit = alignment(field).nearest({ x: piece.x, y: 0, z: piece.z }, true)
+    if (hit && hit.distance <= (info.face ?? 0)) {
+      const yaw = facing(hit, piece.x, piece.z)
+      if (abs(normal(piece.yaw - yaw)) < 0.001) {
+        const offset = d * piece.scale + profile.platform
+        piece.yaw = yaw
+        piece.x = hit.position.x - sin(yaw) * offset
+        piece.z = hit.position.z - cos(yaw) * offset
+      }
+    }
+  }
   let opening = 0
   if (info.straddle) {
     const graph = alignment(field)
@@ -406,17 +423,8 @@ export function placePiece(
     lift: round(restingLift(layout, spec.kind, spec.x, spec.z, field)),
     seed: spec.seed ?? seedFor(id, spec.x, spec.z),
   }
-  if (info.straddle) alignments.set(field, graph)
-  if (spec.kind === 'depot' && spec.yaw === undefined) {
-    const hit = graph.nearest({ x: spec.x, y: 0, z: spec.z }, true)
-    if (hit && hit.distance <= (info.face ?? 0)) {
-      const offset = info.half[1] * piece.scale + GAUGES[layout.gauge ?? 'metre'].platform
-      piece.yaw = yaw
-      piece.x = hit.position.x - sin(yaw) * offset
-      piece.z = hit.position.z - cos(yaw) * offset
-    }
-  }
-  const problem = siteProblem(layout, field, piece)
+  if (info.straddle || spec.kind === 'depot') alignments.set(field, graph)
+  const problem = siteProblem(layout, field, piece, spec.yaw === undefined)
   check(!problem, problem ?? '')
   layout.pieces.push(piece)
   return piece

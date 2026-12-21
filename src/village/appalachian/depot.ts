@@ -339,8 +339,10 @@ function canopy(b: Workshop, trim: number, roof: number) {
     b.dressed('timber', trim, 0, 3.585, 4.149, 36, 0.316, 0.182)
     b.dressed('timber', ivory, 0, 3.471, 4.23, 35.988, 0.061, 0.05)
     b.dressed('tin', iron, 0, 3.708, 4.289, 35.946, 0.116, 0.114)
+    // Hang the lights to one side of each bay so the door signs stay legible.
+    b.box('timber', trim, 0, 3.843, 2.111, 35.83, 0.12, 0.139)
     for (let j = -4; j <= 4; j++) {
-      const x = j * 3.6
+      const x = j * 3.6 + 1.06
       b.box('metal', iron, x, 3.49, 2.111, 0.044, 0.808, 0.044)
       pendant(b, x, 2.996, 2.111)
       b.spot(x, 2.111, 4.94, 4.21, true)

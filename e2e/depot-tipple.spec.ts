@@ -5,16 +5,19 @@ import {
   KHRTextureBasisu,
 } from '@gltf-transform/extensions'
 import { MeshoptDecoder } from 'meshoptimizer'
-import type { Object3D } from 'three'
+import type { Mesh, Object3D } from 'three'
 import { starterTrain } from '../src/editor/trains.ts'
 import { encodeLayout } from '../src/library/index.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
+test.setTimeout(180_000)
+
 // Until T13 gives the stock loader packed-file support, serve B5's actual
 // loaded hopper rig and middle geometry unpacked in memory, without its map.
-// The tipple goes through the village's normal fetch and decoder.
+// Leave the tipple on the normal village path, which builds the stand-in
+// until the shared decoder-ready loader is available.
 async function hopperFixture() {
   await MeshoptDecoder.ready
   const io = new NodeIO()
@@ -33,7 +36,6 @@ test('place a canopied depot and run a loaded coal hopper through the loading ro
   page,
   errors,
 }) => {
-  test.setTimeout(180000)
   const board: Layout = {
     ...emptyLayout('Mine branch'),
     version: 2,
@@ -93,6 +95,23 @@ test('place a canopied depot and run a loaded coal hopper through the loading ro
   expect(station.z + 8.9).toBeCloseTo(-2 - 1.75)
   expect(mill.z).toBeCloseTo(14)
   expect(mill.lift).toBeCloseTo(0.51)
+  // Check the actual scenery in the scene, including the stand-in's two
+  // rows of concrete caps when no loader has been supplied.
+  const plant = await page.evaluate(({ x, z }) => {
+    const { scene } = window.trestle.game as unknown as { scene: Object3D }
+    if (scene.getObjectByName('Tipple_Satin_Mid')) return 'asset'
+    const feet = new Set<number>()
+    for (const m of scene.getObjectsByProperty('name', 'village/lime') as Mesh[]) {
+      const p = m.geometry.getAttribute('position')
+      for (let i = 0; i < p.count; i++) {
+        const dz = p.getZ(i) - z
+        if (Math.abs(p.getX(i) - x) < 1 && Math.abs(Math.abs(dz) - 3) < 0.01) feet.add(Math.sign(dz))
+      }
+    }
+    return feet.size === 2 ? 'stand-in' : 'missing'
+  }, mill)
+  expect(requests).toBeLessThanOrEqual(1)
+  expect(plant).toBe(requests ? 'asset' : 'stand-in')
   await page.getByRole('button', { name: 'Run trains' }).click()
   const crossing = await page.evaluate((x) => {
     const game = window.trestle.game as unknown as {
