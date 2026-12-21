@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide'
 import { encodeLayout, LIMITS, parseLayout, Shelf, type ShelfEntry } from '../library/index.ts'
+import { GAUGES, type Gauge } from '../rail/types.ts'
 import { withSound } from '../view/operating.ts'
 import type { Railway } from '../view/railway.ts'
 import { initializeLayout } from '../view/railway.ts'
@@ -18,6 +19,8 @@ import type { Layout } from '../world/types.ts'
 import { wintertal } from '../world/wintertal.ts'
 import './collection.css'
 import {
+  blankGauges,
+  blankText,
   boardSummary,
   copyName,
   fileName,
@@ -173,7 +176,18 @@ export class Collection {
       ) => `<li class="layout-card"><button type="button" class="frame" data-choice="builtin" data-id="${safe(b.id)}" aria-describedby="about-${safe(b.id)}">${this.routePlan(b)}<img src="${safe(b.image)}" alt="" decoding="async" data-photo><span class="card-title">${safe(b.name)}</span></button>
  <p id="about-${safe(b.id)}">${safe(b.text)}</p></li>`,
     ).join('')
-    const blank = `<li class="layout-card"><button type="button" class="frame" data-choice="blank" aria-describedby="about-blank">${BLANK_ART}<span class="card-title">${icon(Plus, 16)} Blank board</span></button><p id="about-blank">An empty meadow, 320 × 224 m, ready for track. Opens in Build.</p></li>`
+    const gauges = blankGauges()
+    // The picker comes only once a second gauge is offered. Until then the card is as it was.
+    const gaugePick =
+      gauges.length < 2
+        ? ''
+        : `<div class="gauge-pick"><span id="gauge-label">Track gauge</span><div role="radiogroup" aria-labelledby="gauge-label">${gauges
+            .map(
+              (g, i) =>
+                `<button type="button" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-choice="gauge" data-gauge="${g}">${safe(GAUGES[g].label.replace(/ gauge$/, ''))}</button>`,
+            )
+            .join('')}</div></div>`
+    const blank = `<li class="layout-card"><button type="button" class="frame" data-choice="blank" aria-describedby="about-blank">${BLANK_ART}<span class="card-title">${icon(Plus, 16)} Blank board</span></button>${gaugePick}<p id="about-blank">${safe(blankText(gauges, gauges[0]))}</p></li>`
     const saved = entries
       .map((entry) => {
         const here = entry.id === this.current.id
@@ -311,10 +325,22 @@ export class Collection {
           )
         return
       }
-      case 'blank':
+      case 'gauge':
+        return this.pickGauge(el)
+      case 'blank': {
+        const gauge = this.pickedGauge()
         return this.guard('start a blank board', () =>
-          this.change(emptyLayout(), undefined, true, el, 'Blank board ready for track'),
+          this.change(
+            emptyLayout(undefined, gauge),
+            undefined,
+            true,
+            el,
+            gauge === 'metre'
+              ? 'Blank board ready for track'
+              : `Blank ${GAUGES[gauge].label.toLowerCase()} board ready for track`,
+          ),
         )
+      }
       case 'open':
         if (id === this.current.id && !this.dirty) return this.panels.close()
         return this.guard('open another layout', async () => {
@@ -337,6 +363,26 @@ export class Collection {
       case 'save':
         return this.save()
     }
+  }
+
+  /** The gauge picked on the blank board card. Metre when the card offers no choice. */
+  private pickedGauge(): Gauge {
+    const on = this.view?.root.querySelector<HTMLElement>('[data-choice=gauge][aria-checked=true]')
+    const gauge = on?.dataset.gauge
+    return blankGauges().find((g) => g === gauge) ?? 'metre'
+  }
+
+  /** Mark one gauge on the blank board card and describe it, without redrawing the dialog. */
+  private pickGauge(el: HTMLElement) {
+    const root = this.view?.root
+    if (!root) return
+    for (const radio of root.querySelectorAll<HTMLElement>('[data-choice=gauge]')) {
+      const on = radio === el
+      radio.setAttribute('aria-checked', String(on))
+      radio.tabIndex = on ? 0 : -1
+    }
+    const text = root.querySelector('#about-blank')
+    if (text) text.textContent = blankText(blankGauges(), this.pickedGauge())
   }
 
   private async chooseSave(choice: string, then?: () => Promise<void>) {
@@ -570,6 +616,17 @@ export class Collection {
   private keys(e: KeyboardEvent) {
     const view = this.live()
     if (view?.kind !== 'browse' || !(e.target instanceof HTMLElement)) return
+    if (e.target.matches('[role=radio]') && e.key.startsWith('Arrow')) {
+      const radios = [
+        ...(e.target.parentElement?.querySelectorAll<HTMLElement>('[role=radio]') ?? []),
+      ]
+      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
+      const next = radios[(radios.indexOf(e.target) + step + radios.length) % radios.length]
+      e.preventDefault()
+      next?.focus()
+      if (next) this.pickGauge(next)
+      return
+    }
     if (!e.target.matches('.frame') || e.altKey || e.metaKey || e.ctrlKey) return
     const frames = [...view.root.querySelectorAll<HTMLElement>('.frame:not(:disabled)')]
     const at = frames.indexOf(e.target)
