@@ -838,34 +838,12 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
   const rng = random(seed)
   const faces = new Surface()
   const coal = kind === 'coalpile'
+  const partings: number[] = []
   const ring = (lower: Vector3[], upper: Vector3[], tint: Color) => {
-    let u = seed % 7
     for (let j = 0; j < lower.length; j++) {
       const k = (j + 1) % lower.length
-      const a = lower[k],
-        b = lower[j],
-        c = upper[j],
-        d = upper[k]
-      const span = a.distanceTo(b)
       const shade = tint.clone().multiplyScalar(0.86 + rng() * 0.26)
-      // Develop the faces around the perimeter. On a sloped coal heap the
-      // texture follows the fall line, including the near-horizontal skirt.
-      if (coal) faces.face(a, b, c, d, 0, 1, 0, 1, shade)
-      else
-        faces.face(
-          a,
-          b,
-          c,
-          d,
-          u + span,
-          u,
-          a.y,
-          a.y + a.distanceTo(d),
-          shade,
-          b.y,
-          b.y + b.distanceTo(c),
-        )
-      u += span
+      faces.face(lower[k], lower[j], upper[j], upper[k], 0, 1, 0, 1, shade)
     }
   }
   const cap = (points: Vector3[], color: Color) => {
@@ -918,8 +896,9 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       y: number,
       h: number,
       tint: number,
-      bevel = false,
+      bed?: 'capped' | 'exposed',
     ) {
+      const bevel = bed !== undefined
       const color = new Color(tint)
       const cut = () => 0.06 + rng() * 0.54
       const outline =
@@ -970,16 +949,21 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       }
       ring(base, top, color)
       cap(top, color)
+      // Only the hard beds directly under shale get seep stains.
+      while (partings.length < faces.count) partings.push(bed === 'capped' ? h : 0)
     }
-    if (far) slab(0, 0, 1.95, 1.34, -3.4, 2.25, 0xb49470)
+    const buff = 0xc2a57a
+    const tan = 0xa88760
+    const shale = 0x6f655a
+    if (far) slab(0, 0, 1.95, 1.34, -3.4, 2.25, tan)
     else {
       const first = 0.39 + rng() * 0.36
       const second = 1.18 + rng() * 0.35
       const joint = (rng() - 0.5) * 1.62
       const split = (rng() - 0.5) * 1.8
-      slab(0, 0, 2.17, 1.53, -3.4, first, 0xb49f88, true)
-      slab(0, -0.05, 1.96, 1.28, first - 0.1, first + 0.16, 0x888682)
-      slab((split - 2.05) / 2, 0.015, (2.05 + split) / 2, 1.46, first + 0.1, second, 0xe0cfb4, true)
+      slab(0, 0, 2.17, 1.53, -3.4, first, tan, 'capped')
+      slab(0, -0.05, 1.96, 1.28, first - 0.1, first + 0.16, shale)
+      slab((split - 2.05) / 2, 0.015, (2.05 + split) / 2, 1.46, first + 0.1, second, buff, 'capped')
       slab(
         (split + 2.04) / 2,
         -0.14,
@@ -987,29 +971,46 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
         1.37,
         first + 0.09,
         second - 0.04,
-        0xd7c5a5,
-        true,
+        buff,
+        'capped',
       )
-      slab(-0.08, -0.15, 1.58, 1.03, second - 0.16, second + 0.14, 0x827b73)
-      slab((joint - 1.81) / 2, -0.2, (1.86 + joint) / 2, 1.29, second + 0.05, 2.26, 0xe7d6b7, true)
-      slab((joint + 1.63) / 2, -0.14, (1.67 - joint) / 2, 1.15, second + 0.03, 2.05, 0xc1ac94, true)
+      slab(-0.08, -0.15, 1.58, 1.03, second - 0.16, second + 0.14, shale)
+      slab((joint - 1.81) / 2, -0.2, (1.86 + joint) / 2, 1.29, second + 0.05, 2.26, buff, 'exposed')
+      slab((joint + 1.63) / 2, -0.14, (1.67 - joint) / 2, 1.15, second + 0.03, 2.05, tan, 'exposed')
       for (const side of [-1, 1]) {
-        slab(side * 1.52, 1.24, 0.48, 0.36, -3.4, 0.21 + rng() * 0.22, 0xb68e65)
+        slab(side * 1.52, 1.24, 0.48, 0.36, -3.4, 0.21 + rng() * 0.22, tan)
       }
-      slab(0.46, 1.38, 0.39, 0.22, -3.4, 0.16 + rng() * 0.26, 0xd2b995)
+      slab(0.46, 1.38, 0.39, 0.22, -3.4, 0.16 + rng() * 0.26, buff)
     }
   }
   const geometry = faces.geometry()
   const p = geometry.getAttribute('position')
   const uv = geometry.getAttribute('uv')
   const normal = geometry.getAttribute('normal')
-  for (let i = 0; i < p.count; i++) {
-    if (coal || Math.abs(normal.getY(i)) > 0.98) uv.setXY(i, p.getX(i), p.getZ(i))
-    uv.setXY(i, uv.getX(i) * (coal ? 0.39 : 0.48), uv.getY(i) * (coal ? 0.39 : 0.48))
-    if (coal) {
+  if (coal) {
+    for (let i = 0; i < p.count; i++) {
+      uv.setXY(i, p.getX(i) * 0.39, p.getZ(i) * 0.39)
       const n = v(p.getX(i) * 0.36, 0.86 + p.getY(i) * 0.25, p.getZ(i) * 0.5).normalize()
       normal.setXYZ(i, n.x, n.y, n.z)
     }
+  } else {
+    // Give each joint face a planar projection in metres. The horizontal
+    // axis follows the bed around the block and V follows its 4% dip.
+    // Project ledge tops from above so the scan retains its scale.
+    const depths = new Float32Array(p.count)
+    for (let i = 0; i < p.count; i += 4) {
+      const n = v().fromBufferAttribute(normal, i)
+      const along = v(n.z, 0, -n.x).normalize()
+      const roof = partings[i / 4]
+      for (let j = i; j < i + 4; j++) {
+        const q = v().fromBufferAttribute(p, j)
+        const band = q.y + q.x * 0.04
+        depths[j] = roof ? roof - band : 1
+        if (Math.abs(n.y) > 0.72) uv.setXY(j, q.x * 0.18, q.z * 0.18)
+        else uv.setXY(j, along.dot(q) * 0.13 + seed * 0.13 + roof * 0.37, band * 0.21)
+      }
+    }
+    geometry.setAttribute('bedDepth', new Float32BufferAttribute(depths, 1))
   }
   return geometry
 }
@@ -1020,51 +1021,73 @@ function stoneMaterial(maps: Maps, coal: boolean) {
     map: coal ? maps.ballast : maps.rock,
     normalMap: coal ? maps['ballast-n'] : maps['rock-n'],
     roughness: coal ? 0.56 : 0.94,
-    normalScale: new Vector2(1, 1).multiplyScalar(coal ? 1.84 : 0.71),
+    normalScale: new Vector2(1, 1).multiplyScalar(coal ? 1.84 : 0.56),
   })
   mat.customProgramCacheKey = () => (coal ? 'coalheap' : 'sandstone')
   mat.onBeforeCompile = (s) => {
+    const varyings = coal
+      ? 'varying vec3 local;\n'
+      : 'varying vec3 local; varying float slope, depthBelowShale;\n'
     s.vertexShader =
-      'varying vec3 local; varying float slope;\n' +
+      (coal ? '' : 'attribute float bedDepth;\n') +
+      varyings +
       s.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n local = position; slope = normal.y;',
+        '#include <begin_vertex>\n local = position;' +
+          (coal ? '' : 'slope = normal.y; depthBelowShale = bedDepth;'),
       )
-    s.fragmentShader =
-      'varying vec3 local; varying float slope;\n' +
-      s.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
-        vec3 texel = texture2D(map,vMapUv).rgb;
-        float grain = dot(texel,vec3(.3,.5,.2));
-        diffuseColor.rgb *= .32 + 3.25 * grain;
-        ${
-          coal
-            ? `
+    s.fragmentShader = varyings + s.fragmentShader
+    if (coal) {
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+          vec3 texel = texture2D(map,vMapUv).rgb;
+          float grain = dot(texel,vec3(.3,.5,.2));
+          diffuseColor.rgb *= .32 + 3.25 * grain;
           float chip = texture2D(map, vMapUv * 2.73).r;
           diffuseColor.rgb *= (.74 + 1.85 * smoothstep(.08,.32,grain)) * (.72 + 1.9 * chip);
-        `
-            : `
-          // Stains drop from the bed above. Lichen and leaf litter collect on ledges.
-          float streak = texture2D(map, vMapUv*vec2(1.62,.21)).r;
-          float ledge = smoothstep(.58,.92,slope+grain*.31);
-          vec3 seep = mix(vec3(.51,.38,.29), vec3(1.26,1.51,1.87), smoothstep(.02,.22,streak));
-          float fleck = texture2D(map, vMapUv*3.67).g;
-          vec3 moss = mix(vec3(.39,.67,.32), vec3(1.28,1.31,1.09), smoothstep(.12,.27,streak+fleck*.48));
-          diffuseColor.rgb *= mix(seep, moss, ledge) * (.79 + 1.33*fleck);
-        `
-        }
-        diffuseColor.rgb *= .46 + .54*smoothstep(-.14,.38,local.y);
+          diffuseColor.rgb *= .46 + .54*smoothstep(-.14,.38,local.y);
+        `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+          #include <roughnessmap_fragment>
+          roughnessFactor = mix(.82, .21, smoothstep(.07,.24,grain)*smoothstep(.05,.34,local.y));
+        `,
+        )
+      return
+    }
+
+    // Apply the mineral and litter colours after the vertex tint, so a
+    // weathered patch replaces the underlying stone instead of tinting it twice.
+    const rgb = (hex: number) => `vec3(${new Color(hex).toArray().join(',')})`
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '').replace(
+      '#include <color_fragment>',
+      `
+        #include <color_fragment>
+        // Rock028 in the same linear luminance range as the terrain.
+        const vec3 luma = vec3(.2126,.7152,.0722);
+        float detail = dot(texture2D(map,vMapUv).rgb,luma)/.073;
+        float grit = texture2D(map,vMapUv*4.17).g/.073;
+        vec3 sand = mix(vec3(dot(diffuseColor.rgb,luma)),diffuseColor.rgb,.45);
+        float ledge = smoothstep(.4,.8,slope);
+        // Thin iron-rich laminations follow bedding. Only a short seep
+        // directly below a shale parting interrupts the horizontal grain.
+        vec2 bed = vMapUv * vec2(.91,6.2) + vec2(0.,.007*detail);
+        float iron = smoothstep(.085,.16,texture2D(map,bed).r);
+        sand = mix(sand,${rgb(0x9a6a45)},.56*iron*(1.-ledge));
+        float wet = smoothstep(.09,.16,texture2D(map,vMapUv*vec2(2.3,.76)).g);
+        float drip = wet * (1.-smoothstep(.04,.25+.19*wet,depthBelowShale));
+        sand = mix(sand,${rgb(0x3a3226)},drip*.57*(1.-ledge));
+        vec3 debris = mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(1.15,1.68,grit));
+        sand = mix(sand,debris,ledge*.93*smoothstep(.22,.74,detail));
+        // Keep buff stone and olive moss distinct under the warm key light.
+        diffuseColor.rgb = sand * vec3(.95,1.13,1.16) * (.36+.41*detail+.17*grit);
+        diffuseColor.rgb *= .81+.19*smoothstep(-.14,.38,local.y);
       `,
-      )
-    if (coal)
-      s.fragmentShader = s.fragmentShader.replace(
-        '#include <roughnessmap_fragment>',
-        `
-      #include <roughnessmap_fragment>
-      roughnessFactor = mix(.82, .21, smoothstep(.07,.24,grain)*smoothstep(.05,.34,local.y));
-    `,
-      )
+    )
   }
   return mat
 }
