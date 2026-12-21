@@ -210,7 +210,7 @@ test('every registry has a row for every kind and every vehicle', () => {
     assert.equal(VEHICLES.filter((e) => STOCK[e].tender === v).length, 1, `${v} has one engine`)
 })
 
-test('Laurel Gap is a flat standard-gauge stand-in on Appalachian land, written as format 2', () => {
+test('Laurel Gap is a standard-gauge board on Appalachian land, written as format 2', () => {
   const layout = laurelgap()
   assert.equal(layout.version, 2)
   assert.deepEqual(
@@ -219,9 +219,21 @@ test('Laurel Gap is a flat standard-gauge stand-in on Appalachian land, written 
   )
   assert.ok(encodeLayout(layout).startsWith('{"version":2,'))
   assert.deepEqual(parseLayout(encodeLayout(layout)), layout)
-  assert.equal(elevation(-250, 180, 'appalachian'), elevation(120, -40, 'appalachian'))
-  assert.equal(boardSummary(layout), 'Appalachian board 600 × 420 m · no track yet')
-  refused(layout, /^layout\.land "appalachian" is not available in this version of Trestle\.$/)
+  // Appalachian land is Laurel Gap's valley: the river below the water table, ridges above it.
+  assert.ok(elevation(-38, 110, 'appalachian') < 0 && elevation(-290, -150, 'appalachian') > 40)
+  assert.equal(
+    boardSummary(layout),
+    `Appalachian board 600 × 420 m · ${layout.network.tracks.length} tracks · 2 trains`,
+  )
+  // Production builds refuse it until L2 opens it, at the first piece of the expansion they meet.
+  refused(
+    layout,
+    /^layout\.network\.tracks\[\d+\]\.style "steel" is not available in this version of Trestle\.$/,
+  )
+  refused(
+    { ...layout, network: { nodes: [], tracks: [], switches: {} }, trains: [], pieces: [] },
+    /^layout\.land "appalachian" is not available in this version of Trestle\.$/,
+  )
   // The built-in Swiss layouts keep their format 1 literal.
   assert.equal(lichtensee().version, 1)
 })

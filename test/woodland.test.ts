@@ -18,7 +18,14 @@ const maps = {
   'ballast-n': new Texture(),
 } as Maps
 const atlas = new Texture()
-const board: Layout = { ...emptyLayout(), land: 'appalachian', gauge: 'standard', version: 2 }
+// Appalachian land has Laurel Gap's relief, so level the origin to the plain board's 5 m.
+const board: Layout = {
+  ...emptyLayout(),
+  land: 'appalachian',
+  gauge: 'standard',
+  version: 2,
+  strokes: [{ x: 0, z: 0, radius: 40, target: 5, delta: 0 }],
+}
 const graph = new RailGraph(board.network)
 const ground = new Field(board, graph)
 const piece = (kind: Kind, seed: number, x = 0, z = 0): Placement => ({
