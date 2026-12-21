@@ -817,7 +817,7 @@ function river(maps: Maps) {
     // White water: tumbling foam over the bars and in a ring round each pier.
     float tumble=texture2D(normalTex,uv*vec2(.83,.57)+vec2(.13,-.21)*t).b*.6+texture2D(normalTex,uv.yx*vec2(.47,.79)-vec2(.09,.17)*t).g*.4;
     float froth=lump(uv*2.3+vec2(t*.31,-t*.47))*.5+lump(uv*5.1-vec2(t*.6,t*.2))*.5;
-    float white=smoothstep(.6,.95,(obstacle*obstacle*1.2+shoal*.75)*(.05+.4*tumble+.8*froth*froth));
+    float white=smoothstep(.5,.9,(obstacle*obstacle*1.2+shoal*.75)*(.15+.4*tumble+.75*froth));
     c=mix(c,${rgb(0xdedbd2)}*daylight,white*.68);
     c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,4.9,3.4)*light*lit*(1.-white);
     gl_FragColor=vec4(c,1.);
