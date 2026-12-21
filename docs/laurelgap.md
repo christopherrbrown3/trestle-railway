@@ -1,0 +1,69 @@
+# Laurel Gap
+
+Laurel Gap is the Appalachian layout of the [expansion plan](expansions/appalachian.md#35-laurel-gap-targets-l1): a late October afternoon in the southern West Virginia coalfield, on a 600 × 420 m standard-gauge board with no catenary. `laurelgap()` in `src/world/laurelgap.ts` builds it as plain data, and `laurelgapHeight` is the ground of Appalachian land. It stays hidden in production builds until L2 opens it.
+
+## The railway
+
+Two loops run clockwise round the board. They never share a track, so their trains run together without a conflict.
+
+| Line | Length | What it does |
+| --- | ---: | --- |
+| Passenger loop | 1,449 m | Runs high round the edge of the board. It crosses the river gorge on the steel trestle viaduct, crosses the river again on a girder at the western edge, runs through the 126 m Hemlock tunnel under the north-western spur and through a 16 m sandstone cut before the depot |
+| Coal loop | 1,189 m | Runs inside the passenger loop, low beside the river. It crosses the river on a 24 m deck girder at the narrows, 38 m upstream of the viaduct and 18 m below its deck, and again on a girder at the western edge |
+| Branch | 225 m | Leaves the coal loop at the Tipple points, crosses the hollow on the 70 m timber trestle and climbs to the level tipple siding, which ends at a buffer |
+
+The loops run side by side as double track at 5.0 m centres for 110 m past the depot, between x = 4 and 114 m on the back of the board. Each loop is level over the double track and over its bridge, and climbs or falls evenly both ways between them, so the depot sits half way round each loop from its viaduct or narrows.
+
+| Fixed level | Rail height | Where |
+| --- | ---: | --- |
+| Viaduct deck | 29.0 m | 220 m of level steel trestle over water, mid-span at (−38, 110) |
+| Depot double track | 19.7 m | both loops |
+| Coal narrows | 11.3 m | 24 m single-span deck girder over the river slot |
+
+The steepest grade on either loop is 1.89 %, against the plan's 2.0 %, and the tightest radius is 60 m. The branch climbs at up to 3.3 % with 50 m curves, against the plan's 3.5 % and 45 m. Every joint, including both ways through the points, carries one position and one bearing. The tracks are surveyed as straights and circular curves from tangent polygons, laid as cubic tracks with arcs at most 45° long, and given their heights from a vertical profile with 60 m parabolic easings. Bridges and the tunnel are each one track, because each track builds its own abutments and portals.
+
+The passenger train (the Northern and tender, two day coaches and the observation car, Tuscan red) opens across the viaduct heading west. The coal train (the wide cab and six loaded hoppers, coal black) opens climbing out of the narrows into the hollow under the viaduct. Both are moving, with their lamps lit.
+
+## The land
+
+The ground is laid out round the railway, as a real line is built along a valley. Each loop's signed distance and formation height, on a 5 m grid, set the land near it: outside the passenger loop the ground climbs to ridges of 40–65 m along the back and sides, between the loops it falls from one formation to the other, and inside the coal loop it rises into the town hill and the hills round the hollow. Gaussian design heights, noise and the features below shape the rest. Two cones round every ground track, a fill slope of 34° below and a cut face of 49° above, keep cuts and fills believable without flattening the natural slopes inside them. A planted cut lets the spur from the back ridge stand 16 m over the passenger line.
+
+- **The river** enters at the western edge, passes under both western girders, runs east beside the coal loop below the town, turns south through the narrows and leaves through a gap in the front ridge under the viaduct. The water table is y = 0, and the channel bed is 2.3 m below it.
+- **The gorge** under the viaduct opens to rims 220 m apart at deck height, so its towers stand clear of the ground over most of its length. A small bluff on the downstream bank carries the gorge camera.
+- **The hollow** runs from the river above the narrows north-east into the hills. The branch crosses its lower ravine on the timber trestle, about 11 m above the creek bed.
+- **Approaches to bridges** never fill the ground under a bridge, so every river girder stands over water.
+
+Appalachian land always has this relief, since `elevation()` reads only the land. The plan made `laurelgapHeight` the shape of Laurel Gap. The board centre slopes down toward the hollow, so the kit's unit tests that raise a pad at the origin of a small Appalachian board still hold, and the review script's bench levels its own patch with flatten strokes.
+
+## The town
+
+The brick depot faces the double track from the north, its platform coping 1.75 m from the passenger line and its floor at platform height, with the water tank west of it and the agent's and foreman's houses behind. A street crosses both tracks between crossbucks, climbs over the town hill past the chapel and runs down three terraces of company houses to the company store and the tipple. Searchlight signals guard both ends of the double track. Each house, the store and the chapel stand on a level pad cut into the hill by flatten strokes, and the terraces step up 8 m. The tipple straddles the level siding at the end of the branch, with coal piles round its feet. Every piece is placed by its id, so each kit model replaces its stand-in when it lands.
+
+The town costs 5.8 station equivalents, against the plan's 20.
+
+## The forest
+
+The board carries 2,433 trees, 563 laurel and rhododendron and 119 sandstone outcrops, 3,149 pieces in all. Trees stand on a jittered 8.1 m grid wherever there is ground for them. They keep 7 m from track (13 m from bridges), clear of the town, its streets and the fascia, and out of the camera sightlines. Each spot gets the species that suits it best, from the ground and from slow noise 46 m across, with one bias per species fitted so the forest holds the plan's mix: 30 % maple, 25 % oak, 20 % poplar, 15 % hemlock (`pine`) and 10 % green holdouts (`birch`, which K1 draws as an unturned maple on Appalachian land). Red maple crowds the water, tulip poplar fills the coves and lower slopes, oak holds the ridges and hemlock takes the wet, north-facing ravines with laurel thickets beneath. Bare rock and laurel take the steepest banks and ridge crests.
+
+## Review cameras
+
+These are the exact positions of the ten fixed cameras in [look section 4](expansions/laurelgap-look.md#layout-cameras), eye → target in metres with a vertical field of view. `scripts/review-shots.mjs` holds the same numbers.
+
+| Camera | Eye | Target | FOV | How the rule places it |
+| --- | --- | --- | ---: | --- |
+| `overview` | the game's Overview view | | | |
+| `gorge` | (−37.9, 12, 180) | (−37.9, 23, 110) | 38° | on the downstream bluff, square to mid-span 70 m from the deck, 12 m above the water, aimed 6 m below the rail |
+| `underdeck` | (−27, 5.1, 124) | (−60, 25, 106) | 46° | on the east bank 15 m from the tower east of the river, 1.7 m above the ground, looking up along the towers |
+| `tunnel` | (−256.5, 26.9, −48) | (−255, 31.2, −69.3) | 42° | 22 m out from the south portal face, 1.5 m off the centre line, 1.7 m above the rail, aimed at the crown |
+| `cut` | (−99.5, 22.3, −153.2) | (−125.5, 23.8, −138.2) | 40° | in the ditch of the deepest cut (16 m, north side of the passenger line), 3 m from the face, looking west along the cut at 30° to the face, with the tunnel's east portal beyond |
+| `town` | (195.9, 36.7, −16.9) | (149.1, 22.7, −90.1) | 40° | across the hollow, 62 m from the tipple and 20 m above its siding, framing the tipple, coal piles, terraces and chapel |
+| `depot` | (41, 21.4, −141) | (41, 21.3, −157) | 42° | across the double track, 1.7 m above the rail, 16 m from the depot wall, aimed at the main door |
+| `cab` | the game's Driver's cab view of the Northern at its opening position | | | |
+| `trackside` | (−192.5, 29.1, 111.8) | (−120, 29.2, 110) | 38° | 12 m into the south-western curve, 2.8 m outside the centre line and 0.45 m above the rail head, looking along the rails to the viaduct and the oncoming Northern |
+| `night` | as `gorge`, at time 1.85 | | | |
+
+The forest generator keeps trees out of the gorge, underdeck and town sightlines, leaving laurel and rock on those banks. The cameras follow from the layout's own viaduct, portal, deepest cut, tipple and depot, so they should be derived again from the same rules if the layout moves.
+
+## Tests
+
+`test/laurelgap.test.ts` checks that both loops lap in either direction at the same time without stalling or conflict, that the coal train climbs the branch over the trestle to the buffer with a hopper under the tipple and returns to the loop, the radius and grade limits on every track, continuous joints through the points, the viaduct, girders, trestle and tunnel against the plan, water under every river bridge, tunnel cover, the double track and both trains abreast beside the depot, level pads for every house, the store and the chapel, the editor's clearance for every building and detail, the plan budget, and the forest's count, mix, drifts and clearances. `test/every-train.test.ts` runs every locomotive with every car kind on Laurel Gap too.
