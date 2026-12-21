@@ -43,7 +43,7 @@ The town costs 5.8 station equivalents, against the plan's 20.
 
 ## The forest
 
-The board carries 2,433 trees, 563 laurel and rhododendron and 119 sandstone outcrops, 3,149 pieces in all. Trees stand on a jittered 8.1 m grid wherever there is ground for them. They keep 7 m from track (13 m from bridges), clear of the town, its streets and the fascia, and out of the camera sightlines. Each spot gets the species that suits it best, from the ground and from slow noise 46 m across, with one bias per species fitted so the forest holds the plan's mix: 30 % maple, 25 % oak, 20 % poplar, 15 % hemlock (`pine`) and 10 % green holdouts (`birch`, which K1 draws as an unturned maple on Appalachian land). Red maple crowds the water, tulip poplar fills the coves and lower slopes, oak holds the ridges and hemlock takes the wet, north-facing ravines with laurel thickets beneath. Bare rock and laurel take the steepest banks and ridge crests.
+The board carries 2,409 trees, 731 laurel and rhododendron and 127 sandstone outcrops, 3,301 pieces in all. Trees stand on a jittered 8.1 m grid wherever there is ground for them. They keep 7 m from track (13 m from bridges), clear of the town, its streets and the fascia, and out of the camera sightlines. Each spot gets the species that suits it best, from the ground and from slow noise 46 m across, with one bias per species fitted so the forest holds the plan's mix: 30 % maple, 25 % oak, 20 % poplar, 15 % hemlock (`pine`) and 10 % green holdouts (`birch`, which K1 draws as an unturned maple on Appalachian land). Red maple crowds the water, tulip poplar fills the coves and lower slopes, oak holds the ridges and hemlock takes the wet, north-facing ravines with laurel thickets beneath. Bare rock and laurel take the steepest banks and ridge crests.
 
 ## Review cameras
 
@@ -62,7 +62,7 @@ These are the exact positions of the ten fixed cameras in [look section 4](expan
 | `trackside` | (−192.5, 29.1, 111.8) | (−120, 29.2, 110) | 38° | 12 m into the south-western curve, 2.8 m outside the centre line and 0.45 m above the rail head, looking along the rails to the viaduct and the oncoming Northern |
 | `night` | as `gorge`, at time 1.85 | | | |
 
-The forest generator keeps trees out of the gorge, underdeck and town sightlines, leaving laurel and rock on those banks. The cameras follow from the layout's own viaduct, portal, deepest cut, tipple and depot, so they should be derived again from the same rules if the layout moves.
+The forest generator keeps trees out of the gorge, underdeck and town sightlines, and plants laurel thickets and bedded rock on those banks instead. The cameras follow from the layout's own viaduct, portal, deepest cut, tipple and depot, so they should be derived again from the same rules if the layout moves.
 
 ## Tests
 

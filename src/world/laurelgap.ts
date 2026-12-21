@@ -1052,9 +1052,9 @@ function sights(layout: Layout): [number, number, number][] {
   const chapel = layout.pieces.find((p) => p.kind === 'chapel')
   if (tipple && chapel) {
     const eye = { x: tipple.x + 62 * 0.6, z: tipple.z + 62 * 0.8 }
-    // A wedge as wide as most of the frame, so trees frame its edges without hiding the plant.
-    circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 9, 34))
-    circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 9, 40).slice(0, 24))
+    // A wedge about as wide as the frame, so trees frame its edges without hiding the plant.
+    circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 9, 45))
+    circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 9, 70).slice(0, 18))
   }
   return circles
 }
@@ -1161,11 +1161,20 @@ function grow(layout: Layout): Placement[] {
           put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
         continue
       }
-      if (view[cell(x, z)] < 0 && room > 1) {
-        // Laurel and bare rock line the open banks in front of a camera.
-        if (rng() < 0.6) put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
-        else if (slope > 0.5 && rng() < 0.4)
+      if (view[cell(x, z)] < 0) {
+        if (room < 1) continue
+        // Laurel thickets and bedded rock break up the open banks in front of a camera.
+        if (slope > 0.3 && rng() < 0.3)
           put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.7 + 0.5 * rng())
+        const n = rng() < 0.8 ? 2 + Math.floor(rng() * 3) : 0
+        for (let k = 0; k < n; k++) {
+          const a = rng() * 6.28,
+            r = rng() * 3.5
+          const lx = x + Math.cos(a) * r,
+            lz = z + Math.sin(a) * r
+          if (free[cell(lx, lz)] > 0.5 && ground(lx, lz) > 0.8)
+            put('laurel', lx, lz, rng() * 6.28, 0.75 + 0.55 * rng())
+        }
         continue
       }
       if (room < 0 || edge < 7.5) {
