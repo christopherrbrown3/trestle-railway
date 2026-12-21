@@ -12,7 +12,11 @@ try {
     'node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2',
     'base64',
   )
-  const files = await page.evaluate(async (font) => {
+  const condensed = await readFile(
+    'node_modules/@fontsource-variable/oswald/files/oswald-latin-wght-normal.woff2',
+    'base64',
+  )
+  const files = await page.evaluate(async ([font, condensed]) => {
     const files = {}
     const tau = Math.PI * 2
     const { sin, cos, max, min, floor, abs, sqrt, exp } = Math
@@ -172,6 +176,82 @@ try {
     }
     surface('granite', 768, (u, v, s) => blocks(u, v, s, 10, 5, true), true)
     surface('flags', 512, (u, v, s) => blocks(u, v, s, 8, 5, false), true)
+    // Common brick, 22 x 8 cm including the joint. The tile closes on a whole
+    // number of courses. Flecks eat into the arris and break up the mortar.
+    surface(
+      'brick',
+      768,
+      (u, v, speck) => {
+        const grit = grain(u, v, 160) + grain(u, v, 321) * 0.5
+        const row = v * 44 + 0.044 * grit
+        const i = (floor(row) + 44) % 44
+        const col = u * 16 + (i % 2) * 0.5 + 0.014 * grit
+        const j = (floor(col) + 16) % 16
+        const dx = (0.5 - abs(fract(col) - 0.5)) * 2.75
+        const dy = 0.5 - abs(fract(row) - 0.5)
+        const edge = ramp(0.035, 0.09, min(dx, dy, (dx + dy) * 0.65))
+        const kiln = hash(i, j) - 0.5
+        const damp = grain(u, v, 8, 4) + 0.4 * grain(u, v, 44, 9)
+        const face = 174 + 64 * kiln + 20 * grit + 18 * speck + 16 * damp
+        return [
+          mix(238 + grit * 13, face, edge) - 23 * edge * ramp(0.2, 0.05, fract(row)),
+          56 + edge * (115 + 25 * kiln + 15 * grit),
+        ]
+      },
+      true,
+    )
+    // Painted boards are sampled one course at a time. The butt and the
+    // shadow under the next board line up with the actual lap in the mesh.
+    surface('clapboard', 768, (u, v, speck) => {
+      const board = floor(v * 16)
+      const t = fract(v * 16)
+      const grainY = v + grain(u, v, 6, 16) * 0.003
+      const fibre = grain(u, grainY, 14, 314) + 0.4 * grain(u, grainY, 46, 400)
+      const chips = ramp(0.33, 0.63, fibre + grain(u, v, 92, 210) * 0.45)
+      const x = abs(fract(u * 8 + 0.07 * hash(board, 9)) - 0.5)
+      const nail = ramp(0.024, 0.002, x) * ramp(0.09, 0.01, abs(t - 0.76))
+      const run = ramp(0.046, 0, x) * ramp(0.72, 0.99, t) * hash(board, floor(u * 8))
+      const light = 234 + 17 * fibre + 12 * speck + 18 * grain(u, v, 10, 4)
+      return [light - 52 * chips - 94 * nail - 36 * run - 58 * ramp(0.18, 0, t), 0]
+    })
+    // Graded structural timber. Long checks, compression bands and worn knots.
+    surface('timber', 512, (u, v, speck) => {
+      const dx = (u - 0.56) * 34,
+        dy = (v - 0.58) * 25
+      const r = dx * dx + dy * dy
+      const y = v + 0.014 * grain(u, v, 5, 8) + 0.041 * dy * exp(-r)
+      const fibres = grain(u, y, 7, 182) + 0.46 * grain(u, y, 32, 290)
+      const checks = ramp(0.32, 0.46, grain(u, y, 8, 131))
+      const knot = ramp(0.85, 0.28, r) + 0.27 * cos(r * 27) * exp(-r)
+      return [206 + 39 * fibres + 48 * grain(u, y, 4, 18) + 16 * speck - 59 * knot - 67 * checks, 0]
+    })
+    // Galvanised sheet. Eight pans across a tile with water tracks going
+    // down the fall. The raised standing seams are modelled separately.
+    surface(
+      'tin',
+      640,
+      (u, v, speck) => {
+        const x = fract(u * 8)
+        const roll = sin(tau * u * 56)
+        const pan = hash(floor(u * 8), 9) - 0.5
+        const streak = grain(u, v, 111, 3) + 0.45 * grain(u, v, 200, 7)
+        const zinc = grain(u, v, 67) + grain(u, v, 211) * 0.6
+        const pits = ramp(0.35, 0.69, zinc + streak * 0.45)
+        const flank = ramp(0.1, 0, min(x, 1 - x))
+        return [
+          203 +
+            28 * pan +
+            30 * streak +
+            18 * zinc +
+            10 * speck +
+            10 * roll -
+            36 * flank -
+            59 * pits,
+          131 + 38 * roll + 26 * flank + 9 * zinc,
+        ]
+      },
+      true,
+    )
     const face = await new FontFace('Manrope', 'url(data:font/woff2;base64,' + font + ')', {
       weight: '200 800',
     }).load()
@@ -552,6 +632,57 @@ try {
     label(992, 1419, 124, 'MARRONI', white, 730, 760)
     for (const x of [578, 1406]) star(x, 1424, 46)
     printSheet('winter-prints')
+    // A separate Appalachian lettering sheet keeps both Alpine atlases intact.
+    const oswald = await new FontFace('Oswald', 'url(data:font/woff2;base64,' + condensed + ')', {
+      weight: '200 700',
+    }).load()
+    document.fonts.add(oswald)
+    canvas.width = 1536
+    canvas.height = 1024
+    const cream = '#f0dfb2',
+      ox = '#692f24',
+      fir = '#213f3b',
+      ink = '#222a26'
+    const paint = (x, y, w, h, text, ground, col, border = true) => {
+      rect(x, y, w, h, ground)
+      if (border) {
+        frame(x + 11, y + 11, w - 22, h - 22, col, 3)
+        for (const a of [x + 26, x + w - 26]) disk(a, y + h / 2, 4, col)
+      }
+      c.font = '600 ' + floor(h * 0.68) + 'px Oswald'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.letterSpacing = '4px'
+      c.fillStyle = col
+      c.fillText(text, x + w / 2, y + h * 0.45, w - (border ? 78 : 38))
+      c.letterSpacing = '0px'
+    }
+    paint(0, 0, 1536, 200, 'LAUREL  GAP  COAL  CO.', fir, cream)
+    paint(0, 200, 1536, 162, 'GROCERIES     •     COMPANY  STORE     •     DRY  GOODS', ox, cream)
+    paint(0, 362, 1024, 194, 'LAUREL   GAP', ink, cream)
+    paint(1024, 362, 512, 194, 'OPEN', cream, ox)
+    paint(0, 556, 1024, 126, 'R A I L     R O A D', '#ebe9d9', ink, false)
+    paint(0, 682, 1024, 126, 'C R O S S I N G', '#ebe9d9', ink, false)
+    paint(0, 808, 512, 108, 'FREIGHT', fir, cream)
+    paint(512, 808, 512, 108, 'TICKETS', fir, cream)
+    paint(0, 916, 1024, 108, 'RIDGE  &  HOLLOW  R.R.', ox, cream)
+    rect(1024, 556, 512, 468, ink)
+    frame(1037, 569, 486, 442, cream, 5)
+    label(1280, 633, 58, 'LAUREL GAP', cream, 780, 418)
+    label(1280, 702, 50, 'C H A P E L', cream, 700, 413)
+    rect(1082, 758, 396, 3, cream)
+    label(1280, 820, 39, 'SUNDAY SCHOOL   10', white, 650, 429)
+    label(1280, 902, 41, 'WORSHIP   11  AM', white, 650, 423)
+    const sheet = c.getImageData(0, 0, 1536, 1024)
+    for (let y = 0; y < 1024; y++)
+      for (let x = 0; x < 1536; x++) {
+        const index = (y * 1536 + x) * 4
+        const wear = grain(x / 1536, y / 1024, 33, 245) + 0.6 * (hash(x, y) - 0.5)
+        for (let j = 0; j < 3; j++)
+          sheet.data[index + j] = mix(sheet.data[index + j] + 7 * wear, 133, ramp(0.55, 0.79, wear))
+      }
+    c.putImageData(sheet, 0, 0)
+    files.signs = canvas.toDataURL('image/webp', 0.84)
     // Mountain reflections over interior curtains. A separate emissive map lights only selected rooms.
     canvas.width = 1024
     canvas.height = 512
@@ -619,9 +750,54 @@ try {
       }
       files[lit ? 'rooms' : 'glass'] = canvas.toDataURL('image/webp', 0.9)
     }
+    // Low wooded ridges reflected across the four slots of the rooms atlas.
+    const sky = c.createLinearGradient(0, 0, 0, 512)
+    sky.addColorStop(0, '#354952')
+    sky.addColorStop(0.64, '#95a5a4')
+    sky.addColorStop(1, '#d1bd9c')
+    rect(0, 0, 1024, 512, sky)
+    for (let row = 0; row < 3; row++) {
+      const ridge = [[0, 512]]
+      for (let x = 0; x <= 1024; x++) {
+        const u = x / 1024
+        const line = grain(u, 0.2 + row * 0.13, 6, 31) + 0.36 * grain(u, 0.7, 28)
+        const trees = 32 * grain(u, row, 160) + 15 * hash(x, row)
+        ridge.push([x, 241 + 64 * row + line * 152 + trees])
+      }
+      poly([...ridge, [1024, 512]], ['#49545a', '#2d4042', '#192c2a'][row])
+    }
+    for (let j = 0; j < 4; j++) {
+      c.save()
+      c.translate(j * 256, 0)
+      poly(
+        [
+          [0, 0],
+          [65, 0],
+          [226, 512],
+          [199, 512],
+        ],
+        '#d6e1d913',
+      )
+      const width = [0, 59, 128, 83][j]
+      for (let i = 0; i < width; i++) {
+        const t = 0.5 + 0.5 * sin(i * 0.31 + sin(i * 0.13))
+        c.globalAlpha = 0.09 + t * 0.21
+        for (const x of [i, 255 - i]) rect(x, 0, 1, 470, '#f2deb0')
+      }
+      for (let i = 0; i < 29; i++) {
+        c.globalAlpha = 0.48 * (1 - i / 29)
+        frame(i, i, 256 - 2 * i, 512 - 2 * i, '#141918', 1)
+      }
+      c.restore()
+    }
+    files.panes = canvas.toDataURL('image/webp', 0.91)
     return files
-  }, font)
+  }, [font, condensed])
   for (const [name, data] of Object.entries(files)) {
+    if (
+      process.argv.includes('--appalachian') &&
+      !/^(brick|clapboard|timber|tin|signs|panes)(-relief)?$/.test(name)
+    ) continue
     if (!data.startsWith('data:image/webp;')) throw Error('WebP unavailable')
     const bytes = Buffer.from(data.split(',')[1], 'base64')
     await writeFile(out + '/' + name + '.webp', bytes)

@@ -134,9 +134,9 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   // Caps for the Appalachian buildings. Each kit pull request measures its model and lowers its own.
   depot: 1,
   tipple: 0.85,
-  chapel: 0.5,
-  store: 0.45,
-  camphouse: 0.22,
+  chapel: 24800 / 54000,
+  store: 18767 / 54000,
+  camphouse: 11080 / 54000,
   tank: 0.15,
   signal: 0.03,
   mailcart: 0.015,
