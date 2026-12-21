@@ -64,8 +64,8 @@ export const villageFootprints = {
   fence: { width: 4, depth: 0.4, height: 1.2 },
   depot: {
     width: 36,
-    depth: 11,
-    height: 8,
+    depth: 17.8,
+    height: 10.2,
   },
   tipple: {
     width: 14,
@@ -136,7 +136,21 @@ export function createVillage(placements: readonly VillagePlacement[], winter = 
     if (!entry) {
       for (const { kind, x, y, z, yaw = 0, seed = 1, scale = 1 } of block) {
         b.reseed(seed)
-        b.at(x, y, z, yaw, () => models[kind](b), 0, 0, scale)
+        b.at(
+          x,
+          y,
+          z,
+          yaw,
+          () => {
+            if (kind === 'camphouse' || kind === 'store' || kind === 'chapel') {
+              const { width, depth } = villageFootprints[kind]
+              b.onPad(width / 2, depth / 2, () => models[kind](b))
+            } else models[kind](b)
+          },
+          0,
+          0,
+          scale,
+        )
       }
       entry = { batch: b.finish(), users: 0 }
       built.set(key, entry)

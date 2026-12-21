@@ -15,6 +15,8 @@ export const clearings: Partial<Record<Kind, [number, number]>> = {
   inn: [8, 5.6],
   shed: [4.2, 3.6],
   van: [2.6, 1.3],
+  depot: [18, 8.9],
+  tipple: [7, 6],
   camphouse: [3.55, 5.8],
   store: [3.9, 7.6],
   chapel: [3.8, 8.6],
@@ -220,7 +222,7 @@ export class Field {
     const size = clearings[piece.kind]
     if (!size) return
     const { x, z, yaw, scale } = piece
-    const station = piece.kind === 'platform' || piece.kind === 'station'
+    const station = piece.kind === 'platform' || piece.kind === 'station' || piece.kind === 'depot'
     // Platform tops follow nearby rail even when the board has been sculpted.
     const i =
       Math.round(z + this.layout.depth / 2) * this.stride + Math.round(x + this.layout.width / 2)

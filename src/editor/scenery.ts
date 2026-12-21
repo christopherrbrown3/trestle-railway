@@ -1,5 +1,5 @@
 import { check } from '../rail/geometry.ts'
-import type { Point, RailGraph } from '../rail/index.ts'
+import { type Hit, type Point, RailGraph } from '../rail/index.ts'
 import { GAUGES } from '../rail/types.ts'
 import { villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
@@ -21,6 +21,8 @@ type Info = {
   clear: number
   /** Turn to face the nearest track when placed within this distance. */
   face?: number
+  /** Centre the loading opening on a nearby ground track. */
+  straddle?: boolean
 }
 function building(
   kind: keyof typeof villageFootprints,
@@ -152,6 +154,7 @@ export const SCENERY: Record<Kind, Info> = {
   },
   tipple: {
     ...building('tipple', 'Coal tipple', 'buildings', 'appalachian', 2.6, 20),
+    straddle: true,
     ready: false,
   },
   camphouse: {
@@ -245,12 +248,19 @@ export function restingLift(
   ignore?: string,
 ) {
   if (kind === 'platform') return RAIL_TOP
+  if (kind === 'depot') return RAIL_TOP + PLATFORM_TOP
+  if (kind === 'tipple') return field.at(x, z, field.rail) < 13.9 ? RAIL_TOP : 0
   if (kind === 'station') return field.at(x, z, field.rail) < 13.9 ? RAIL_TOP + PLATFORM_TOP : 0
   if (SCENERY[kind].group !== 'details' || kind === 'van') return 0
-  const base = layout.pieces.find(
-    (p) => p.kind === 'platform' && p.id !== ignore && covers(p, x, z, -0.2),
-  )
-  return base ? base.lift + PLATFORM_TOP : 0
+  for (const p of layout.pieces) {
+    if (p.id === ignore) continue
+    if (p.kind === 'platform' && covers(p, x, z, -0.2)) return p.lift + PLATFORM_TOP
+    if (p.kind === 'depot' && covers(p, x, z, -0.2)) {
+      const front = sin(p.yaw) * (x - p.x) + cos(p.yaw) * (z - p.z)
+      if (front > 3.8 * p.scale) return p.lift
+    }
+  }
+  return 0
 }
 
 function freeId(layout: Layout, prefix: string) {
@@ -260,7 +270,42 @@ function freeId(layout: Layout, prefix: string) {
   return `${prefix}-${n}`
 }
 
-/** Readable reason a piece cannot stand here, or nothing. Uses the live 1 m field. */
+// Moving, copying and previewing scenery have a field but no compiled graph.
+// Compile once per field, never on every pointer event.
+const alignments = new WeakMap<Field, RailGraph>()
+function alignment(field: Field) {
+  let graph = alignments.get(field)
+  if (!graph) {
+    graph = new RailGraph(field.layout.network)
+    alignments.set(field, graph)
+  }
+  return graph
+}
+
+// There is no siding flag in the network. A loading road is a ground track
+// with a level stretch through the whole plant. The conveyor faces the user.
+function siding(graph: RailGraph, p: Placement, reach: number) {
+  let best: Hit | undefined
+  for (const track of graph.network.tracks) {
+    if (track.structure !== 'ground') continue
+    const hit = graph.nearestOnTrack(track.id, { x: p.x, y: 0, z: p.z }, true)
+    if (hit.distance <= reach && (!best || hit.distance < best.distance)) best = hit
+  }
+  return best
+}
+
+function straddle(piece: Placement, hit: Hit) {
+  const { position, tangent } = hit
+  const yaw = Math.atan2(-tangent.z, tangent.x)
+  const side = sin(yaw) * (piece.x - position.x) + cos(yaw) * (piece.z - position.z)
+  // Do not quantise a snapped centre or heading on skew alignments.
+  piece.x = position.x
+  piece.z = position.z
+  piece.yaw = normal(yaw + (side < -0.001 ? PI : 0))
+  piece.lift = RAIL_TOP
+}
+
+/** Check a proposed site. A straddling preview and its commit use the same snapped footprint. */
 export function siteProblem(layout: Layout, field: Field, piece: Placement) {
   const info = SCENERY[piece.kind]
   const profile = GAUGES[layout.gauge ?? 'metre']
@@ -270,20 +315,53 @@ export function siteProblem(layout: Layout, field: Field, piece: Placement) {
     piece.kind === 'platform' || piece.kind === 'depot'
       ? profile.platform
       : max(profile.clear, info.clear)
+  const [w, d] = info.half
+  let opening = 0
+  if (info.straddle) {
+    const graph = alignment(field)
+    const hit = siding(graph, piece, info.face ?? 0)
+    if (hit) {
+      const { track, s } = hit.cursor
+      const span = graph.span(track)
+      const length = w * piece.scale
+      if (piece.scale < 1) return 'Keep the tipple full size for train clearance.'
+      if (s < length || s + length > span.length) return 'Leave room along the siding for the tipple.'
+      for (let j = -2; j <= 2; j++) {
+        const here = span.sample(s + (j * length) / 2, 1)
+        if (abs(here.position.y - hit.position.y) > 0.04)
+          return 'Choose a level siding for the tipple.'
+      }
+      if (layout.pieces.includes(piece)) {
+        if (hit.distance > 0.01 || piece.lift < RAIL_TOP) return 'Centre the tipple on the siding.'
+      } else straddle(piece, hit)
+      // The innermost face of B6's concrete feet is at 2.990 m. Sample
+      // slightly inside that edge, then all the way out to the perimeter.
+      opening = 2.9 * piece.scale
+    }
+  }
   const corners = footprint(piece)
   const hw = layout.width / 2,
     hd = layout.depth / 2
   if (corners.some((p) => abs(p.x) > hw - 0.5 || abs(p.z) > hd - 0.5)) return 'Keep it on the board.'
   // Sample the footprint on a grid no coarser than one metre.
-  const [w, d] = info.half
-  const nu = Math.ceil((2 * w * piece.scale) / 1) + 1,
-    nv = Math.ceil((2 * d * piece.scale) / 1) + 1
+  const nu = Math.ceil(2 * w * piece.scale)
+  const depth = d * piece.scale
+  const rows: number[] = []
+  if (opening) {
+    const n = Math.ceil(depth - opening)
+    for (let j = 0; j <= n; j++) {
+      const offset = opening + ((depth - opening) * j) / n
+      rows.push(-offset, offset)
+    }
+  } else {
+    const n = Math.ceil(2 * depth)
+    for (let j = 0; j <= n; j++) rows.push((j / n - 0.5) * 2 * depth)
+  }
   const c = cos(piece.yaw),
     s = sin(piece.yaw)
-  for (let i = 0; i < nu; i++) {
-    for (let j = 0; j < nv; j++) {
-      const lx = (i / max(1, nu - 1) - 0.5) * 2 * w * piece.scale,
-        lz = (j / max(1, nv - 1) - 0.5) * 2 * d * piece.scale
+  for (let i = 0; i <= nu; i++) {
+    const lx = (i / nu - 0.5) * 2 * w * piece.scale
+    for (const lz of rows) {
       const x = piece.x + lx * c + lz * s,
         z = piece.z - lx * s + lz * c
       // Tree crowns overhang. Only the trunk and lower branches need clearance.
@@ -327,6 +405,16 @@ export function placePiece(
     scale: round(clamp(spec.scale ?? 1, 0.05, 8)),
     lift: round(restingLift(layout, spec.kind, spec.x, spec.z, field)),
     seed: spec.seed ?? seedFor(id, spec.x, spec.z),
+  }
+  if (info.straddle) alignments.set(field, graph)
+  if (spec.kind === 'depot' && spec.yaw === undefined) {
+    const hit = graph.nearest({ x: spec.x, y: 0, z: spec.z }, true)
+    if (hit && hit.distance <= (info.face ?? 0)) {
+      const offset = info.half[1] * piece.scale + GAUGES[layout.gauge ?? 'metre'].platform
+      piece.yaw = yaw
+      piece.x = hit.position.x - sin(yaw) * offset
+      piece.z = hit.position.z - cos(yaw) * offset
+    }
   }
   const problem = siteProblem(layout, field, piece)
   check(!problem, problem ?? '')
