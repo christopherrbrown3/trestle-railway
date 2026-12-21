@@ -3,6 +3,7 @@ import type { Track } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
 import { clamp, cos, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
 import { steelBridges } from './bridges/steel.ts'
+import { timberBridges } from './bridges/timber.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, at, Batch, type Frame, frame, material, Surface } from './parts.ts'
 
@@ -87,16 +88,19 @@ class Works {
 export function structures(field: Field, graph: Alignment, maps: Maps) {
   const kit = new Works()
   const steel: Guide[] = []
+  const timber: Guide[] = []
   for (const track of field.layout.network.tracks) {
     if (track.structure === 'bridge') {
       const guide = roadbed(graph, track)
       if (track.style === 'steel') steel.push(guide)
+      else if (track.style === 'timber') timber.push(guide)
       else viaduct(kit, guide, field)
     }
     if (track.structure === 'tunnel') bore(kit, roadbed(graph, track), field)
   }
   const root = kit.mount(maps, field.layout.land === 'winter')
   if (steel.length) steelBridges(root, steel, field, maps)
+  if (timber.length) timberBridges(root, timber, field, maps)
   return root
 }
 
