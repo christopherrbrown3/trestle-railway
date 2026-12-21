@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
   type BoxGeometry,
@@ -54,6 +55,11 @@ test('switching between Alpine and Appalachian land swaps the backdrop and sun p
   const alps = backdrop(scene)
   const alpine = sky.direction.clone()
   assert.ok(alps.uniforms.atlas)
+  // The Alps backdrop is exactly main's at 00ee71a.
+  const shader = createHash('sha256')
+    .update(alps.vertexShader + alps.fragmentShader)
+    .digest('hex')
+  assert.equal(shader.slice(0, 16), 'ee4540d190c3c584')
   assert.equal(scene.environment, maps.alps)
 
   sky.setLand('appalachian')

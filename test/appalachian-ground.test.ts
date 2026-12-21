@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three'
 import { RailGraph } from '../src/rail/index.ts'
@@ -115,11 +116,24 @@ test('Appalachian ground has its own soil with litter under trees and coal dust 
   assert.ok(Math.abs(seam.w - (field.at(40, -25) + 3.5 + 0.04 * 40)) < 1e-6)
 })
 
+const sha = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
+
 test('Alpine and winter ground keep their own soil, lake and frost', () => {
   for (const land of ['alpine', 'winter'] as const) {
     const { earth } = hollow(land)
     const surface = earth.surface.material as MeshStandardMaterial
     assert.equal(surface.customProgramCacheKey(), land === 'winter' ? 'turf-frost' : 'turf')
+    // The shaders are exactly main's at 00ee71a, so these lands look as they did.
+    const program = {
+      uniforms: {},
+      vertexShader: '#include <begin_vertex>',
+      fragmentShader:
+        '#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>',
+    }
+    surface.onBeforeCompile(program as never, undefined as never)
+    assert.equal(sha(program.vertexShader + program.fragmentShader), 'b8a0c8bf50e9def5')
+    assert.ok(earth.waterMat)
+    assert.equal(sha(earth.waterMat.vertexShader + earth.waterMat.fragmentShader), 'd56639d40c0322c6')
     assert.equal(earth.surface.geometry.getAttribute('duff'), undefined)
     assert.ok(earth.waterMat && !('churn' in earth.waterMat.uniforms))
     assert.equal(earth.waterMat.uniforms.ice.value, land === 'winter' ? 0.7 : 0)

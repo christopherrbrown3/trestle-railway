@@ -88,7 +88,7 @@ function soil(maps: Maps, winter: boolean) {
     layer=mix(layer,(grit+scrub*.4)*vec3(1.07,.95,.84),mask.z*.78);
     float frost=max(winter,smoothstep(74.,88.,p.y+scrub.r*10.));
     layer=mix(layer,vec3(.73,.82,.9)*(.8+scrub.g*.36),frost*smoothstep(.32,.88,g.y+tufts.g*.25)*(1.-mask.y*.8));
-    float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.55));
+    float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.31));
     layer=mix(layer,(vec3(.195,.167,.14)+grit*.52)*mix(.86,1.1,broad.r),lane*(1.-.9*mask.y));
     diffuseColor.rgb*=layer;
   `,
