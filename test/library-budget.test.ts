@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { InstancedMesh, LOD, Mesh, type Object3D, PerspectiveCamera, Raycaster, Texture } from 'three'
 import {
   assertRenderBudget,
   BRIDGE_COST,
@@ -10,7 +11,11 @@ import {
   parseLayout,
   RENDER_BUDGET,
 } from '../src/library/index.ts'
-import { RailGraph, type Structure, type Track, type Train } from '../src/rail/index.ts'
+import { type Gauge, RailGraph, type Structure, type Track, type Train } from '../src/rail/index.ts'
+import { roadbed, structures } from '../src/view/engineering.ts'
+import type { Maps } from '../src/view/materials.ts'
+import { at } from '../src/view/parts.ts'
+import { buildRail } from '../src/view/track.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
 import { type Kind, type Layout, objects } from '../src/world/types.ts'
@@ -119,6 +124,136 @@ test('20,000 stations are refused at the first piece over budget, before any tra
   assert.throws(() => assertRenderBudget(hostile), /pieces\[80\] brings buildings/)
   assert.ok(performance.now() - start < 1000)
 })
+
+// Measure the actual structures, including each placed instance. The field
+// on a blank board is level at 5 m away from the two approaches.
+const maps = {
+  rock: new Texture(),
+  masonry: new Texture(),
+  'masonry-n': new Texture(),
+  oak: new Texture(),
+  ballast: new Texture(),
+  'ballast-n': new Texture(),
+} as Maps
+function crossing(style?: Track['style'], height = 25, gauge: Gauge = 'standard', curve = false) {
+  const layout = emptyLayout()
+  layout.gauge = gauge
+  const y = 5 + height
+  layout.network.nodes = [
+    { id: 'a', x: -105, y, z: 0 },
+    { id: 'b', x: 105, y: y + (curve ? 4 : 0), z: 0 },
+  ]
+  const track: Track = { id: 'gap', a: 'a', b: 'b', structure: 'bridge' }
+  if (style) track.style = style
+  if (curve) {
+    track.c1 = { x: -41, y: y + 1, z: 40 }
+    track.c2 = { x: 41, y: y + 3, z: 40 }
+  }
+  layout.network.tracks.push(track)
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const root = structures(field, graph, maps)
+  root.updateMatrixWorld()
+  return { root, field, graph, guide: roadbed(graph, track) }
+}
+
+function vertices(root: Object3D) {
+  let total = 0
+  root.traverse((o) => {
+    if (o instanceof Mesh)
+      total += o.geometry.getAttribute('position').count * (o instanceof InstancedMesh ? o.count : 1)
+  })
+  return total
+}
+
+test('steel weight follows the full detail vertex cost per metre at a rail height of 25 m', () => {
+  const { root, guide } = crossing('steel')
+  const arch = vertices(crossing('arch').root) / guide.length
+  const steel = vertices(root) / guide.length
+  assert.equal(vertices(crossing().root) / guide.length, arch)
+  assert.equal(arch.toFixed(2), '236.91')
+  assert.equal(steel.toFixed(2), '215.43')
+  assert.equal(BRIDGE_COST.steel, Math.ceil((BRIDGE_COST.arch * steel) / arch))
+
+  // Pull the camera back and come in again. Only fittings may disappear.
+  const camera = new PerspectiveCamera()
+  const visible = (z: number) => {
+    camera.position.set(0, 30, z)
+    camera.updateMatrixWorld()
+    root.traverse((o) => {
+      if (o instanceof LOD) o.update(camera)
+    })
+    let count = 0
+    root.traverseVisible((o) => {
+      if (o instanceof Mesh) count += o.geometry.getAttribute('position').count
+    })
+    return count
+  }
+  const far = visible(400)
+  assert.equal(far, 20800)
+  assert.ok(visible(0) > far)
+  assert.equal(visible(400), far)
+})
+
+test('steel tower spans alternate with long girders down to 8 m, then give way to concrete piers', () => {
+  // Read support stations from the outer corners of the horizontal
+  // bearing plates, and count the individual buried concrete foundations.
+  for (const height of [25, 8, 7.99]) {
+    const { root, field } = crossing('steel', height)
+    const mesh = root.getObjectByName('Steel trestles') as Mesh
+    const pos = mesh.geometry.getAttribute('position')
+    const xs = new Set<number>()
+    const feet = new Set<string>()
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i)
+      if (
+        Math.abs(y - (5 + height - 2.76)) < 1e-4 &&
+        Math.abs(z - (field.profile.ballastTop + 0.54)) < 1e-4
+      )
+        xs.add(x)
+      if (y < 5 && Math.abs(x) < 98) feet.add(`${x},${z}`)
+    }
+    const corners = [...xs].sort((a, b) => a - b)
+    const stations = corners.filter((_, i) => i % 2 === 0).map((x, i) => (x + corners[2 * i + 1]) / 2)
+    const tall = height >= 8
+    assert.equal(stations.length, tall ? 14 : 10)
+    for (let i = 1; i < stations.length; i++) {
+      const gap = stations[i] - stations[i - 1]
+      const tower = tall && i % 2 === 0
+      assert.ok(tower ? gap >= 9 && gap <= 12 : gap >= 18 && gap <= 24, `span ${i} is ${gap} m`)
+    }
+    assert.equal(feet.size, 4 * (tall ? 6 * 4 : 8))
+  }
+})
+
+for (const gauge of ['metre', 'standard'] as const) {
+  test(`the ${gauge} steel deck carries the track on a graded curve and clears the train`, () => {
+    const { root, graph, field, guide } = crossing('steel', 25, gauge, true)
+    const rails = buildRail(field, graph, maps)
+    const steel = root.getObjectByName('Steel trestles') as Mesh
+    const heads = rails.getObjectByName('Rail heads') as Mesh
+    const ballast = rails.getObjectByName('Ballast') as Mesh
+    for (const fraction of [0.07, 0.31, 0.5, 0.77, 0.94]) {
+      const t = guide.sample(guide.length * fraction)
+      const down = t.up.clone().negate()
+      for (const k of [-1, 1]) {
+        const centre = field.profile.gauge / 2 + 0.035
+        const rail = new Raycaster(at(t, k * centre, 1), down)
+        assert.ok(Math.abs(rail.intersectObject(heads)[0].distance - 1) < 0.002)
+        const guard = new Raycaster(at(t, k * (centre - 0.212), 1), down)
+        assert.ok(Math.abs(guard.intersectObject(rails)[0].distance - 1.045) < 0.002)
+        const tray = new Raycaster(at(t, k * field.profile.ballastToe), down)
+        assert.ok(Math.abs(tray.intersectObject(steel)[0].distance - 0.54) < 0.002)
+        const side = new Raycaster(at(t, 0, 0.75), t.side.clone().multiplyScalar(k))
+        assert.ok(side.intersectObject(steel)[0].distance > field.profile.clear)
+      }
+      const gravel = new Raycaster(t.origin, down).intersectObject(ballast)[0]
+      assert.ok(gravel.distance < 0.54)
+    }
+  })
+}
 
 test('each bridge style is charged its own weight, and a bridge without one is an arch', () => {
   const styled = (style?: 'arch' | 'steel' | 'timber') => {
