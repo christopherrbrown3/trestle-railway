@@ -165,6 +165,8 @@ class Table {
         loaded.push(car)
         car.setPassengers(i)
         car.setColor(train.color)
+        // Every car's running gear follows this layout's rails, whatever it was built for.
+        car.setGauge(this.layout.gauge ?? 'metre')
         return car
       }),
     )
@@ -190,7 +192,7 @@ class Table {
       if (dt || !stock.poses.length) stock.poses = trainPoses(this.graph, train)
       for (const [i, car] of cars.entries()) {
         const pose = stock.poses[i]
-        car.pose(pose.front, pose.rear, stock.distance)
+        car.pose(pose.front, pose.rear, stock.distance, pose.trucks)
         car.setSpeed(train.speed)
         car.setLights(train.lights, train.direction, i === cars.length - 1, i === 0)
         car.setControls(train, dt)
