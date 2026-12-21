@@ -16,7 +16,7 @@ import {
   type MeshStandardMaterial,
   MultiplyBlending,
   type Object3D,
-  RedFormat,
+  Quaternion,
   ShaderMaterial,
   UniformsLib,
   UniformsUtils,
@@ -274,13 +274,20 @@ function hollowGround(maps: Maps, seed: number) {
     float grain=dot(tufts,${LUMA})/.13;
     float patchy=dot(scrub*scrub,${LUMA})/.28;
     // Dry, tawny grass in the clearings. It greens only in damp hollows.
-    vec3 sod=mix(${rgb(0x9a8a4f, 1.12)},${rgb(0xb8a066, 1.12)},clamp(grain-.75,0.,1.))*(.6+.4*grain);
+    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xa39250)},clamp(grain-.8,0.,1.))*(.64+.38*grain);
     sod=mix(sod,${rgb(0x6f7a3a)}*(.62+.38*grain),smoothstep(.62,.84,broad.g+mask.x*.1)*.35);
-    // Leaf litter thickens under the crowns, reds and browns over darker humus.
+    // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
+    // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
+    // thins, so a tree never leaves a disc. Where no crown stands there is none.
     vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.62+.42*patchy);
-    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.3,.65,grain))*.45);
-    float fallen=clamp(litter.x*1.2+(broad.r-.5)*.6,0.,1.);
-    vec3 soilTone=mix(sod,leaves,smoothstep(.12,.7,fallen));
+    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.3,.65,grain))*.4);
+    leaves=mix(leaves,sod,.22);
+    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
+    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    float drift=litter.x*(1.25+(scrub.g-.55)*1.3+(fine.r-.55)*1.2+(ragged-.55)*1.1+(broad.r-.55)*.5);
+    float fallen=smoothstep(.3,.8,drift);
+    fallen=clamp(fallen-(grain-.9)*1.6*fallen*(1.-fallen),0.,1.);
+    vec3 soilTone=mix(sod,leaves,fallen);
     // Moss in damp shade: slopes turned from the sun, and the banks of the stream.
     float shady=(1.-smoothstep(-.55,.15,dot(g.xz,vec2(.908,.418))))*(1.-g.y*.3);
     float damp=max(1.-smoothstep(.6,3.6,p.y),shady*.7);
@@ -388,35 +395,69 @@ function hollowGround(maps: Maps, seed: number) {
   return { material: mat, seam }
 }
 
-/** Crown radius in metres at scale 1, for leaf litter under each tree. */
-const CROWNS: Partial<Record<Kind, number>> = {
-  oak: 6,
-  maple: 5,
-  poplar: 4.5,
-  pine: 4,
-  larch: 3.5,
-  birch: 4,
-  laurel: 2.6,
-  shrub: 2.2,
-}
 /** How far coal dust drifts from a tipple or a coal pile. */
 const DUST: Partial<Record<Kind, number>> = { tipple: 30, coalpile: 8 }
 
-/** Paint leaf litter under every crown and coal dust around the tipple onto the ground grid. */
-function litter(field: Field, duff: Float32BufferAttribute) {
+/** Leaf and needle cards are alpha-tested; that is how a crown is told from a trunk or a rock. */
+const foliage = (m: Material | Material[]) => !Array.isArray(m) && (m.alphaTest > 0 || m.alphaHash)
+
+/** Every card crown that stands on the board, with its centre and its radius in metres. */
+function crowns(objects: Object3D[]) {
+  const found: { x: number; z: number; r: number }[] = []
+  const m = new Matrix4(),
+    p = v(),
+    q = new Quaternion(),
+    s = v()
+  for (const object of objects) {
+    object.updateWorldMatrix(true, true)
+    object.traverse((o) => {
+      if (!(o instanceof InstancedMesh) || !foliage(o.material)) return
+      o.geometry.boundingBox ?? o.geometry.computeBoundingBox()
+      const b = o.geometry.boundingBox as Box3
+      const half = max(abs(b.min.x), abs(b.max.x), abs(b.min.z), abs(b.max.z))
+      for (let k = 0; k < o.count; k++) {
+        o.getMatrixAt(k, m).premultiply(o.matrixWorld).decompose(p, q, s)
+        found.push({ x: p.x, z: p.z, r: half * max(abs(s.x), abs(s.z)) })
+      }
+    })
+  }
+  return found
+}
+
+/**
+ * Leaf litter from the crowns that actually stand on the board. Each crown adds a soft kernel
+ * half again as wide as itself and the kernels add up, so a closed canopy carpets the floor
+ * while a lone tree in a clearing drops only a light skirt. A piece with no model drops none.
+ * The shader breaks the edges into drifts.
+ */
+function litter(
+  field: Field,
+  trees: { x: number; z: number; r: number }[],
+  duff: Float32BufferAttribute,
+) {
   const data = duff.array as Float32Array
-  data.fill(0)
+  const density = new Float32Array(data.length / 2)
+  for (const { x, z, r } of trees) {
+    const reach = r * 1.5
+    if (reach < 0.2) continue
+    field.each(x, z, reach, (i, dx, dz) => {
+      const q = 1 - (dx * dx + dz * dz) / (reach * reach)
+      if (q > 0) density[i] += q * q
+    })
+  }
+  for (let i = 0; i < density.length; i++) data[i * 2] = 1 - Math.exp(-2 * density[i])
+  duff.needsUpdate = true
+}
+
+/** Coal dust round each tipple and coal pile. */
+function dust(field: Field, duff: Float32BufferAttribute) {
+  const data = duff.array as Float32Array
+  for (let i = 1; i < data.length; i += 2) data[i] = 0
   for (const piece of field.layout.pieces) {
-    const crown = (CROWNS[piece.kind] ?? 0) * piece.scale * 1.3
-    if (crown)
-      field.each(piece.x, piece.z, crown, (i, dx, dz) => {
-        const f = smooth(crown, crown * 0.1, hypot(dx, dz)) * 0.6
-        data[i * 2] += f - data[i * 2] * f
-      })
-    const dust = (DUST[piece.kind] ?? 0) * (piece.kind === 'coalpile' ? piece.scale : 1)
-    if (dust)
-      field.each(piece.x, piece.z, dust, (i, dx, dz) => {
-        const f = smooth(dust, dust * 0.2, hypot(dx, dz)) * (0.6 + 0.4 * noise(dx * 0.3, dz * 0.3))
+    const reach = (DUST[piece.kind] ?? 0) * (piece.kind === 'coalpile' ? piece.scale : 1)
+    if (reach)
+      field.each(piece.x, piece.z, reach, (i, dx, dz) => {
+        const f = smooth(reach, reach * 0.2, hypot(dx, dz)) * (0.6 + 0.4 * noise(dx * 0.3, dz * 0.3))
         data[i * 2 + 1] = max(data[i * 2 + 1], f)
       })
   }
@@ -517,9 +558,28 @@ export function topography(field: Field, maps: Maps) {
     liquid.setIndex(waterIndices)
     mountLake(group, liquid, waterMat, reaches, appalachian)
   }
+  const stream = appalachian && waterMat ? new Churn(waterMat, reaches, field) : undefined
+  if (stream) group.add(stream.band)
   benchwork(group, field, maps)
   const own = new Set<Object3D>(group.children)
-  const stream = appalachian && waterMat ? new Churn(waterMat, reaches) : undefined
+  let ground = field
+  let seen = ''
+  /**
+   * Appalachian ground follows what actually stands on it: litter under the crowns that are
+   * drawn, and churn and a wet band wherever a bridge, rock or anything else meets the river.
+   * It looks again whenever the table's contents change, which is cheap to notice each frame.
+   */
+  function follow() {
+    const root = group.parent
+    const others = root ? root.children.filter((c) => c !== group) : []
+    const built = group.children.filter((c) => !own.has(c))
+    const key = [...others, ...built].map((c) => c.uuid).join()
+    if (key === seen) return
+    seen = key
+    if (duff) litter(ground, crowns(others), duff)
+    stream?.follow(built, others, ground)
+  }
+  if (appalachian) surface.onBeforeRender = follow
   // The cut surface can outlive many changes of planting. Repaint just its
   // vertex colours when an edit commits, leaving all other buffers resident.
   function shade(next: Field) {
@@ -529,14 +589,14 @@ export function topography(field: Field, maps: Maps) {
       colors.setXYZ(i, ao, ao, ao)
     }
     colors.needsUpdate = true
+    ground = next
+    seen = ''
     if (duff && hollow) {
-      litter(next, duff)
+      dust(next, duff)
       hollow.seam.copy(seamAt(next))
     }
-    // By now the bridges stand in the earth group, so their piers can churn the stream.
-    stream?.update(group, own, next)
   }
-  return { group, waterMat, surface, shade }
+  return { group, waterMat, surface, shade, follow }
 }
 
 /** Use the lake itself as the clipping plane. The dry vertices in the indexed
@@ -786,9 +846,13 @@ function river(maps: Maps) {
     float t=seconds;
     vec2 uv=anchor.xz;
     float depth=max(0.,-bed);
-    // Piers and rocks in the stream churn the water around them. Only some shallow
-    // stretches are riffles over bars; elsewhere the edge of a pool runs quiet.
-    float obstacle=texture2D(churn,(uv-churnBox.xy)/churnBox.zw).r;
+    // Piers and rocks in the stream churn the water round them, and the current carries the
+    // white water away downstream. Only some shallow stretches riffle over bars; elsewhere the
+    // edge of a pool runs quiet.
+    vec4 stream=texture2D(churn,(uv-churnBox.xy)/churnBox.zw);
+    float obstacle=stream.r;
+    vec2 flow=normalize(stream.gb*2.-1.+vec2(1e-4,0.));
+    vec2 drift=flow*t;
     float shoal=(1.-smoothstep(.08,.7,depth))*smoothstep(.42,.72,lump(uv*.045+3.7));
     float rough=clamp(shoal*.9+obstacle,0.,1.);
     vec3 a=texture2D(normalTex,uv*vec2(.025,.061)-vec2(.019,.034)*t).rgb;
@@ -811,14 +875,22 @@ function river(maps: Maps) {
     vec3 daylight=light*mix(vec3(.5,.56,.68),vec3(1.),lit);
     // Olive-brown in the pools, lighter and clearer over the stones of the shallows.
     vec3 cobble=texture2D(stones,uv*.42).rgb/.068;
-    vec3 body=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.3,2.6,depth+ripple.x*2.));
-    body=mix(body,cobble*${rgb(0x4e4a3a)},exp(-depth*3.)*.6);
+    // The water body itself scatters light, so pools keep their olive-brown in shade. The
+    // scour hole at the foot of a pier runs a little deeper and darker.
+    // The palette values are as seen in the warm opening light, so the body is a little bluer.
+    vec3 body=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.3,2.6,depth+ripple.x*2.))*vec3(2.85,3.3,4.);
+    body=mix(body,cobble*${rgb(0x4e4a3a, 1.8)},exp(-depth*3.)*.6);
+    body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
-    // White water: tumbling foam over the bars and in a ring round each pier.
-    float tumble=texture2D(normalTex,uv*vec2(.83,.57)+vec2(.13,-.21)*t).b*.6+texture2D(normalTex,uv.yx*vec2(.47,.79)-vec2(.09,.17)*t).g*.4;
-    float froth=lump(uv*2.3+vec2(t*.31,-t*.47))*.5+lump(uv*5.1-vec2(t*.6,t*.2))*.5;
-    float white=smoothstep(.5,.9,(obstacle*obstacle*1.2+shoal*.75)*(.15+.4*tumble+.75*froth));
-    c=mix(c,${rgb(0xdedbd2)}*daylight,white*.68);
+    // White water: clumps of foam carried downstream and smeared a little along the current,
+    // broken into bubbles, densest against the pier and thinning down its wake.
+    vec2 q=uv*2.4-drift*1.2;
+    float clump=lump(q)*.55+lump(q-flow*.7)*.45;
+    float bubbles=lump(uv*7.1-drift*2.)*.6+lump(uv*15.-drift*2.6+4.)*.4;
+    float white=smoothstep(.5,.82,(obstacle*1.15+shoal*.7)*(.3+.8*clump)-.2)*(.35+.65*smoothstep(.3,.68,bubbles));
+    // Foam is the brightest thing on the water: warm where the sun reaches it, sky-blue in shade.
+    vec3 froth=${rgb(0xeeece6)}*mix(vec3(.62,.7,.86)*(.45+.55*light.b),light,lit);
+    c=mix(c,froth,white*.88);
     c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,4.9,3.4)*light*lit*(1.-white);
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
@@ -828,94 +900,218 @@ function river(maps: Maps) {
 }
 
 type Waterline = { a: Vector3; b: Vector3; normal: Vector3 }[]
-/** Water churns up to this far from a pier, in metres, and the mask has this many cells a metre. */
-const CHURN = { reach: 3, cells: 2 }
-/** Rocks that stand in the stream, with their radius in metres at scale 1. */
-const ROCKS: Partial<Record<Kind, number>> = { boulder: 1.2, outcrop: 1.6 }
+/**
+ * White water reaches this far beside and upstream of an obstacle, its wake stretches this
+ * many times longer downstream, scour darkens the pool this close to the base, and the mask
+ * has this many cells a metre.
+ */
+const CHURN = { reach: 2.6, wake: 2.8, scour: 1.6, cells: 2 }
 
 /**
- * Where structures meet the river. The earth group holds the bridges once the table has built
- * them, so the first repaint finds every pier, footing and bent that crosses the water table,
- * whatever its style. Each one gets a ring of churned water and a dark wet band.
+ * Where structures and rocks meet the river. The mask holds the churn round each obstacle
+ * (red), the current's direction (green and blue) and the scour at its base (alpha).
  */
 class Churn {
+  readonly band = new Mesh(new BufferGeometry(), wetSkin())
   private mask: DataTexture
   private box: Vector4
+  private current: Float32Array
   private piers?: Waterline
   private mat: ShaderMaterial
-  constructor(mat: ShaderMaterial, reaches: Box3[]) {
+  constructor(mat: ShaderMaterial, reaches: Box3[], field: Field) {
     const bounds = new Box3()
     for (const reach of reaches) bounds.union(reach)
-    bounds.expandByScalar(CHURN.reach)
+    bounds.expandByScalar(CHURN.reach * CHURN.wake)
     const scale = min(
       CHURN.cells,
       1024 / max(1, bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z),
     )
     const w = max(1, Math.ceil((bounds.max.x - bounds.min.x) * scale))
     const h = max(1, Math.ceil((bounds.max.z - bounds.min.z) * scale))
-    this.mask = new DataTexture(new Uint8Array(w * h), w, h, RedFormat)
-    this.mask.magFilter = this.mask.minFilter = LinearFilter
     this.box = new Vector4(bounds.min.x, bounds.min.z, w / scale, h / scale)
+    this.current = currents(field, this.box, w, h)
+    this.mask = new DataTexture(new Uint8Array(w * h * 4), w, h)
+    this.mask.magFilter = this.mask.minFilter = LinearFilter
     this.mat = mat
+    this.paint([])
     mat.uniforms.churn.value = this.mask
     mat.uniforms.churnBox.value = this.box
     mat.addEventListener('dispose', () => this.mask.dispose())
+    // The skin is rebuilt in place between frames, so it is never culled by a stale bound.
+    this.band.frustumCulled = false
+    this.band.renderOrder = 1
   }
-  update(group: Group, own: Set<Object3D>, field: Field) {
-    if (!this.piers) {
-      this.piers = waterline(group, own, field)
-      if (this.piers.length) group.add(wetBand(this.piers))
-    }
+  /** Look again at what meets the water: the bridges once, and everything else each time. */
+  follow(built: Object3D[], others: Object3D[], field: Field) {
+    this.piers ??= waterline(built, field)
+    const lines = [...this.piers, ...waterline(others, field)]
+    this.paint(lines)
+    this.band.geometry.dispose()
+    this.band.geometry = wetBand(lines)
+  }
+  private paint(lines: Waterline) {
     const {
       width: w,
       height: h,
       data,
-    } = this.mask.image as { width: number; height: number; data: Uint8Array }
+    } = this.mask.image as {
+      width: number
+      height: number
+      data: Uint8Array
+    }
     const cell = this.box.z / w
-    const values = new Float32Array(w * h)
-    const splat = (x0: number, z0: number, x1: number, z1: number, radius: number) => {
-      const reach = radius + CHURN.reach
-      const i0 = max(0, Math.floor((min(x0, x1) - reach - this.box.x) / cell)),
-        i1 = min(w - 1, Math.ceil((max(x0, x1) + reach - this.box.x) / cell))
-      const j0 = max(0, Math.floor((min(z0, z1) - reach - this.box.y) / cell)),
-        j1 = min(h - 1, Math.ceil((max(z0, z1) + reach - this.box.y) / cell))
-      const dx = x1 - x0,
-        dz = z1 - z0
-      const length2 = dx * dx + dz * dz
+    const churn = new Float32Array(w * h),
+      scour = new Float32Array(w * h)
+    const reach = CHURN.reach * CHURN.wake
+    for (const { a, b } of lines) {
+      const i0 = max(0, Math.floor((min(a.x, b.x) - reach - this.box.x) / cell)),
+        i1 = min(w - 1, Math.ceil((max(a.x, b.x) + reach - this.box.x) / cell))
+      const j0 = max(0, Math.floor((min(a.z, b.z) - reach - this.box.y) / cell)),
+        j1 = min(h - 1, Math.ceil((max(a.z, b.z) + reach - this.box.y) / cell))
+      const sx = b.x - a.x,
+        sz = b.z - a.z
+      const length2 = sx * sx + sz * sz
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
           const x = this.box.x + (i + 0.5) * cell,
             z = this.box.y + (j + 0.5) * cell
-          const t = length2 ? clamp(((x - x0) * dx + (z - z0) * dz) / length2) : 0
-          const d = hypot(x - x0 - t * dx, z - z0 - t * dz) - radius
-          const f = (1 - clamp(d / CHURN.reach)) ** 1.6
+          const t = length2 ? clamp(((x - a.x) * sx + (z - a.z) * sz) / length2) : 0
+          const dx = x - a.x - t * sx,
+            dz = z - a.z - t * sz
           const k = j * w + i
-          values[k] = max(values[k], f)
+          const fx = this.current[k * 2],
+            fz = this.current[k * 2 + 1]
+          // A pillow of white water upstream, a long wake downstream.
+          const along = dx * fx + dz * fz,
+            across = dz * fx - dx * fz
+          const stretched = hypot(along > 0 ? along / CHURN.wake : along / 0.9, across)
+          churn[k] = max(churn[k], (1 - clamp(stretched / CHURN.reach)) ** 1.5)
+          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / CHURN.scour)) ** 2)
         }
       }
     }
-    for (const { a, b } of this.piers) splat(a.x, a.z, b.x, b.z, 0)
-    for (const piece of field.layout.pieces) {
-      const r = (ROCKS[piece.kind] ?? 0) * piece.scale
-      if (r && field.at(piece.x, piece.z) < 0.2) splat(piece.x, piece.z, piece.x, piece.z, r)
+    for (let k = 0; k < w * h; k++) {
+      data[k * 4] = Math.round(churn[k] * 255)
+      data[k * 4 + 1] = Math.round((0.5 + 0.5 * this.current[k * 2]) * 255)
+      data[k * 4 + 2] = Math.round((0.5 + 0.5 * this.current[k * 2 + 1]) * 255)
+      data[k * 4 + 3] = Math.round(scour[k] * 255)
     }
-    for (let k = 0; k < values.length; k++) data[k] = Math.round(values[k] * 255)
     this.mask.needsUpdate = true
     this.mat.uniformsNeedUpdate = true
   }
 }
 
-/** Every segment where a structure's faces cross the water table above the river bed. */
-function waterline(group: Group, own: Set<Object3D>, field: Field, level = 0) {
+/**
+ * The direction the water runs at each mask cell: the long axis of the wet ground within 9 m,
+ * turned to agree with the long axis of the whole river so neighbouring cells never disagree.
+ */
+function currents(field: Field, box: Vector4, w: number, h: number) {
+  const step = 2
+  const cw = Math.ceil(box.z / step) + 1,
+    ch = Math.ceil(box.w / step) + 1
+  const wet = new Uint8Array(cw * ch)
+  let n = 0,
+    mx = 0,
+    mz = 0,
+    xx = 0,
+    xz = 0,
+    zz = 0
+  for (let j = 0; j < ch; j++) {
+    for (let i = 0; i < cw; i++) {
+      if (field.at(box.x + i * step, box.y + j * step) >= 0) continue
+      wet[j * cw + i] = 1
+      n++
+      mx += i
+      mz += j
+      xx += i * i
+      xz += i * j
+      zz += j * j
+    }
+  }
+  const axis = (sxx: number, sxz: number, szz: number) => {
+    const angle = 0.5 * Math.atan2(2 * sxz, sxx - szz)
+    return [Math.cos(angle), Math.sin(angle)]
+  }
+  const whole = n
+    ? axis(xx / n - (mx / n) ** 2, xz / n - (mx / n) * (mz / n), zz / n - (mz / n) ** 2)
+    : [0, 1]
+  const window: [number, number][] = []
+  for (let dj = -4; dj <= 4; dj++)
+    for (let di = -4; di <= 4; di++) if (di * di + dj * dj <= 20) window.push([di, dj])
+  const coarse = new Float32Array(cw * ch * 2)
+  for (let j = 0; j < ch; j++) {
+    for (let i = 0; i < cw; i++) {
+      let c = 0,
+        sx = 0,
+        sz = 0,
+        sxx = 0,
+        sxz = 0,
+        szz = 0
+      for (const [di, dj] of window) {
+        const u = i + di,
+          v2 = j + dj
+        if (u < 0 || v2 < 0 || u >= cw || v2 >= ch || !wet[v2 * cw + u]) continue
+        c++
+        sx += di
+        sz += dj
+        sxx += di * di
+        sxz += di * dj
+        szz += dj * dj
+      }
+      let [fx, fz] =
+        c > 3
+          ? axis(sxx / c - (sx / c) ** 2, sxz / c - (sx / c) * (sz / c), szz / c - (sz / c) ** 2)
+          : whole
+      if (fx * whole[0] + fz * whole[1] < 0) {
+        fx = -fx
+        fz = -fz
+      }
+      coarse[(j * cw + i) * 2] = fx
+      coarse[(j * cw + i) * 2 + 1] = fz
+    }
+  }
+  const out = new Float32Array(w * h * 2)
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const u = ((i + 0.5) / w) * (cw - 1),
+        v2 = ((j + 0.5) / h) * (ch - 1)
+      const i0 = Math.floor(u),
+        j0 = Math.floor(v2)
+      const fu = u - i0,
+        fv = v2 - j0
+      let fx = 0,
+        fz = 0
+      for (const [di, dj, wgt] of [
+        [0, 0, (1 - fu) * (1 - fv)],
+        [1, 0, fu * (1 - fv)],
+        [0, 1, (1 - fu) * fv],
+        [1, 1, fu * fv],
+      ]) {
+        const k = (min(ch - 1, j0 + dj) * cw + min(cw - 1, i0 + di)) * 2
+        fx += coarse[k] * wgt
+        fz += coarse[k + 1] * wgt
+      }
+      const len = hypot(fx, fz) || 1
+      out[(j * w + i) * 2] = fx / len
+      out[(j * w + i) * 2 + 1] = fz / len
+    }
+  }
+  return out
+}
+
+/**
+ * Every segment where a solid face crosses the water table above the river bed. Leaf cards,
+ * points and the ground's own meshes are left out.
+ */
+function waterline(objects: Object3D[], field: Field, level = 0) {
   const found: Waterline = []
   const m = new Matrix4(),
     box = new Box3()
   const tri = [v(), v(), v()]
-  group.updateMatrixWorld(true)
-  for (const child of group.children) {
-    if (own.has(child)) continue
-    child.traverse((o) => {
-      if (!(o instanceof Mesh)) return
+  for (const object of objects) {
+    object.updateWorldMatrix(true, true)
+    object.traverse((o) => {
+      if (!(o instanceof Mesh) || foliage(o.material)) return
       const geometry = o.geometry as BufferGeometry
       const position = geometry.getAttribute('position')
       if (!position) return
@@ -960,9 +1156,9 @@ function waterline(group: Group, own: Set<Object3D>, field: Field, level = 0) {
 }
 
 /**
- * A dark wet band where piers meet the river. It is a skin just proud of each face that
- * multiplies what lies under it, so the masonry, concrete or timber keeps its own texture,
- * darkened up to a ragged line about 0.3 m above the water.
+ * A dark wet band where piers and rocks meet the river: a skin just proud of each face that
+ * multiplies what lies under it, so stone, concrete or timber keeps its own texture, darkest
+ * at the water and fading up to a ragged line half a metre or more above it.
  */
 function wetBand(lines: Waterline) {
   const xyz: number[] = []
@@ -975,8 +1171,8 @@ function wetBand(lines: Waterline) {
       for (const [p, h] of [
         [a, -0.25],
         [b, -0.25],
-        [b, 0.7],
-        [a, 0.7],
+        [b, 1.1],
+        [a, 1.1],
       ] as const) {
         const q = p
           .clone()
@@ -990,38 +1186,41 @@ function wetBand(lines: Waterline) {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(xyz, 3))
   geometry.setIndex(indices)
-  const band = new Mesh(
-    geometry,
-    new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: MultiplyBlending,
-      premultipliedAlpha: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -4,
-      side: DoubleSide,
-      vertexShader: `
+  return geometry
+}
+
+function wetSkin() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: MultiplyBlending,
+    premultipliedAlpha: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+    side: DoubleSide,
+    vertexShader: `
      varying vec3 world;
      void main(){
       vec4 w=modelMatrix*vec4(position,1.);
       world=w.xyz;
       gl_Position=projectionMatrix*viewMatrix*w;
      }`,
-      fragmentShader: `
+    fragmentShader: `
      varying vec3 world;
      float hash(float x){return fract(sin(x*127.1)*43758.5453);}
      float wave(float x){float i=floor(x),f=fract(x);return mix(hash(i),hash(i+1.),f*f*(3.-2.*f));}
      void main(){
       float along=world.x*1.7+world.z*1.3;
-      float edge=.3+.16*wave(along*1.6)+.08*wave(along*7.3);
-      float wet=1.-smoothstep(edge-.12,edge+.02,world.y);
-      gl_FragColor=vec4(mix(vec3(1.),vec3(.38,.36,.33),wet),1.);
+      // A ragged tide line with drips running down from it.
+      float edge=.42+.2*wave(along*1.3)+.08*wave(along*6.1)-.14*smoothstep(.55,.95,wave(along*17.));
+      float wet=1.-smoothstep(edge-.14,edge+.03,world.y);
+      // Damp stone above, a dark olive film of algae and silt at the water itself.
+      float low=1.-smoothstep(0.,max(edge*.45,.05),world.y);
+      vec3 tone=mix(vec3(.56,.54,.5),vec3(.26,.29,.21),low);
+      gl_FragColor=vec4(mix(vec3(1.),tone,wet),1.);
      }`,
-    }),
-  )
-  band.renderOrder = 1
-  return band
+  })
 }
 
 function benchwork(group: Group, field: Field, maps: Maps) {

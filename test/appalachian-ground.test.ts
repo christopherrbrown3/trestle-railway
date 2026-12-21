@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three'
+import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  MultiplyBlending,
+  Texture,
+} from 'three'
 import { RailGraph } from '../src/rail/index.ts'
 import { STRATA, strata, strataMap, topography } from '../src/view/landscape.ts'
 import type { Maps } from '../src/view/materials.ts'
@@ -24,10 +34,14 @@ const maps = Object.fromEntries(
   ].map((name) => [name, Object.assign(new Texture(), { name })]),
 ) as Maps
 
-/** A board with a pool dug into it, a pier standing in the water, trees and a tipple. */
+/**
+ * A board with a river channel along x, trees and a tipple. The oak and the outcrop are pieces
+ * with no model yet, as on the twin before K1.
+ */
 function hollow(land: Landscape) {
   const layout: Layout = { ...laurelgap(), land, width: 120, depth: 80 }
-  layout.strokes.push({ x: 0, z: 0, radius: 30, target: -3, delta: 0 })
+  for (let x = -55; x <= 55; x += 5)
+    layout.strokes.push({ x, z: 0, radius: 12, target: -3, delta: 0 })
   const piece = (kind: Placement['kind'], x: number, z: number, scale = 1): Placement => ({
     id: `${kind}-${x}-${z}`,
     kind,
@@ -38,10 +52,27 @@ function hollow(land: Landscape) {
     lift: 0,
     seed: 3,
   })
-  layout.pieces.push(piece('oak', -40, 25), piece('tipple', 40, -25), piece('outcrop', -6, 6, 1))
+  layout.pieces.push(piece('oak', 40, 25), piece('tipple', 40, -25), piece('outcrop', -30, 2))
   const field = new Field(layout, new RailGraph(layout.network))
   const earth = topography(field, maps)
-  return { layout, field, earth }
+  // The table: the earth beside a forest of card crowns, as the railway puts them together.
+  const table = new Group()
+  table.add(earth.group)
+  return { layout, field, earth, table }
+}
+
+/** A forest group of alpha-tested card crowns, one instance at each spot. */
+function forest(spots: [number, number][]) {
+  const crowns = new InstancedMesh(
+    new BoxGeometry(8, 10, 8),
+    new MeshLambertMaterial({ alphaTest: 0.34 }),
+    spots.length,
+  )
+  for (const [i, [x, z]] of spots.entries())
+    crowns.setMatrixAt(i, new Matrix4().makeTranslation(x, 5, z))
+  const group = new Group()
+  group.add(crowns)
+  return group
 }
 
 test('the rock column repeats from the seed, with uneven beds and thin shale partings', () => {
@@ -89,8 +120,8 @@ test('the bed table the ground shader reads follows the seed and marks partings 
   assert.ok(data[texel(bed.bottom + 0.03) + 3] > data[texel(bed.top - 0.2) + 3])
 })
 
-test('Appalachian ground has its own soil with litter under trees and coal dust by the tipple', () => {
-  const { field, earth } = hollow('appalachian')
+test('Appalachian ground has its own soil with litter under the drawn crowns and coal dust by the tipple', () => {
+  const { field, earth, table } = hollow('appalachian')
   const surface = earth.surface.material as MeshStandardMaterial
   assert.equal(surface.customProgramCacheKey(), 'turf-appalachian')
   const program = {
@@ -102,18 +133,31 @@ test('Appalachian ground has its own soil with litter under trees and coal dust 
   surface.onBeforeCompile(program as never, undefined as never)
   assert.ok(program.fragmentShader.includes('textureLod(beds'))
   assert.ok(program.uniforms.beds && program.uniforms.seam)
+  // A closed stand of eight crowns and one tree alone in a clearing.
+  const stand: [number, number][] = []
+  for (let i = 0; i < 8; i++) stand.push([-45 + (i % 4) * 4, 20 + Math.floor(i / 4) * 4])
+  table.add(forest([...stand, [-10, 30]]))
   earth.shade(field)
+  earth.follow()
   const duff = earth.surface.geometry.getAttribute('duff')
   const index = (x: number, z: number) =>
     Math.round(z + field.layout.depth / 2) * field.stride + Math.round(x + field.layout.width / 2)
-  assert.ok(duff.getX(index(-40, 25)) > 0.3, 'leaf litter under the oak')
-  assert.equal(duff.getX(index(40, 25)), 0, 'none in the open')
+  assert.ok(duff.getX(index(-40, 22)) > 0.9, 'a carpet under the closed stand')
+  const lone = duff.getX(index(-10, 30))
+  assert.ok(lone > 0.6 && lone < 0.95, `a skirt under the lone tree (${lone})`)
+  assert.ok(duff.getX(index(-10, 33)) < lone, 'thinning toward its edge')
+  assert.equal(duff.getX(index(-10, 36)), 0, 'and none beyond it')
+  assert.equal(duff.getX(index(40, 25)), 0, 'none under an oak piece that has no model yet')
   assert.ok(duff.getY(index(40, -25)) > 0.3, 'coal dust by the tipple')
-  assert.equal(duff.getY(index(-40, 25)), 0)
+  assert.equal(duff.getY(index(-40, 22)), 0)
   // The coal seam crops out once, 3.5 m above the tipple's ground.
   const seam = program.uniforms.seam.value as { x: number; y: number; z: number; w: number }
   assert.deepEqual([seam.x, seam.y, seam.z], [40, -25, 70])
   assert.ok(Math.abs(seam.w - (field.at(40, -25) + 3.5 + 0.04 * 40)) < 1e-6)
+  // When the planting changes, the litter follows it.
+  table.remove(table.children[1])
+  earth.follow()
+  assert.equal(duff.getX(index(-40, 22)), 0)
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
@@ -140,35 +184,56 @@ test('Alpine and winter ground keep their own soil, lake and frost', () => {
   }
 })
 
-test('piers and rocks in the river churn the water around them and wear a wet band', () => {
-  const { field, earth } = hollow('appalachian')
+test('piers and rocks in the river churn the water, leave a wake and scour, and wear a wet band', () => {
+  const { field, earth, table } = hollow('appalachian')
   const river = earth.waterMat
   assert.ok(river && 'churn' in river.uniforms)
-  // A bridge pier, standing in the pool, joins the earth group as the railway's bridges do.
+  // A bridge pier joins the earth group as the railway's bridges do; a rock stands in the
+  // stream beside it, among the scenery.
   const bridges = new Group()
   const pier = new Mesh(new BoxGeometry(2, 12, 3), new MeshStandardMaterial())
-  pier.position.set(6, 3, -4)
+  pier.position.set(6, 3, 0)
   bridges.add(pier)
   earth.group.add(bridges)
+  const rocks = new Group()
+  const rock = new Mesh(new BoxGeometry(1.6, 3, 1.6), new MeshStandardMaterial())
+  rock.position.set(-15, 0, 3)
+  rocks.add(rock)
+  table.add(rocks)
   const before = earth.group.children.length
   earth.shade(field)
+  earth.follow()
   const mask = river.uniforms.churn.value.image as { width: number; height: number; data: Uint8Array }
   const box = river.uniforms.churnBox.value as { x: number; y: number; z: number; w: number }
-  const churn = (x: number, z: number) => {
+  const at = (x: number, z: number, channel: number) => {
     const i = Math.floor(((x - box.x) / box.z) * mask.width)
     const j = Math.floor(((z - box.y) / box.w) * mask.height)
-    return mask.data[j * mask.width + i]
+    return mask.data[(j * mask.width + i) * 4 + channel]
   }
+  const churn = (x: number, z: number) => at(x, z, 0)
   assert.ok(churn(6, -1.8) > 150, 'white water against the pier')
-  assert.ok(churn(6, -0.5) < churn(6, -1.8), 'fading with distance')
-  assert.equal(churn(-4, -8), 0, 'a quiet pool away from it')
-  assert.ok(churn(-6, 8) > 100, 'and round the rock in the stream')
-  assert.equal(earth.group.children.length, before + 1, 'one wet band for the piers')
-  const band = earth.group.children.at(-1) as Mesh
+  assert.ok(churn(6, -3.5) < churn(6, -1.8), 'fading with distance across the stream')
+  // The current runs along the channel, so the wake trails far down one side only.
+  const flow = [at(6, 0, 1) / 127.5 - 1, at(6, 0, 2) / 127.5 - 1]
+  assert.ok(Math.abs(flow[0]) > 0.9, `the current runs along the channel (${flow})`)
+  const down = Math.sign(flow[0])
+  assert.ok(churn(6 + down * 5, 0) > 60, 'a wake downstream')
+  assert.equal(churn(6 - down * 5, 0), 0, 'quiet upstream')
+  assert.ok(at(6, -1.8, 3) > 100 && at(6, -4, 3) === 0, 'scour only at the foot of the pier')
+  assert.ok(churn(-15, 4.4) > 150, 'white water round the rock')
+  assert.equal(churn(-30, 2), 0, 'none round an outcrop piece that has no model yet')
+  assert.equal(churn(-40, -3), 0, 'a quiet pool away from them')
+  // One skin, rebuilt in place, wears the wet band on the pier and the rock.
+  assert.equal(earth.group.children.length, before)
+  const band = earth.group.children.find(
+    (o): o is Mesh =>
+      o instanceof Mesh && (o.material as { blending?: number }).blending === MultiplyBlending,
+  )
+  assert.ok(band)
   band.geometry.computeBoundingBox()
   const bounds = band.geometry.boundingBox
-  assert.ok(bounds && bounds.min.y < 0 && bounds.max.y < 1 && bounds.max.y > 0.3)
-  assert.ok(bounds.min.x > 4.8 && bounds.max.x < 7.2)
-  earth.shade(field)
-  assert.equal(earth.group.children.length, before + 1, 'found once per earth')
+  assert.ok(bounds && bounds.min.y < 0 && bounds.max.y > 0.6 && bounds.max.y < 1.3)
+  assert.ok(bounds.min.x < -15 && bounds.max.x > 6.9 && bounds.max.x < 7.2)
+  earth.follow()
+  assert.equal(earth.group.children.length, before, 'nothing added when nothing changed')
 })
