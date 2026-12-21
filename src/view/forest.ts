@@ -443,7 +443,7 @@ function leafAtlas() {
         const tipX = a + (rng() - 0.5) * 74
         const tipY = b - rng() * min(59, b - 37)
         twig(a, b, tipX, tipY, shrub ? 2.8 : 1.4)
-        const whorl = shrub ? 4 : needles ? 27 : 7
+        const whorl = shrub ? 4 : needles ? 27 : 10
         const light = 54 + 15 * t + 12 * f + 15 * rng()
         for (let k = 0; k < whorl; k++) {
           ctx.save()
@@ -454,7 +454,7 @@ function leafAtlas() {
             mix(b, tipY, u) + (rng() - 0.5) * jitter,
           )
           ctx.rotate(shrub ? k * 1.37 + rng() * 1.12 : (rng() - 0.5) * 4.8)
-          const size = (0.62 + 0.67 * rng()) * (tile === 5 ? 0.86 : 1)
+          const size = (0.62 + 0.67 * rng()) * (tile === 5 ? 0.86 : tile < 3 ? 0.8 : 1)
           ctx.scale(size * (0.45 + rng() * 0.65), size)
           ctx.fillStyle = grey(light + rng() * 25 - 10)
           ctx.fill(silhouettes[tile])
@@ -537,7 +537,9 @@ function leafMaterial(map: Texture) {
         // Thin the coverage of a spray seen nearly edge on.
         vec3 plane = cross(dFdx(vViewPosition),dFdy(vViewPosition));
         float view = abs(dot(normalize(plane),normalize(vViewPosition)));
-        if (vMapUv.x < .75 || vMapUv.y > .5)
+        if (vMapUv.y > .5 && vMapUv.x < .75)
+          diffuseColor.a *= smoothstep(.08,.57,view + .15 * (sampledDiffuseColor.r - .5));
+        else if (vMapUv.x < .75 || vMapUv.y > .5)
           diffuseColor.a *= smoothstep(.04,.31,view);
         #include <alphatest_fragment>
       `,
@@ -582,6 +584,15 @@ class Growth {
     const x = v(0, 0, 1).cross(axis).normalize()
     const z = x.clone().cross(axis)
     const bark = new Color(color)
+    // Run the furrows continuously through the root flare up to the first
+    // fork. Turn the map back down at each joint further up the leader.
+    const run = Math.max(3, points[0].distanceTo(points[roots ? 3 : points.length - 1]))
+    const barkV = (i: number) =>
+      roots && i > 3
+        ? i % 2
+          ? 0.49
+          : 0.01
+        : 0.01 + 0.48 * min(1, points[i].distanceTo(points[0]) / run)
     let last: Vector3[] = []
     for (const [i, p] of points.entries()) {
       const ring: Vector3[] = []
@@ -599,17 +610,7 @@ class Growth {
         for (let j = 0; j < sides; j++) {
           const k = (j + 1) % sides
           const u = (n: number) => 0.754 + (0.242 * n) / sides
-          const span = min(0.48, p.distanceTo(points[i - 1]) * 0.17)
-          this.skin.face(
-            last[j],
-            last[k],
-            ring[k],
-            ring[j],
-            u(j),
-            u(j + 1),
-            i % 2 ? 0.01 : 0.01 + span,
-            i % 2 ? 0.01 + span : 0.01,
-          )
+          this.skin.face(last[j], last[k], ring[k], ring[j], u(j), u(j + 1), barkV(i - 1), barkV(i))
           for (const q of [last[j], last[k], ring[k], ring[j]]) {
             const center = q === last[j] || q === last[k] ? points[i - 1] : p
             const n = q.clone().sub(center).normalize()
@@ -760,9 +761,13 @@ function crown(kind: Tree, seed: number, detail: Detail) {
       .addScaledVector(Y, lift)
     if (full) {
       const r = girth * (oak ? 0.5 : 0.39) * (1 - f * 0.72)
-      tree.stem([origin, elbow, tip], [r, r * 0.66, 0.023], 3, bark)
+      if (f < 0.5) tree.stem([origin, elbow, tip], [r, r * 0.66, 0.023], 3, bark)
+      else {
+        tree.stem([origin, tip], [r, 0.023], 3, bark)
+        elbow.lerpVectors(origin, tip, 0.43)
+      }
     }
-    const sprays = full ? 8 : 3
+    const sprays = full ? 10 : 3
     const turn = rng() < 0.22 ? 0.39 : 0
     for (let k = 0; k < sprays; k++) {
       const angle = yaw + 2.4 * k + rng()
@@ -775,7 +780,7 @@ function crown(kind: Tree, seed: number, detail: Detail) {
         .addScaledVector(Y, rise * size)
       if (full) end.addScaledVector(out, size * 0.29)
       if (straight) end.y += 1.03
-      const width = size * (kind === 'maple' ? 0.65 : 0.51)
+      const width = size * (kind === 'maple' ? 0.58 : 0.48)
       const light = 0.89 + f * 0.53 + 0.58 * rng()
       tree.spray(start, end, width, tile, light, turn + 0.15 * (1 - f))
     }
@@ -916,7 +921,7 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       bevel = false,
     ) {
       const color = new Color(tint)
-      const cut = () => 0.08 + rng() * 0.49
+      const cut = () => 0.06 + rng() * 0.54
       const outline =
         far || w < 0.4
           ? [
@@ -938,14 +943,15 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       const layer = (level: number, inset: number) =>
         outline.map(([a, b]) => {
           const u = x + a * (w - inset) * (0.89 + 0.11 * rng())
+          const weathering = bevel && level === h ? 0.17 : 0.084
           return v(
             u,
-            level - u * 0.04 + (rng() - 0.5) * 0.084,
+            level - u * 0.04 + (rng() - 0.5) * weathering,
             z + b * (d - inset) * (0.85 + 0.15 * rng()),
           )
         })
-      let base = layer(y, bevel ? 0.08 : 0)
-      const top = layer(h, bevel ? 0.17 : 0)
+      let base = layer(y, bevel ? 0.043 : 0)
+      const top = layer(h, bevel ? 0.05 + 0.14 * Math.abs(sin(x * 4 + h)) : 0)
       if (far) {
         const shoulder = layer(h - 0.78, 0)
         ring(base, shoulder, color)
@@ -957,7 +963,7 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       } else if (bevel) {
         if (y > 0) cap([...base].reverse(), color.clone().multiplyScalar(0.31))
         const foot = layer(y + 0.075, 0)
-        const lip = layer(h - 0.16, 0)
+        const lip = layer(h - 0.13 - 0.065 * sin(5 * x + h), 0)
         ring(base, foot, color.clone().multiplyScalar(0.42))
         ring(foot, lip, color)
         base = lip
@@ -972,7 +978,7 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
       const joint = (rng() - 0.5) * 1.62
       const split = (rng() - 0.5) * 1.8
       slab(0, 0, 2.17, 1.53, -3.4, first, 0xb49f88, true)
-      slab(0, -0.08, 1.87, 1.16, first - 0.1, first + 0.19, 0x888682)
+      slab(0, -0.05, 1.96, 1.28, first - 0.1, first + 0.16, 0x888682)
       slab((split - 2.05) / 2, 0.015, (2.05 + split) / 2, 1.46, first + 0.1, second, 0xe0cfb4, true)
       slab(
         (split + 2.04) / 2,
@@ -984,9 +990,9 @@ function stoneGeometry(kind: 'coalpile' | 'outcrop', seed: number, far: boolean)
         0xd7c5a5,
         true,
       )
-      slab(-0.08, -0.23, 1.36, 0.87, second - 0.16, second + 0.18, 0x827b73)
-      slab((joint - 1.74) / 2, -0.2, (1.74 + joint) / 2, 1.29, second + 0.09, 2.28, 0xe7d6b7, true)
-      slab((joint + 1.53) / 2, -0.26, (1.53 - joint) / 2, 1.03, second + 0.08, 1.96, 0xc1ac94, true)
+      slab(-0.08, -0.15, 1.58, 1.03, second - 0.16, second + 0.14, 0x827b73)
+      slab((joint - 1.81) / 2, -0.2, (1.86 + joint) / 2, 1.29, second + 0.05, 2.26, 0xe7d6b7, true)
+      slab((joint + 1.63) / 2, -0.14, (1.67 - joint) / 2, 1.15, second + 0.03, 2.05, 0xc1ac94, true)
       for (const side of [-1, 1]) {
         slab(side * 1.52, 1.24, 0.48, 0.36, -3.4, 0.21 + rng() * 0.22, 0xb68e65)
       }
@@ -1077,7 +1083,7 @@ function planting(field: Field, piece: Placement, kind: Specimen) {
   else if (shrub) hue = 0x466244
   else if (kind === 'hemlock') hue = 0x53704b
   else if (autumn) {
-    if (kind === 'maple') hue = sugar ? 0xef9023 : 0xcc3922
+    if (kind === 'maple') hue = sugar ? 0xef9023 : 0xc44c29
     else hue = kind === 'oak' ? 0xaf6a39 : 0xefd352
   }
   const tint = new Color(hue).multiplyScalar(0.92 + rng() * 0.28)
