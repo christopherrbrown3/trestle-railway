@@ -26,6 +26,11 @@ test('place a house, company store and chapel on an Appalachian board', async ({
   await page.getByRole('button', { name: /^Scenery/ }).click()
   await frames(page, 6)
   const kinds = ['camphouse', 'store', 'chapel']
+  const maps = new Set<string>()
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (response.ok() && path.startsWith('/village/')) maps.add(path.slice('/village/'.length))
+  })
   for (const [i, kind] of kinds.entries()) {
     await page.locator(`[data-action=ed-kind-${kind}]`).click()
     const { x, y } = await page.evaluate(
@@ -42,19 +47,16 @@ test('place a house, company store and chapel on an Appalachian board', async ({
     await expect.poll(() => page.evaluate(() => window.trestle.editor.session.busy)).toBe(false)
   }
   await frames(page, 2)
-  const maps = await page.evaluate(() =>
-    performance
-      .getEntriesByType('resource')
-      .map((entry) => new URL(entry.name).pathname.split('/').at(-1)),
-  )
-  expect(maps).toEqual(
+  expect([...maps]).toEqual(
     expect.arrayContaining([
       'brick.webp',
+      'brick-relief.webp',
       'clapboard.webp',
       'timber.webp',
       'signs.webp',
       'panes.webp',
       'tin.webp',
+      'tin-relief.webp',
     ]),
   )
   expect(errors).toEqual([])

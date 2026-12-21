@@ -1,15 +1,51 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Box3, Mesh, MeshStandardMaterial, Vector3 } from 'three'
-import { SCENERY } from '../src/editor/scenery.ts'
+import { placePiece, SCENERY } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/layout.ts'
+import { RailGraph } from '../src/rail/index.ts'
 import { createVillage, villageFootprints } from '../src/village/index.ts'
+import { Field, surfaceY } from '../src/world/field.ts'
+import { emptyLayout } from '../src/world/lichtensee.ts'
 
 const caps = { camphouse: 0.22, store: 0.45, chapel: 0.5 }
 type Kind = keyof typeof caps
 const at = (kind: Kind, seed: number) => ({ kind, seed, x: 0, y: 0, z: 0 })
 
 for (const kind of Object.keys(caps) as Kind[]) {
+  test(`${kind} grades the raised site through the front steps and buries the footings`, () => {
+    const board = emptyLayout('Coal town')
+    board.land = 'appalachian'
+    board.version = 2
+    board.gauge = 'standard'
+    board.strokes.push({ x: 0, z: -4, radius: 10, delta: 2 })
+    const graph = new RailGraph(board.network)
+    const slope = new Field(board, graph)
+    const piece = placePiece(board, slope, graph, { kind, x: 0, z: 0, seed: 1 })
+    const graded = new Field(board, graph, slope)
+    const y = surfaceY(graded, piece)
+    const model = createVillage([{ ...piece, kind, y }])
+    const foundation = model.root.getObjectByName('village/granite')
+    assert.ok(foundation instanceof Mesh)
+    const points = foundation.geometry.getAttribute('position')
+    const halfDepth = villageFootprints[kind].depth / 2
+    let front = 0
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i),
+        z = points.getZ(i)
+      if (points.getY(i) >= y) continue
+      const ground = graded.at(x, z)
+      assert.ok(Math.abs(ground - y) < 0.001, `uneven pad at ${x}, ${z}`)
+      assert.ok(points.getY(i) < ground, 'footing below grade')
+      if (z > halfDepth - 1.5) front++
+    }
+    assert.ok(front > 0, 'porch piers or stone steps reach the ground')
+    const stairs = halfDepth - 0.15
+    assert.ok(slope.at(0, stairs) < y - 1, 'the raised centre starts above the street')
+    assert.ok(Math.abs(graded.at(0, stairs) - y) < 0.001)
+    model.dispose()
+  })
+
   test(`${kind} accounts for its most expensive variant including decals, with solids inside the editor pad`, () => {
     const { width, depth, height } = villageFootprints[kind]
     assert.deepEqual(SCENERY[kind].half, [width / 2, depth / 2])

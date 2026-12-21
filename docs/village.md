@@ -41,7 +41,7 @@ The kit combines geometry by finish in 128 m cells. All cells share materials. T
 
 ## Laurel Gap
 
-The three coal town buildings face +Z. Allow space for steps in front and use a level terrace for the company house. Its stone piers reach 0.78 m below grade. At scale 1 the stairs end at z = 5.70 m for the deepest porch, 7.25 m for the store and 8.56 m for the chapel. To line up a street, set the wall centres back by those distances. The buildings remain in preview until the expansion opens.
+The three coal town buildings face +Z. [Field](../src/world/field.ts) grades a level site under each, including the porch and front steps. The company house stands on stone piers that reach 0.78 m below grade. At scale 1 the stairs end at z = 5.70 m for the deepest porch, 7.25 m for the store and 8.56 m for the chapel. To line up a street, set the wall centres back by those distances. The buildings remain in preview until the expansion opens.
 
 The house seed picks a paint scheme, a narrow stoop or one of two full porches, tin colour and window curtains. Seeds 1–3 show all three porches. The store has a loading porch, a brick parapet and a roof that drains to the yard. The chapel has a white clapboard nave, board-and-batten gables and a louvred tower. Window glass uses painted reflections in daylight. After dusk the rooms atlas lights selected windows without adding lights.
 
