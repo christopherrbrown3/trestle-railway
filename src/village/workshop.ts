@@ -274,6 +274,7 @@ const white = 0xffffff
 
 export class Workshop {
   private frame = new Matrix4()
+  private pad?: { inverse: Matrix4; w: number; d: number }
   private bins = new Map<Finish, Batch>()
   private colors = new Map<number, Color>()
   private point = new Vector3()
@@ -638,7 +639,32 @@ export class Workshop {
     this.panel(finish, white, x, y, z, w, h, [slot / 4 + 0.003, 0.004, (slot + 1) / 4 - 0.003, 0.996])
   }
 
+  // Ground decals on a cut terrace must fade out before its downhill lip.
+  // Work in the building frame, even for spots inside a nested porch frame.
+  onPad(w: number, d: number, build: () => void) {
+    this.pad = { inverse: this.frame.clone().invert(), w, d }
+    build()
+    this.pad = undefined
+  }
+
   spot(x: number, z: number, w: number, d: number, glow = false) {
+    if (this.pad) {
+      const local = this.pad.inverse.clone().multiply(this.frame)
+      const p = this.point.set(x, 0, z).applyMatrix4(local)
+      if (Math.abs(p.y) < 0.001) {
+        const m = local.elements
+        const rx = Math.abs(m[0]) * w + Math.abs(m[8]) * d
+        const rz = Math.abs(m[2]) * w + Math.abs(m[10]) * d
+        const fit = Math.min(
+          1,
+          (2 * (this.pad.w - Math.abs(p.x))) / rx,
+          (2 * (this.pad.d - Math.abs(p.z))) / rz,
+        )
+        if (fit <= 0) return
+        w *= fit
+        d *= fit
+      }
+    }
     this.at(
       x,
       glow ? 0.009 : 0.006,
