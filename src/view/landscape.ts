@@ -472,6 +472,18 @@ function seamAt(field: Field) {
   return new Vector4(tipple.x, tipple.z, 70, y + 0.04 * tipple.x)
 }
 
+/** Whether a list of children is the one remembered, object for object. */
+function same(list: Object3D[] | undefined, seen: Object3D[]) {
+  const n = list?.length ?? 0
+  if (n !== seen.length) return false
+  for (let i = 0; i < n; i++) if ((list as Object3D[])[i] !== seen[i]) return false
+  return true
+}
+function keep(list: Object3D[] | undefined, seen: Object3D[]) {
+  seen.length = 0
+  if (list) seen.push(...list)
+}
+
 /** Indexed terrain. The CPU grid also bakes soft contact shading and soil variation. */
 export function topography(field: Field, maps: Maps) {
   const group = new Group()
@@ -563,7 +575,11 @@ export function topography(field: Field, maps: Maps) {
   benchwork(group, field, maps)
   const own = new Set<Object3D>(group.children)
   let ground = field
-  let seen = ''
+  // The table and the earth's children as last looked at, compared by identity. Undefined
+  // means look again: a parent is an object or null, never undefined.
+  let table: Object3D | null | undefined
+  const siblings: Object3D[] = []
+  const members: Object3D[] = []
   /**
    * Appalachian ground follows what actually stands on it: litter under the crowns that are
    * drawn, and churn and a wet band wherever a bridge, rock or anything else meets the river.
@@ -571,11 +587,12 @@ export function topography(field: Field, maps: Maps) {
    */
   function follow() {
     const root = group.parent
+    if (root === table && same(root?.children, siblings) && same(group.children, members)) return
+    table = root
+    keep(root?.children, siblings)
+    keep(group.children, members)
     const others = root ? root.children.filter((c) => c !== group) : []
     const built = group.children.filter((c) => !own.has(c))
-    const key = [...others, ...built].map((c) => c.uuid).join()
-    if (key === seen) return
-    seen = key
     if (duff) litter(ground, crowns(others), duff)
     stream?.follow(built, others, ground)
   }
@@ -590,7 +607,7 @@ export function topography(field: Field, maps: Maps) {
     }
     colors.needsUpdate = true
     ground = next
-    seen = ''
+    table = undefined
     if (duff && hollow) {
       dust(next, duff)
       hollow.seam.copy(seamAt(next))
@@ -917,6 +934,8 @@ class Churn {
   private box: Vector4
   private current: Float32Array
   private piers?: Waterline
+  /** The skin last replaced, which the frame being drawn may still hold. */
+  private retired?: BufferGeometry
   private mat: ShaderMaterial
   constructor(mat: ShaderMaterial, reaches: Box3[], field: Field) {
     const bounds = new Box3()
@@ -936,7 +955,10 @@ class Churn {
     this.paint([])
     mat.uniforms.churn.value = this.mask
     mat.uniforms.churnBox.value = this.box
-    mat.addEventListener('dispose', () => this.mask.dispose())
+    mat.addEventListener('dispose', () => {
+      this.mask.dispose()
+      this.retired?.dispose()
+    })
     // The skin is rebuilt in place between frames, so it is never culled by a stale bound.
     this.band.frustumCulled = false
     this.band.renderOrder = 1
@@ -946,7 +968,11 @@ class Churn {
     this.piers ??= waterline(built, field)
     const lines = [...this.piers, ...waterline(others, field)]
     this.paint(lines)
-    this.band.geometry.dispose()
+    // This runs while a frame is drawn, and that frame's list still holds the old skin. Freeing
+    // it now would only make three upload it again, so it is freed at the next rebuild instead,
+    // or with the river, when no frame can draw it.
+    this.retired?.dispose()
+    this.retired = this.band.geometry
     this.band.geometry = wetBand(lines)
   }
   private paint(lines: Waterline) {

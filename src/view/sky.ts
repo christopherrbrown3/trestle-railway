@@ -291,7 +291,6 @@ function ridgedSky(ridges: Texture) {
 }
 
 const linear = (hex: number, scale = 1) => new Color(hex).multiplyScalar(scale)
-const lerp = (a: Color, b: Color, t: number) => a.clone().lerp(b, t)
 
 /**
  * The Appalachian sky as an equirectangular picture at the opening golden hour, for the
@@ -308,10 +307,16 @@ export function ridgePanorama(crests = ridgeline(), width = 512) {
     away = linear(key.away),
     glow = linear(key.glow)
   const tones = RIDGES.map((hex) => linear(hex, key.ridge))
+  const deep = tones[0].clone().multiplyScalar(0.5)
   const earth = linear(0x3a2c1f)
   const data = new Uint8Array(width * height * 4)
   const n = crests[0].length
-  const c = new Color()
+  // Scratch colours, reused for every pixel: a phone paints this the first time it opens
+  // Appalachian land, so the loop allocates nothing.
+  const c = new Color(),
+    rim = new Color(),
+    srgb = new Color()
+  const reach = Math.hypot(sun.x, sun.z)
   for (let j = 0; j < height; j++) {
     const elevation = ((j + 0.5) / height - 0.5) * PI
     const y = sin(elevation)
@@ -321,29 +326,28 @@ export function ridgePanorama(crests = ridgeline(), width = 512) {
       const x = cos(elevation) * cos(azimuth),
         z = cos(elevation) * sin(azimuth)
       const flat = Math.hypot(x, z) || 1
-      const toward =
-        0.5 + (0.5 * ((x / flat) * sun.x + (z / flat) * sun.z)) / Math.hypot(sun.x, sun.z)
-      const rim = lerp(away, horizon, toward * toward)
+      const toward = 0.5 + (0.5 * ((x / flat) * sun.x + (z / flat) * sun.z)) / reach
+      rim.copy(away).lerp(horizon, toward * toward)
       c.copy(rim).lerp(zenith, smooth(0, 0.6, max(y, 0)) ** 0.55)
       const halo = max(0, x * sun.x + y * sun.y + z * sun.z)
-      c.add(glow.clone().multiplyScalar(0.55 * halo ** 8 + 1.2 * halo ** 90))
+      const shine = 0.55 * halo ** 8 + 1.2 * halo ** 90
+      c.r += glow.r * shine
+      c.g += glow.g * shine
+      c.b += glow.b * shine
       const s = u * n - 0.5
-      const at = (k: number) => {
-        const a = Math.floor(s),
-          f = s - a
-        const crest = crests[k]
-        return mix(crest[(a + n) % n], crest[(a + 1 + n) % n], f)
-      }
+      const a = Math.floor(s),
+        f = s - a
       for (let k = 3; k >= 0; k--) {
-        const crest = (at(k) * PI) / 180
+        const ridge = crests[k]
+        const crest = (mix(ridge[(a + n) % n], ridge[(a + 1 + n) % n], f) * PI) / 180
         if (y >= crest) continue
         const fog = smooth(crest, crest - 0.05, y) * 0.3
-        c.copy(lerp(tones[k], rim, fog))
-        if (k === 0) c.lerp(tones[0].clone().multiplyScalar(0.5), smooth(crest, -0.06, y))
+        c.copy(tones[k]).lerp(rim, fog)
+        if (k === 0) c.lerp(deep, smooth(crest, -0.06, y))
       }
       c.lerp(earth, smooth(0, -0.2, y))
       const o = (j * width + i) * 4
-      const srgb = c.clone().convertLinearToSRGB()
+      srgb.copy(c).convertLinearToSRGB()
       data[o] = Math.round(clamp(srgb.r) * 255)
       data[o + 1] = Math.round(clamp(srgb.g) * 255)
       data[o + 2] = Math.round(clamp(srgb.b) * 255)

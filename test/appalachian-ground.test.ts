@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
   BoxGeometry,
+  type BufferGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -236,4 +237,36 @@ test('piers and rocks in the river churn the water, leave a wake and scour, and 
   assert.ok(bounds.min.x < -15 && bounds.max.x > 6.9 && bounds.max.x < 7.2)
   earth.follow()
   assert.equal(earth.group.children.length, before, 'nothing added when nothing changed')
+})
+
+test('the wet band frees a replaced skin only once no frame can still draw it', () => {
+  const { earth, table } = hollow('appalachian')
+  const river = earth.waterMat
+  assert.ok(river)
+  const band = earth.group.children.find(
+    (o): o is Mesh =>
+      o instanceof Mesh && (o.material as { blending?: number }).blending === MultiplyBlending,
+  )
+  assert.ok(band)
+  const freed = new Set<BufferGeometry>()
+  const watch = () => {
+    const skin = band.geometry
+    skin.addEventListener('dispose', () => freed.add(skin))
+    return skin
+  }
+  const first = watch()
+  earth.follow()
+  const second = watch()
+  assert.notEqual(second, first, 'the first look builds a skin')
+  // follow runs inside a frame, whose render list still holds the skin it replaced.
+  assert.ok(!freed.has(first), 'the skin being drawn stays alive')
+  earth.follow()
+  assert.equal(band.geometry, second, 'an unchanged table, compared object for object, keeps it')
+  table.add(new Group())
+  earth.follow()
+  assert.notEqual(band.geometry, second)
+  assert.ok(freed.has(first), 'the skin two rebuilds back is freed')
+  assert.ok(!freed.has(second), 'and the one just replaced is not')
+  river.dispose()
+  assert.ok(freed.has(second), 'which goes with the river')
 })
