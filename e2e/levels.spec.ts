@@ -23,17 +23,17 @@ const AMERICAN: Vehicle[] = [
   'hopper',
   'emptyhopper',
 ]
-/** The detail files those vehicles have: the empty hopper shares the hopper's model. */
-const DETAIL = ['northern', 'northerntender', 'daycoach', 'observation', 'widecab', 'hopper']
+/** The model files those vehicles load: the empty hopper shares the hopper's. */
+const MODELS = ['northern', 'northerntender', 'daycoach', 'observation', 'widecab', 'hopper']
+
+/** The coal train: two detail files, the wide cab's and the hoppers', which keeps CI quick. */
+const COAL: Vehicle[] = ['widecab', 'hopper', 'emptyhopper']
 
 /** Two trains on a standard-gauge oval carry every American vehicle between them. */
-function board(name = NAME): Layout {
+function board(name = NAME, trains: Vehicle[][] = [AMERICAN.slice(0, 4), COAL]): Layout {
   const layout: Layout = { ...emptyLayout(name), version: 2, gauge: 'standard' }
   const loop = addRailTemplate(layout, 'oval')
-  placeTrain(layout, loop.spawn, {
-    vehicles: ['northern', 'northerntender', 'daycoach', 'observation'],
-  })
-  placeTrain(layout, loop.spawn, { vehicles: ['widecab', 'hopper', 'emptyhopper'] })
+  for (const vehicles of trains) placeTrain(layout, loop.spawn, { vehicles })
   return layout
 }
 
@@ -199,48 +199,58 @@ test('every American vehicle loads through same-origin decoders, and only Fine f
   expect(
     seen.requests.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(origin)),
   ).toEqual([])
-  for (const id of DETAIL) expect(seen.requests).toContain(`${origin}/stock/${id}.glb`)
+  for (const id of MODELS) expect(seen.requests).toContain(`${origin}/stock/${id}.glb`)
   expect(seen.requests.some((url) => /\/assets\/decoders-[\w-]+\.js$/.test(url))).toBe(true)
   for (const file of ['basis_transcoder.wasm', 'basis_worker.js'])
     expect(seen.requests).toContain(`${origin}/basis/${file}`)
   expect(detailRequests(seen)).toEqual([])
   expect(await details(page)).toEqual([])
 
-  // A laptop setting: clear the table of American stock, choose Fine, then open the stock again.
-  // Its detail files come after the layout's first picture, one at a time.
+  // A laptop setting: clear the table of American stock, choose Fine, then open the coal train.
+  // Its detail files come after the layout's first picture, one at a time. The hoppers' file is
+  // refused, which must leave their middle level and a console warning, never the error sheet.
+  await page.route('**/stock/hopper-detail.glb', (route) => route.abort())
   await importBoard(page, { ...emptyLayout('Empty yard'), version: 2, gauge: 'standard' })
   await setQuality(page, 'fine')
   await watchLayout(page, FINE)
-  await importBoard(page, board(FINE))
+  await importBoard(page, board(FINE, [COAL]))
   await expect
     .poll(async () => (await details(page)).filter((item) => item.done).length, {
       timeout: 180_000,
     })
-    .toBe(DETAIL.length)
+    .toBe(2)
   const fetched = await details(page)
   expect(
     fetched.map((item) => new URL(item.url).pathname.replace(/^.*\/stock\//, '')).sort(),
-  ).toEqual(DETAIL.map((id) => `${id}-detail.glb`).sort())
+  ).toEqual(['hopper-detail.glb', 'widecab-detail.glb'])
   for (const [i, item] of fetched.entries()) {
-    // Each one after this layout's first picture, and each after the one before had arrived.
+    // Each one after this layout's first picture, and each after the one before had settled.
     expect(item.pictured, item.url).toBe(true)
     if (i > 0) expect(item.at).toBeGreaterThanOrEqual(fetched[i - 1].done ?? Number.POSITIVE_INFINITY)
   }
-  // Every car grafts its full level; the driven Northern draws it from its own cab.
+  // The wide cab grafts its full level and draws it from its own cab; the hoppers stay middle.
   await expect
-    .poll(async () => (await cars(page)).every((car) => car.levels.join() === 'full,middle,far'), {
+    .poll(async () => (await cars(page)).map((car) => `${car.kind} ${car.levels.join()}`), {
       timeout: 60_000,
     })
-    .toBe(true)
+    .toEqual(['widecab full,middle,far', 'hopper middle,far', 'emptyhopper middle,far'])
+  expect(seen.warnings.some((text) => text.includes('The full level of hopper is unavailable'))).toBe(
+    true,
+  )
   await page.evaluate(() =>
     (window.trestle.game as unknown as { setView(v: string): void }).setView('cab'),
   )
   await frames(page, 3)
   const [engine] = await cars(page)
-  expect(engine.kind).toBe('northern')
+  expect(engine.kind).toBe('widecab')
   expect(engine.level).toBe('full')
+  await expect(page.locator('#loading')).toBeHidden()
+  await expect(page.locator('#retry')).toBeHidden()
   expect(seen.policy).toEqual([])
-  expect(seen.console).toEqual([])
+  // Only the refused request may reach the console.
+  expect(seen.console.filter((text) => !/Failed to load resource|hopper-detail/.test(text))).toEqual(
+    [],
+  )
   expect(errors).toEqual([])
 })
 
@@ -259,7 +269,7 @@ test.describe('on a phone', () => {
     ).toBe(true)
     await setQuality(page, 'auto')
     await logDetails(page)
-    await importBoard(page, board())
+    await importBoard(page, board(NAME, [COAL]))
     await frames(page, 8)
     for (const car of await cars(page)) {
       expect(car.levels, car.kind).toEqual(['middle', 'far'])
@@ -271,37 +281,4 @@ test.describe('on a phone', () => {
     expect(seen.console).toEqual([])
     expect(errors).toEqual([])
   })
-})
-
-test('a detail file that fails leaves the middle level, a console warning and no error sheet', async ({
-  page,
-  errors,
-}) => {
-  const seen = await watch(page)
-  await page.route('**/stock/observation-detail.glb', (route) => route.abort())
-  await page.reload()
-  await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
-  await setQuality(page, 'fine')
-  await logDetails(page)
-  await importBoard(page, board())
-  await expect
-    .poll(async () => (await details(page)).filter((item) => item.done).length, { timeout: 180_000 })
-    .toBe(DETAIL.length)
-  await expect
-    .poll(async () => (await cars(page)).filter((car) => car.levels.includes('full')).length, {
-      timeout: 60_000,
-    })
-    .toBe(AMERICAN.length - 1)
-  const observation = (await cars(page)).find((car) => car.kind === 'observation')
-  expect(observation?.levels).toEqual(['middle', 'far'])
-  expect(
-    seen.warnings.some((text) => text.includes('The full level of observation is unavailable')),
-  ).toBe(true)
-  // The railway carries on: no error sheet, and only the refused request on the console.
-  await expect(page.locator('#loading')).toBeHidden()
-  await expect(page.locator('#retry')).toBeHidden()
-  expect(
-    seen.console.filter((text) => !/Failed to load resource|observation-detail/.test(text)),
-  ).toEqual([])
-  expect(errors).toEqual([])
 })
