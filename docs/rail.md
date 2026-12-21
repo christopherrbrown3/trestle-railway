@@ -21,6 +21,8 @@ The cursor sits at the locomotive centre. Its `s` always measures from the track
 
 Poses follow vehicle order. `front` and `rear` each carry a position and unit tangent at a bogie pivot. The body position is their midpoint and its tangent follows their chord. The solver adjusts arc spacing symmetrically to fit the rigid wheelbase. Lay continuous curves with enough room for the stock. On an impossibly tight bend the solver bounds pivot travel to the vehicle length. Couplers use nominal distances along the track. There is no slack, suspension or grade-dependent traction model.
 
+A vehicle's `offset` in `STOCK` puts its pivot midpoint, the model origin, that far ahead of its length centre, so its couplers stay at the ends of its length. The Northern's origin sits 0.26 m behind its centre, midway between its first and last driving axles. `trucks` holds one sample for each extra truck in `STOCK`, in the same order, and is empty for other vehicles. Each sample is the point on the rails where the truck's pin on the body centre line projects, with the track's tangent there. On a curve the pilot and trailing trucks therefore swing out from under the frame.
+
 ## Track and points
 
 - Compile a new graph after changing geometry. The graph reads the live `network.switches` record. A blank network is valid.
