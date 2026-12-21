@@ -424,6 +424,22 @@
 #workshop[data-plates="ready"] .ed-mark {
   display: none;
 }
+/* A kind past the end of the loaded strip keeps its drawn mark until the strip gains its plate. */
+#workshop[data-plates="ready"] .ed-palette button.ed-drawn::before {
+  display: none;
+}
+#workshop[data-plates="ready"] .ed-palette .ed-drawn .ed-mark {
+  display: grid;
+}
+/* The theme control heads the scenery tray, above the shelf and the facing controls. */
+.ed-themes {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.ed-themes button {
+  padding: 0 14px;
+  font-weight: 640;
+}
 .ed-palette button[aria-pressed="true"] {
   --mark: #3c5a3e;
   color: #192b23;
@@ -754,6 +770,7 @@ button.ed-more {
   .ed-view button {
     min-height: 44px;
   }
+  .ed-tray button,
   .ed-view button {
     min-width: 44px;
   }
