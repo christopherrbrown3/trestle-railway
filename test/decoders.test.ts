@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { type Material, Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import { type Level, VehicleModel } from '../src/stock/index.ts'
+import { packed } from '../src/stock/loader.ts'
+import { readStock, stockFile } from './fixtures/glb.ts'
+
+// The decoders and the detail graft of plan 2.7.5 and 2.7.1: the BasisU transcoder copied from
+// the pinned three, the Content-Security-Policy of D9, which files need the decoders, and how a
+// car takes its full level once the detail file arrives.
+
+const repo = join(import.meta.dirname, '..')
+const basis = join(repo, 'public', 'basis')
+// The copier ships as plain JavaScript, so load it without a declaration file.
+const copier: string = '../scripts/basis.mjs'
+const { basisFiles } = (await import(copier)) as {
+  basisFiles: () => Promise<Map<string, Buffer>>
+}
+
+test('public/basis holds three’s transcoder byte for byte, its worker and its licence', async () => {
+  const expected = await basisFiles()
+  const modules = join(repo, 'node_modules', 'three', 'examples', 'jsm', 'libs', 'basis')
+  for (const file of ['basis_transcoder.js', 'basis_transcoder.wasm'])
+    assert.ok(
+      readFileSync(join(basis, file)).equals(readFileSync(join(modules, file))),
+      `${file} differs from three's copy; run node scripts/basis.mjs`,
+    )
+  for (const [file, bytes] of expected)
+    assert.ok(readFileSync(join(basis, file)).equals(bytes), `${file} is stale`)
+  const worker = readFileSync(join(basis, 'basis_worker.js'), 'utf8')
+  // A same-origin classic worker that loads the transcoder beside it, never a blob: URL.
+  assert.match(worker, /^importScripts\('basis_transcoder\.js'\)$/m)
+  const code = worker.replace(/^\s*\/\/.*$/gm, '')
+  assert.doesNotMatch(code, /blob:|createObjectURL|https?:\/\//)
+  const license = readFileSync(join(basis, 'LICENSE.txt'), 'utf8')
+  assert.match(license, /^\s+Apache License\n\s+Version 2\.0, January 2004\n/)
+  assert.match(license, /END OF TERMS AND CONDITIONS/)
+  assert.match(readFileSync(join(basis, 'NOTICE.txt'), 'utf8'), /Basis Universal.*Binomial LLC/s)
+  assert.deepEqual(readdirSync(basis).sort(), [
+    'LICENSE.txt',
+    'NOTICE.txt',
+    'basis_transcoder.js',
+    'basis_transcoder.wasm',
+    'basis_worker.js',
+  ])
+})
+
+test('the page policy gains only WebAssembly and a same-origin worker (D9)', () => {
+  const html = readFileSync(join(repo, 'index.html'), 'utf8')
+  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1]
+  assert.ok(policy, 'index.html sets a Content-Security-Policy')
+  const directives = Object.fromEntries(
+    policy.split(';').map((part) => {
+      const [name, ...sources] = part.trim().split(/\s+/)
+      return [name, sources]
+    }),
+  )
+  assert.deepEqual(directives, {
+    'default-src': ["'self'"],
+    'base-uri': ["'none'"],
+    'object-src': ["'none'"],
+    'form-action': ["'self'"],
+    'img-src': ["'self'", 'data:', 'blob:'],
+    'style-src': ["'self'", "'unsafe-inline'"],
+    'connect-src': ["'self'", 'data:', 'blob:'],
+    'script-src': ["'self'", "'wasm-unsafe-eval'"],
+    'worker-src': ["'self'"],
+  })
+  // Nothing loads from another origin.
+  assert.doesNotMatch(policy, /https?:|\*/)
+})
+
+test('only packed files bring in the decoders', () => {
+  const bytes = (file: string) => {
+    const data = readFileSync(join(repo, 'public', file))
+    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+  }
+  for (const id of ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'])
+    assert.equal(packed(bytes(`stock/${id}.glb`)), false, id)
+  for (const id of ['northern', 'northerntender', 'daycoach', 'observation', 'widecab', 'hopper']) {
+    assert.equal(packed(bytes(`stock/${id}.glb`)), true, id)
+    assert.equal(packed(bytes(`stock/${id}-detail.glb`)), true, `${id}-detail`)
+  }
+  assert.equal(packed(bytes('village/tipple.glb')), true)
+  assert.equal(packed('{"asset":{"version":"2.0"},"extensionsUsed":["KHR_texture_basisu"]}'), true)
+  assert.equal(packed('{"asset":{"version":"2.0"}}'), false)
+  assert.equal(packed(new ArrayBuffer(8)), false)
+})
+
+const meshes = (root: Object3D) => {
+  const found: Mesh[] = []
+  root.traverse((item) => {
+    if (item instanceof Mesh) found.push(item)
+  })
+  return found
+}
+const shown = (model: VehicleModel) =>
+  new Set(
+    meshes(model.root)
+      .filter((mesh) => mesh.visible)
+      .map((mesh) => (/_Mid$/.test(mesh.name) ? 'middle' : /_Far$/.test(mesh.name) ? 'far' : 'full')),
+  )
+
+test('a base file draws middle for full until its detail file arrives, then the whole car switches', async () => {
+  for (const id of ['northern', 'daycoach', 'widecab', 'hopper'] as const) {
+    const car = new VehicleModel(id, await stockFile(`${id}.glb`))
+    assert.equal(car.levelled, true)
+    assert.deepEqual(car.levels(), ['middle', 'far'])
+    car.setLevel('full')
+    assert.equal(car.level, 'middle', `${id}: the middle level stands in`)
+    assert.deepEqual([...shown(car)], ['middle'])
+    car.setLevel('far')
+    assert.deepEqual([...shown(car)], ['far'])
+    car.setLevel('full')
+    const detail = await stockFile(`${id}-detail.glb`)
+    car.graft(detail)
+    // The car asked for full, so it draws full as soon as the graft is done, every part at once.
+    assert.equal(car.level, 'full')
+    assert.deepEqual(car.levels(), ['full', 'middle', 'far'])
+    assert.deepEqual([...shown(car)], ['full'])
+    const full = meshes(detail).length
+    assert.equal(meshes(car.root).filter((mesh) => !/_(Mid|Far)$/.test(mesh.name)).length, full)
+    // Grafting again changes nothing.
+    car.graft(detail)
+    assert.equal(meshes(car.root).filter((mesh) => !/_(Mid|Far)$/.test(mesh.name)).length, full)
+    for (const level of ['middle', 'far', 'full'] as Level[]) {
+      car.setLevel(level)
+      assert.deepEqual([...shown(car)], [level], `${id} at ${level}`)
+    }
+    car.dispose()
+  }
+})
+
+test('today’s single-level stock draws its one level at every distance', async () => {
+  for (const id of ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'] as const) {
+    const car = new VehicleModel(id, await stockFile(`${id}.glb`))
+    assert.equal(car.levelled, false)
+    assert.deepEqual(car.levels(), ['full'])
+    for (const level of ['full', 'middle', 'far'] as Level[]) {
+      car.setLevel(level)
+      assert.equal(car.level, 'full')
+      assert.ok(
+        meshes(car.root).every((mesh) => mesh.visible),
+        `${id} at ${level}`,
+      )
+    }
+    car.dispose()
+  }
+})
+
+test('every level samples the detail file’s full-size maps once it arrives', async () => {
+  // Its own copies of both files, since the graft sharpens the base file's materials in place.
+  const base = await readStock('daycoach.glb')
+  const detail = await readStock('daycoach-detail.glb')
+  const car = new VehicleModel('daycoach', base)
+  const maps = (root: Object3D) => {
+    const found = new Map<string, Set<Texture>>()
+    for (const mesh of meshes(root)) {
+      const material = mesh.material as MeshStandardMaterial
+      for (const texture of [material.map, material.normalMap, material.emissiveMap])
+        if (texture) found.set(texture.name, (found.get(texture.name) ?? new Set()).add(texture))
+    }
+    return found
+  }
+  const full = maps(detail)
+  assert.deepEqual([...full.keys()].sort(), ['Lining', 'Relief', 'Tinplate'])
+  const before = maps(car.root)
+  for (const name of full.keys())
+    assert.ok(![...(before.get(name) ?? [])].some((map) => full.get(name)?.has(map)), name)
+  car.graft(detail)
+  const after = maps(car.root)
+  // Every level of the car, the middle and far meshes included, reads the same one map
+  // for each atlas: the full-size copy. The lettering stays in the base file at full size.
+  for (const [name, textures] of full) assert.deepEqual(after.get(name), textures, name)
+  assert.equal(after.get('Boards')?.size, 1)
+  // A map read through the second UV set keeps reading it: the lit interior glows through uv1.
+  for (const mesh of meshes(car.root)) {
+    const material = mesh.material as MeshStandardMaterial
+    if (material.name !== 'Interior') continue
+    assert.equal(material.map?.channel, 0, mesh.name)
+    assert.equal(material.emissiveMap?.channel, 1, mesh.name)
+  }
+  car.dispose()
+})
+
+test('each car paints, lights and warps its own copy of every source material on every level', async () => {
+  const base = await stockFile('hopper.glb')
+  const detail = await stockFile('hopper-detail.glb')
+  const car = new VehicleModel('hopper', base)
+  const other = new VehicleModel('hopper', base)
+  car.setColor('#3a2a1f')
+  car.setGauge('metre')
+  car.graft(detail)
+  const enamel = meshes(car.root).filter((mesh) => (mesh.material as Material).name === 'Enamel')
+  // The body at all three levels, each with the copy of its own file's material.
+  assert.equal(enamel.length, 3)
+  for (const mesh of enamel) {
+    const material = mesh.material as MeshStandardMaterial
+    assert.equal(material.color.getHexString(), '3a2a1f', mesh.name)
+  }
+  // The far body keeps its own map-free material rather than the middle level's atlas.
+  const far = enamel.find((mesh) => mesh.name.endsWith('_Far'))?.material as MeshStandardMaterial
+  assert.equal(far.map, null)
+  // The other car's paint and warp are untouched.
+  for (const mesh of meshes(other.root)) {
+    const material = mesh.material as Material & { color?: { getHexString(): string } }
+    if (material.name === 'Enamel') assert.notEqual(material.color?.getHexString(), '3a2a1f')
+  }
+  const warps = new Set(
+    meshes(car.root)
+      .filter((mesh) => (mesh.material as Material).name === 'Chassis')
+      .map((mesh) => (mesh.material as Material).userData.gaugeWarp),
+  )
+  assert.equal(warps.size, 1)
+  assert.equal([...warps][0].value.x, 1 / 1.435)
+  car.dispose()
+  other.dispose()
+})
+
+test('a level costs its visible triangles and meshes, one seating group at a time', async () => {
+  const car = new VehicleModel('daycoach', await stockFile('daycoach.glb'))
+  car.setPassengers(0)
+  const middle = car.cost('middle')
+  const all = meshes(car.root).filter((mesh) => mesh.name.endsWith('_Mid'))
+  const grouped = all.filter((mesh) => mesh.parent?.name.startsWith('Passengers'))
+  assert.ok(grouped.length >= 2, 'both seating groups have middle meshes')
+  assert.ok(middle.calls < all.length && middle.calls > 0)
+  const triangles = (list: Mesh[]) =>
+    list.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? 0) / 3, 0)
+  const hidden = all.filter((mesh) => mesh.parent?.name === 'PassengersB')
+  assert.equal(middle.triangles, triangles(all) - triangles(hidden))
+  // Before the detail file arrives, full costs what stands in for it.
+  assert.deepEqual(car.cost('full'), middle)
+  car.graft(await stockFile('daycoach-detail.glb'))
+  assert.ok(car.cost('full').triangles > middle.triangles * 3)
+  assert.ok(car.cost('far').triangles < middle.triangles)
+  car.dispose()
+})
