@@ -1,4 +1,4 @@
-# Lichtensee and Wintertal villages
+# Village kit
 
 The [scenery kit](../src/village/index.ts) builds static Three.js models in prototype metres. The editor stores plain placements. Resolve ground elevation and any lift before passing the final world coordinates to the kit. Local Y is up, the main doorway faces +Z and yaw is in radians about +Y. The postal van faces +X. The centre of the building walls sets the horizontal origin.
 
@@ -31,14 +31,44 @@ village.setNight(0.8)
 | traveler | 1 × 0.7 × 1.8 |
 | luggage | 1.2 × 0.8 × 0.5 |
 | fence | 4 × 0.4 × 1.2 |
+| camphouse | 7.1 × 11.6 × 7.1 |
+| store | 7.8 × 14.6 × 8.3 |
+| chapel | 7.6 × 17.2 × 16.1 |
 
 For the straight platform road at z = 64, the deck edge is z = 61.8, 2.2 m from the rail centre. Repeat modules every 12 m. The 16 × 7.8 m station wall meets the back edge of the deck. The canopy extends to local z = 6.85. Place the station and loose platform props 0.4 m above the module origin. With the field 0.51 m below the running surface, the station and platform masonry extend 1.1 m and 0.65 m below their respective origins. The other houses have about 0.55 m of buried footing and need level sites.
 
 The kit combines geometry by finish in 128 m cells. All cells share materials. The 40 village placements in the original Lichtensee layout use 178,102 triangles, 46 batches before culling and 13.22 MiB of geometry buffers. The daylight setting hides the glow batch. Night blend is clamped to 0–1 and changes selected windows, lamps, floor pools, signs and dials without adding lights. Clocks and timetable are static scenery. Window reflections are painted into the glass map. The producer supplies the environment, terrain, rail infrastructure and moving train.
 
+## Laurel Gap
+
+The three coal town buildings face +Z. [Field](../src/world/field.ts) grades a level site under each, including the porch and front steps. The company house stands on stone piers that reach 0.78 m below grade. At scale 1 the stairs end at z = 5.70 m for the deepest porch, 7.25 m for the store and 8.56 m for the chapel. To line up a street, set the wall centres back by those distances. The buildings remain in preview until the expansion opens.
+
+The house seed picks a paint scheme, a narrow stoop or one of two full porches, tin colour and window curtains. Seeds 1–3 show all three porches. The store has a loading porch, a brick parapet and a roof that drains to the yard. The chapel has a white clapboard nave, board-and-batten gables and a louvred tower. Window glass uses painted reflections in daylight. After dusk the rooms atlas lights selected windows without adding lights.
+
+| Building | Vertices, including contact shadows | Station equivalents (54,000 vertices each) |
+| --- | ---: | ---: |
+| Company house | 10,176 to 11,080 | 0.2052 with close-set balusters |
+| Company store | 18,767 | 0.3475 |
+| Clapboard chapel | 24,800 | 0.4593 |
+
+The editor charges the highest measured count for each kind. [Coal town tests](../test/coal-town.test.ts) check the weights against the actual buffers, including transparent faces. For review, run `node scripts/review-shots.mjs webkit --world bench --label k2` and repeat for `--world twin`. Keep the results in ignored `output/review/`.
+
+### Appalachian finishes
+
+[Workshop](../src/village/workshop.ts) batches each finish per cell. Only placements using these finishes request their maps. Apply vertex tints to the neutral stock. Dimensions below are in metres at scale 1.
+
+| Finish | Use |
+| --- | --- |
+| `brick` | A 3.52 m square with 44 running-bond courses and 16 bricks across. Each brick and joint spans 22 × 8 cm. Keep V continuous across separate wall bands. The relief map loads with the colour map. |
+| `timber` | 3.6 × 1.8 m. Grain runs along U. Boxes and applied trim vary the cut and orient the grain along their long dimension in the wall plane. `b.dressed('timber', tint, x, y, z, length, height, depth)` cuts a chamfer along X. Pass `false` as the last argument to omit buried ends. It also accepts `lime` and `tin`. |
+| `clapboard` | Use `b.clapboards(tint, width, base, eave)` on the +Z face of the wall. Sixteen courses per 4.8 × 2.56 m sample, with a 26 mm projection at each lap. Window glass and casing must clear the lap. |
+| `tin` | Zinc sheet and relief, 4 × 4 m. `b.tinRoof(tint, width, run, drop)` starts at the local ridge and falls towards +Z. The seams follow the slope and are about 50 cm apart. |
+| `panes` | `b.glass(x, y, z, w, h, slot, 'panes')` reflects wooded ridges. Slot 0 stays dark and 1–3 have different curtains. Pass `undefined` for a seeded choice. |
+| `signs` | Import `lettering` from the workshop and pass its UVs to `b.panel('signs', 0xffffff, x, y, z, w, h, lettering('depot'))`. The atlas has `depot` (Laurel Gap), `freight`, `tickets`, `road` (Ridge & Hollow R.R.), `railroad` and `crossing` for the two crossbuck arms. The buildings use `coal`, `store`, `open` and `chapel`. |
+
 ## Sources and local inspection
 
-Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned Manrope variable font under its [SIL OFL licence](../public/notices/manrope.txt). Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twelve local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
+Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned [Manrope](../public/notices/manrope.txt) and [Oswald](../public/notices/oswald.txt) fonts under the SIL OFL. Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twenty local WebP maps under `public/village`. Add `--appalachian` to write only the eight Laurel Gap maps (518,030 bytes together). Chromium revisions can change encoded bytes. The Alpine preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
 
 The [WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
 
