@@ -146,11 +146,11 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
 export const STRUCTURE_COST: Readonly<Record<Structure, number>> = { ground: 1, tunnel: 2, bridge: 4 }
 
-/** Weighted metres for each metre of bridge, by style. The timber weight is provisional. */
+/** Weighted metres for each metre of bridge, by style. */
 export const BRIDGE_COST: Readonly<Record<BridgeStyle, number>> = {
   arch: 4,
   steel: 4, // 215.43 vertices/m at 25 m high, against 236.91 for the arch.
-  timber: 5,
+  timber: 6, // 338.91 vertices/m at 12 m high, against 236.91 for the arch.
 }
 
 /** A layout file or object that cannot be used. The message is written for people. */
