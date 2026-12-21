@@ -313,7 +313,8 @@ function hollowGround(maps: Maps, seed: number) {
       sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
       sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
       sand=mix(sand,${rgb(0x8c867a)},(1.-smoothstep(.03,.12,bed.r)));
-      sand*=mix(1.,detail,.75)*(.9+.2*broad.b);
+      // A little greyer than the palette, so the warm key light lands on buff, not orange.
+      sand=mix(vec3(dot(sand,${LUMA})),sand,.8)*mix(1.,detail,.75)*(.9+.2*broad.b);
       // Blocky joints at right angles to the bedding, offset from one bed to the next. Massive
       // beds show none.
       float spacing=1.6+2.2*fract(id*57.13);

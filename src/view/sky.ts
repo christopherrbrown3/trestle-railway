@@ -88,10 +88,10 @@ const autumn = [
     at: GOLDEN_HOUR,
     rise: Math.tan((10 * PI) / 180),
     sun: 0xffcc96,
-    sunlight: 3.35,
+    sunlight: 3.9,
     sky: 0x9ba3c6,
     ground: 0x86684a,
-    fill: 1.55,
+    fill: 1.4,
     haze: 0xbcb4b6,
     water: 0xffd8b2,
     zenith: 0x7f9fc9,
@@ -100,7 +100,7 @@ const autumn = [
     glow: 0xb77a42,
     ridge: 1,
     ibl: 0.5,
-    exposure: 1.2,
+    exposure: 1.15,
   },
   {
     at: 1,
@@ -142,10 +142,10 @@ const autumn = [
     at: 2,
     rise: 0.93,
     sun: 0x9aaacc,
-    sunlight: 0.16,
+    sunlight: 0.2,
     sky: 0x2c3550,
     ground: 0x18140f,
-    fill: 0.26,
+    fill: 0.36,
     haze: 0x0c1018,
     water: 0x252c3c,
     zenith: 0x04070e,
@@ -153,7 +153,7 @@ const autumn = [
     away: 0x0b0f1a,
     glow: 0x000000,
     ridge: 0.07,
-    ibl: 0.03,
+    ibl: 0.045,
     exposure: 0.96,
   },
 ] as const
@@ -231,6 +231,9 @@ const GRADIENT = /* glsl */ `
     c=layer(c,d.y,crest.z,ridgeC,rim,aa);
     c=layer(c,d.y,crest.y,ridgeB,rim,aa);
     c=layer(c,d.y,crest.x,ridgeA,rim,aa);
+    // The nearest ridge is forest in shadow. It deepens toward its foot instead of fading
+    // into a wall of haze below the horizon.
+    c=mix(c,ridgeA*.5,1.-smoothstep(-.06,crest.x,d.y));
     return c;
   }`
 
@@ -336,6 +339,7 @@ export function ridgePanorama(crests = ridgeline(), width = 512) {
         if (y >= crest) continue
         const fog = smooth(crest, crest - 0.05, y) * 0.3
         c.copy(lerp(tones[k], rim, fog))
+        if (k === 0) c.lerp(tones[0].clone().multiplyScalar(0.5), smooth(crest, -0.06, y))
       }
       c.lerp(earth, smooth(0, -0.2, y))
       const o = (j * width + i) * 4
