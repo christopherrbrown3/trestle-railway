@@ -132,8 +132,8 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   luggage: 0.011,
   fence: 0.011,
   // Caps for the Appalachian buildings. Each kit pull request measures its model and lowers its own.
-  depot: 1,
-  tipple: 0.85,
+  depot: 52192 / 54000,
+  tipple: 18384 / 54000,
   chapel: 24800 / 54000,
   store: 18767 / 54000,
   camphouse: 11080 / 54000,
@@ -146,11 +146,11 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
 export const STRUCTURE_COST: Readonly<Record<Structure, number>> = { ground: 1, tunnel: 2, bridge: 4 }
 
-/** Weighted metres for each metre of bridge, by style. The steel and timber weights are provisional. */
+/** Weighted metres for each metre of bridge, by style. */
 export const BRIDGE_COST: Readonly<Record<BridgeStyle, number>> = {
   arch: 4,
-  steel: 4,
-  timber: 5,
+  steel: 4, // 215.43 vertices/m at 25 m high, against 236.91 for the arch.
+  timber: 6, // 338.91 vertices/m at 12 m high, against 236.91 for the arch.
 }
 
 /** A layout file or object that cannot be used. The message is written for people. */

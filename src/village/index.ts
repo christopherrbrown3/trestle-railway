@@ -1,4 +1,5 @@
 import { Group } from 'three'
+import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { camphouse } from './appalachian/camphouse.ts'
 import { chapel } from './appalachian/chapel.ts'
 import { crossbuck } from './appalachian/crossbuck.ts'
@@ -7,7 +8,7 @@ import { mailcart } from './appalachian/mailcart.ts'
 import { signal } from './appalachian/signal.ts'
 import { store } from './appalachian/store.ts'
 import { tank } from './appalachian/tank.ts'
-import { tipple } from './appalachian/tipple.ts'
+import { mountTipples, tipple } from './appalachian/tipple.ts'
 import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
@@ -64,8 +65,8 @@ export const villageFootprints = {
   fence: { width: 4, depth: 0.4, height: 1.2 },
   depot: {
     width: 36,
-    depth: 11,
-    height: 8,
+    depth: 17.8,
+    height: 10.2,
   },
   tipple: {
     width: 14,
@@ -113,14 +114,24 @@ export const villageFootprints = {
 // loads share their buffers, while each village keeps its own night controls.
 type Block = { batch: ReturnType<Workshop['finish']>; users: number }
 const built = new Map<string, Block>()
-export function createVillage(placements: readonly VillagePlacement[], winter = false) {
+export function createVillage(
+  placements: readonly VillagePlacement[],
+  winter = false,
+  loader: GLTFLoader | null = null,
+) {
   const root = new Group()
   root.name = winter ? 'Wintertal' : 'Lichtensee'
   const paints = new Paints()
   const b = new Workshop(winter)
   // Spatial batches keep unseen neighbourhoods cullable while sharing materials across the scene.
   const blocks = new Map<string, VillagePlacement[]>()
+  const tipples: VillagePlacement[] = []
   for (const p of placements) {
+    // Until T13 supplies the shared decoder-ready loader, batch the stand-in as usual.
+    if (loader && p.kind === 'tipple') {
+      tipples.push(p)
+      continue
+    }
     const key = `${Math.round(p.x / 128)},${Math.round(p.z / 128)}`
     let block = blocks.get(key)
     if (!block) {
@@ -136,7 +147,21 @@ export function createVillage(placements: readonly VillagePlacement[], winter = 
     if (!entry) {
       for (const { kind, x, y, z, yaw = 0, seed = 1, scale = 1 } of block) {
         b.reseed(seed)
-        b.at(x, y, z, yaw, () => models[kind](b), 0, 0, scale)
+        b.at(
+          x,
+          y,
+          z,
+          yaw,
+          () => {
+            if (kind === 'camphouse' || kind === 'store' || kind === 'chapel') {
+              const { width, depth } = villageFootprints[kind]
+              b.onPad(width / 2, depth / 2, () => models[kind](b))
+            } else models[kind](b)
+          },
+          0,
+          0,
+          scale,
+        )
       }
       entry = { batch: b.finish(), users: 0 }
       built.set(key, entry)
@@ -145,12 +170,18 @@ export function createVillage(placements: readonly VillagePlacement[], winter = 
     occupied.set(key, entry)
     b.mount(root, paints, entry.batch)
   }
+  const plant = loader && tipples.length ? mountTipples(root, tipples, loader) : undefined
+  if (plant) paints.pending.push(plant.ready)
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
-    setNight: (blend: number) => paints.setNight(blend),
+    setNight(blend: number) {
+      paints.setNight(blend)
+      plant?.setNight(blend)
+    },
     dispose() {
       root.removeFromParent()
+      plant?.dispose()
       for (const [key, entry] of occupied) {
         if (--entry.users === 0) {
           built.delete(key)

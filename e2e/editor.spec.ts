@@ -114,3 +114,270 @@ test('the selected object is inspected, turned, copied and removed', async ({ pa
   await expect(page.locator('.ed-head')).toBeHidden()
   expect(errors).toEqual([])
 })
+
+type Inside = {
+  game: {
+    layout: {
+      land: string
+      network: { tracks: { id: string; structure: string; style?: string }[] }
+    }
+    replace(layout: unknown): Promise<boolean>
+  }
+  editor: { kind: string; loaded(build: boolean): void }
+}
+const kind = (page: Page) => page.evaluate(() => (window.trestle as unknown as Inside).editor.kind)
+const tracks = (page: Page) =>
+  page.evaluate(() => (window.trestle as unknown as Inside).game.layout.network.tracks)
+const notices = (page: Page) =>
+  page.evaluate(() => (window as unknown as { notices: string[] }).notices.slice())
+const themes = (page: Page) => page.getByRole('group', { name: 'Scenery theme' })
+const styles = (page: Page) => page.getByRole('group', { name: 'Bridge style' })
+
+/** Zoom in until two board points are at least this many pixels apart, beyond the pick radius. */
+async function spread(
+  page: Page,
+  a: [number, number, number],
+  b: [number, number, number],
+  px: number,
+) {
+  for (let i = 0; i < 16; i++) {
+    const [ax, ay] = await at(page, ...a)
+    const [bx, by] = await at(page, ...b)
+    if (Math.hypot(ax - bx, ay - by) >= px) return
+    await page.keyboard.press('=')
+    await frames(page, 4)
+  }
+  throw new Error('The view did not zoom in far enough.')
+}
+
+/** Drag a straight from one board point to another with the Track tool. */
+async function lay(page: Page, from: [number, number, number], to: [number, number, number]) {
+  const [ax, ay] = await at(page, ...from)
+  const [bx, by] = await at(page, ...to)
+  await page.mouse.move(ax, ay)
+  await page.mouse.down()
+  await page.mouse.move(bx, by, { steps: 8 })
+  await page.mouse.up()
+  await idle(page)
+}
+
+test('the scenery tray switches theme without changing the chosen kind', async ({ page, errors }) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  // A blank board is plain land, which opens on the Alpine theme.
+  await expect(themes(page).getByRole('button')).toHaveText(['Alpine', 'Appalachian'])
+  await expect(themes(page).getByRole('button', { name: 'Alpine' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  const shelf = page.locator('.ed-shelf')
+  await expect(shelf.locator('[data-action=ed-kind-pine]')).toBeVisible()
+  await expect(shelf.locator('[data-action=ed-kind-oak]')).toHaveCount(0)
+  // Shared kinds close their group: the shrub follows the boulder.
+  await expect(shelf.getByRole('group', { name: 'trees' }).getByRole('button')).toHaveText([
+    'Pine',
+    'Larch',
+    'Birch',
+    'Boulder',
+    'Shrub',
+  ])
+
+  await shelf.locator('[data-action=ed-kind-chalet]').click()
+  await themes(page).getByRole('button', { name: 'Appalachian' }).click()
+  await expect(themes(page).getByRole('button', { name: 'Appalachian' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(shelf.locator('[data-action=ed-kind-oak]')).toBeVisible()
+  await expect(shelf.locator('[data-action=ed-kind-pine]')).toHaveCount(0)
+  await expect(shelf.locator('[data-action=ed-kind-fence]')).toBeVisible()
+  await expect(shelf.locator('[aria-pressed=true]')).toHaveCount(0)
+  expect(await kind(page)).toBe('chalet')
+
+  // The sheet has plates only for the first seventeen kinds, so the new ones keep their marks.
+  await expect(page.locator('#workshop')).toHaveAttribute('data-plates', 'ready')
+  await expect(shelf.locator('[data-action=ed-kind-oak] .ed-mark')).toBeVisible()
+  await expect(shelf.locator('[data-action=ed-kind-fence] .ed-mark')).toBeHidden()
+  const plate = (action: string) =>
+    shelf.locator(`[data-action=${action}]`).evaluate((b) => getComputedStyle(b, '::before').display)
+  expect(await plate('ed-kind-fence')).not.toBe('none')
+  expect(await plate('ed-kind-oak')).toBe('none')
+
+  await shelf.locator('[data-action=ed-kind-oak]').click()
+  await themes(page).getByRole('button', { name: 'Alpine' }).click()
+  expect(await kind(page)).toBe('oak')
+  await expect(shelf.locator('[data-action=ed-kind-chalet]')).toHaveAttribute('aria-pressed', 'false')
+
+  // An Appalachian layout opens the tray on its own theme.
+  await page.evaluate(async () => {
+    const { game, editor } = window.trestle as unknown as Inside
+    await game.replace({ ...structuredClone(game.layout), land: 'appalachian' })
+    editor.loaded(true)
+  })
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await expect(themes(page).getByRole('button', { name: 'Appalachian' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(errors).toEqual([])
+})
+
+test('the keyboard reaches the theme control, the shelf and the bridge styles in order', async ({
+  page,
+  errors,
+}) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  const alpine = themes(page).getByRole('button', { name: 'Alpine' })
+  const appalachian = themes(page).getByRole('button', { name: 'Appalachian' })
+  await alpine.focus()
+  await page.keyboard.press('Tab')
+  await expect(appalachian).toBeFocused()
+  // The control keeps focus through the redrawn tray, and the shelf follows it.
+  await page.keyboard.press('Enter')
+  await expect(appalachian).toHaveAttribute('aria-pressed', 'true')
+  await expect(appalachian).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('[data-action=ed-kind-oak]')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-action=ed-kind-oak]')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Shift+Tab')
+  await expect(appalachian).toBeFocused()
+
+  await page.getByRole('button', { name: /^Track/ }).click()
+  await expect(styles(page)).toHaveCount(0)
+  const bridge = page.locator('[data-action=ed-structure-bridge]')
+  await bridge.focus()
+  await page.keyboard.press('Enter')
+  await expect(bridge).toBeFocused()
+  await expect(styles(page).getByRole('button')).toHaveText(['Arch', 'Steel', 'Timber'])
+  await page.keyboard.press('Tab')
+  await expect(page.locator('[data-action=ed-structure-tunnel]')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('[data-action=ed-style-arch]')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-action=ed-style-steel]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-action=ed-style-steel]')).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+test('bridge styles are chosen in Track and Select, and Select shows the bridge note', async ({
+  page,
+  errors,
+}) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Track/ }).click()
+  await page.locator('[data-action=ed-structure-bridge]').click()
+  await expect(page.locator('[data-action=ed-style-arch]')).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('[data-action=ed-style-steel]').click()
+  // Six metres apart must be well past the 22 px pick radius, or the second line joins the first.
+  await spread(page, [0, 5, -10], [0, 5, -16], 70)
+  await frames(page, 10)
+  await lay(page, [-30, 5, -10], [30, 5, -10])
+  expect(await tracks(page)).toMatchObject([{ structure: 'bridge', style: 'steel' }])
+
+  // Ground track six metres away needs no note, but as a bridge it is too close to the first.
+  await page.locator('[data-action=ed-structure-ground]').click()
+  await expect(styles(page)).toHaveCount(0)
+  await lay(page, [-30, 5, -16], [30, 5, -16])
+  const laid = await tracks(page)
+  expect(laid).toHaveLength(2)
+  expect(laid[1]).toEqual(expect.objectContaining({ structure: 'ground' }))
+  expect(laid[1].style).toBeUndefined()
+
+  await page.getByRole('button', { name: /^Select/ }).click()
+  const mid = await page.evaluate(() => {
+    const { nodes, tracks } = (
+      window.trestle.game.layout as unknown as {
+        network: {
+          nodes: { id: string; x: number; y: number; z: number }[]
+          tracks: { a: string; b: string }[]
+        }
+      }
+    ).network
+    const ends = [tracks[1].a, tracks[1].b].map((id) => nodes.find((n) => n.id === id))
+    const [a, b] = ends as { x: number; y: number; z: number }[]
+    return [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2] as const
+  })
+  const [sx, sy] = await at(page, ...mid)
+  await page.mouse.click(sx, sy)
+  await expect(page.locator('.ed-head h3')).toHaveText('Straight track')
+  await expect(styles(page)).toHaveCount(0)
+  const before = (await notices(page)).length
+  await page.locator('[data-action=ed-set-bridge]').click()
+  await idle(page)
+  // The note is soft: the bridge is built, and Select says why it may clash, as Track does.
+  await expect
+    .poll(async () => (await notices(page)).slice(before).join('\n'))
+    .toContain('Bridge tracks are less than 8 m apart')
+  expect((await tracks(page))[1]).toEqual(expect.objectContaining({ structure: 'bridge' }))
+  await expect(page.locator('.ed-head p')).toContainText('arch bridge')
+  await expect(page.locator('[data-action=ed-restyle-arch]')).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('[data-action=ed-restyle-timber]').click()
+  await idle(page)
+  expect((await tracks(page))[1]).toMatchObject({ structure: 'bridge', style: 'timber' })
+  await expect(page.locator('.ed-head p')).toContainText('timber bridge')
+
+  // Arch is the absent style, and leaving the bridge drops the style with it.
+  await page.locator('[data-action=ed-restyle-arch]').click()
+  await idle(page)
+  expect((await tracks(page))[1].style).toBeUndefined()
+  await page.locator('[data-action=ed-restyle-steel]').click()
+  await idle(page)
+  await page.locator('[data-action=ed-set-tunnel]').click()
+  await idle(page)
+  expect((await tracks(page))[1]).toMatchObject({ structure: 'tunnel' })
+  expect((await tracks(page))[1].style).toBeUndefined()
+  await expect(styles(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('every tray control is at least 44 px on a coarse pointer', async ({ page, errors }) => {
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    const small = () =>
+      page.locator('.ed-tray button').evaluateAll((buttons) =>
+        buttons
+          .filter((b) => b.getClientRects().length)
+          .map((b) => {
+            const r = b.getBoundingClientRect()
+            return { action: (b as HTMLElement).dataset.action, w: r.width, h: r.height }
+          })
+          .filter((r) => r.w < 44 - 0.01 || r.h < 44 - 0.01),
+      )
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await page.getByRole('button', { name: /^Scenery/ }).click()
+    await expect(themes(page)).toBeVisible()
+    expect(await small()).toEqual([])
+    await themes(page).getByRole('button', { name: 'Appalachian' }).click()
+    await expect(page.locator('[data-action=ed-kind-oak]')).toBeVisible()
+    expect(await small()).toEqual([])
+
+    await page.getByRole('button', { name: /^Track/ }).click()
+    await page.locator('[data-action=ed-structure-bridge]').click()
+    await expect(styles(page)).toBeVisible()
+    expect(await small()).toEqual([])
+
+    // The selected-track detail, with its style picker.
+    const id = await page.evaluate(
+      () => (window.trestle as unknown as Inside).game.layout.network.tracks[0].id,
+    )
+    await page.evaluate((id) => {
+      const editor = window.trestle.editor as unknown as {
+        select(target: { kind: 'track'; id: string }): void
+      }
+      editor.select({ kind: 'track', id })
+    }, id)
+    await page.locator('[data-action=ed-set-bridge]').click()
+    await idle(page)
+    await expect(styles(page)).toBeVisible()
+    expect(await small()).toEqual([])
+    expect(errors).toEqual([])
+  })
+})

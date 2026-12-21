@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { SCENERY } from '../src/editor/scenery.ts'
+import { offered } from '../src/preview.ts'
+import { BRIDGE_STYLES } from '../src/rail/types.ts'
+import {
+  bridgeStyles,
+  GROUPS,
+  landTheme,
+  plateCount,
+  plated,
+  THEMES,
+  type TrayTheme,
+  themeKinds,
+  trayThemes,
+} from '../src/ui/tray-model.ts'
+import { type Kind, LANDS, type Landscape, objects } from '../src/world/types.ts'
+
+// The scenery tray groups kinds by theme. Dev builds, e2e builds and these tests offer every kind;
+// production builds offer only the ready ones, and `offered(..., false)` stands in for them here.
+
+const everything: Kind[] = offered([...objects], (k) => SCENERY[k].ready, true)
+const production: Kind[] = offered([...objects], (k) => SCENERY[k].ready, false)
+const shelf = (palette: readonly Kind[], theme: TrayTheme) =>
+  GROUPS.flatMap((group) => themeKinds(palette, theme, group))
+
+test('the tray lists only the themes that have kinds of their own', () => {
+  assert.deepEqual(trayThemes(everything), ['alpine', 'appalachian'])
+  // The Appalachian kinds stay hidden in production until L2, so only Alpine is offered.
+  assert.deepEqual(trayThemes(production), ['alpine'])
+  // Shared kinds alone make no theme.
+  assert.deepEqual(trayThemes(everything.filter((k) => SCENERY[k].theme === 'shared')), [])
+  // Old West and City have no kinds yet.
+  for (const theme of ['oldwest', 'city'] as const)
+    assert.deepEqual(
+      shelf(everything, theme).filter((k) => SCENERY[k].theme !== 'shared'),
+      [],
+    )
+  assert.deepEqual(Object.keys(THEMES), ['alpine', 'appalachian', 'oldwest', 'city'])
+})
+
+test('each theme shows its own kinds and the shared ones, never another theme’s', () => {
+  for (const theme of trayThemes(everything)) {
+    const kinds = shelf(everything, theme)
+    for (const k of kinds) assert.ok([theme, 'shared'].includes(SCENERY[k].theme), `${theme}: ${k}`)
+    const expected = everything.filter((k) => [theme, 'shared'].includes(SCENERY[k].theme))
+    assert.deepEqual(new Set(kinds), new Set(expected), theme)
+    assert.equal(kinds.length, expected.length, `${theme} lists each kind once`)
+  }
+  assert.ok(shelf(everything, 'appalachian').includes('oak'))
+  assert.ok(!shelf(everything, 'appalachian').includes('pine'))
+  assert.ok(!shelf(everything, 'alpine').includes('oak'))
+  assert.ok(!shelf(production, 'alpine').includes('oak'))
+})
+
+test('shared kinds come at the end of their group in every theme', () => {
+  for (const theme of trayThemes(everything)) {
+    for (const group of GROUPS) {
+      const kinds = themeKinds(everything, theme, group)
+      for (const k of kinds) assert.equal(SCENERY[k].group, group)
+      const first = kinds.findIndex((k) => SCENERY[k].theme === 'shared')
+      if (first < 0) continue
+      assert.ok(
+        kinds.slice(first).every((k) => SCENERY[k].theme === 'shared'),
+        `${theme} ${group}: ${kinds.join(', ')}`,
+      )
+      // Within each part the registry order stands.
+      const order = (list: Kind[]) => list.map((k) => objects.indexOf(k))
+      const sorted = (list: number[]) => [...list].sort((a, b) => a - b)
+      assert.deepEqual(order(kinds.slice(0, first)), sorted(order(kinds.slice(0, first))))
+      assert.deepEqual(order(kinds.slice(first)), sorted(order(kinds.slice(first))))
+    }
+  }
+  assert.deepEqual(themeKinds(everything, 'alpine', 'trees'), [
+    'pine',
+    'larch',
+    'birch',
+    'boulder',
+    'shrub',
+  ])
+  assert.deepEqual(themeKinds(everything, 'appalachian', 'details').slice(-4), [
+    'bench',
+    'traveler',
+    'luggage',
+    'fence',
+  ])
+})
+
+test('the tray opens on the layout’s own theme', () => {
+  const opens = (land: Landscape, themes: TrayTheme[]) => landTheme(land, themes)
+  const both = trayThemes(everything)
+  assert.equal(opens('alpine', both), 'alpine')
+  assert.equal(opens('plain', both), 'alpine')
+  assert.equal(opens('winter', both), 'alpine')
+  assert.equal(opens('appalachian', both), 'appalachian')
+  // A build that does not offer the land's theme opens on the first one it does offer.
+  assert.equal(opens('appalachian', trayThemes(production)), 'alpine')
+  for (const land of Object.keys(LANDS) as Landscape[])
+    assert.ok(both.includes(opens(land, both)), land)
+})
+
+test('a plate beyond the loaded strip falls back to its drawn mark', () => {
+  // public/scenery.png is 2720 × 120: seventeen 160 × 120 plates.
+  assert.equal(plateCount(2720, 120), 17)
+  assert.equal(plateCount(160, 120), 1)
+  assert.equal(plateCount(159, 120), 0)
+  assert.equal(plateCount(0, 0), 0)
+  // K5 widens the strip to every kind, with no change to the tray.
+  assert.equal(plateCount(160 * objects.length, 120), objects.length)
+  assert.ok(plated('pine', 17))
+  assert.ok(plated('fence', 17))
+  assert.ok(!plated('oak', 17))
+  assert.ok(!plated('crossbuck', 17))
+  for (const kind of objects) {
+    assert.equal(plated(kind, 0), false, kind)
+    assert.equal(plated(kind, objects.length), true, kind)
+  }
+})
+
+test('the bridge style picker offers only ready styles', () => {
+  assert.deepEqual(bridgeStyles(true), ['arch', 'steel', 'timber'])
+  assert.deepEqual(
+    bridgeStyles(false),
+    (Object.keys(BRIDGE_STYLES) as (keyof typeof BRIDGE_STYLES)[]).filter(
+      (s) => BRIDGE_STYLES[s].ready,
+    ),
+  )
+  assert.ok(bridgeStyles(false).includes('arch'))
+  // Node tests see everything, as dev builds do.
+  assert.deepEqual(bridgeStyles(), bridgeStyles(true))
+})
