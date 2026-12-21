@@ -219,14 +219,14 @@ const GRADIENT = /* glsl */ `
     float fog=(1.-smoothstep(crest-.05,crest,y));
     return mix(c,mix(tone,mist,fog*.3),inside);
   }
-  vec3 heavens(vec3 d,float aa){
+  vec3 heavens(vec3 d,float u,float aa){
     vec2 flat2=normalize(d.xz+vec2(1e-5));
     float toward=.5+.5*dot(flat2,normalize(sun.xz+vec2(1e-5)));
     vec3 rim=mix(away,horizon,toward*toward);
     vec3 c=mix(rim,zenith,pow(smoothstep(0.,.6,max(d.y,0.)),.55));
     float halo=max(0.,dot(d,sun));
     c+=glow*(.55*pow(halo,8.)+1.2*pow(halo,90.));
-    vec4 crest=texture2D(ridges,vec2(equirectUv(d).x,.5))*${((TOP * PI) / 180).toFixed(6)};
+    vec4 crest=texture2D(ridges,vec2(u,.5))*${((TOP * PI) / 180).toFixed(6)};
     c=layer(c,d.y,crest.w,ridgeD,rim,aa);
     c=layer(c,d.y,crest.z,ridgeC,rim,aa);
     c=layer(c,d.y,crest.y,ridgeB,rim,aa);
@@ -271,9 +271,12 @@ function ridgedSky(ridges: Texture) {
     float sparkle(vec2 uv){return fract(sin(dot(uv,vec2(42.8,87.6)))*756.2);}
     void main(){
      vec3 d=normalize(dir);
-     vec3 c=heavens(d,max(fwidth(d.y),1e-4));
-     vec2 cell=equirectUv(d)*vec2(1600.,800.);
-     c+=smoothstep(.997,.999,sparkle(floor(cell)))*(1.-smoothstep(.07,.5,length(fract(cell)-.5)))*stars*smoothstep(.1,.45,d.y);
+     vec2 uv=equirectUv(d);
+     vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4));
+     if(stars>0.){
+       vec2 cell=uv*vec2(1600.,800.);
+       c+=smoothstep(.997,.999,sparkle(floor(cell)))*(1.-smoothstep(.07,.5,length(fract(cell)-.5)))*stars*smoothstep(.1,.45,d.y);
+     }
      vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x);
      float table=max(smoothstep(.0,.14,-d.y)*room,smoothstep(.035,.165,-d.y));
      c=mix(c,backdrop,table);

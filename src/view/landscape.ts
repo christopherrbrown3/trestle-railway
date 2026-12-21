@@ -250,14 +250,11 @@ function hollowGround(maps: Maps, seed: number) {
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
    varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
    uniform vec4 seam;
-   // Smooth noise in three dimensions. The soil maps are projected onto the ground plane, so
-   // on a cliff they stretch into streaks; the bedding is shaped by this instead.
-   float hash3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-   float noise3(vec3 x){
-    vec3 i=floor(x),f=fract(x);
-    f=f*f*(3.-2.*f);
-    return mix(mix(mix(hash3(i),hash3(i+vec3(1.,0.,0.)),f.x),mix(hash3(i+vec3(0.,1.,0.)),hash3(i+vec3(1.,1.,0.)),f.x),f.y),
-      mix(mix(hash3(i+vec3(0.,0.,1.)),hash3(i+vec3(1.,0.,1.)),f.x),mix(hash3(i+vec3(0.,1.,1.)),hash3(i+1.),f.x),f.y),f.z);
+   // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
+   // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
+   // than hashed noise on a phone.
+   float swell(vec3 p,float k){
+    return .5+.25*(sin(p.x*k+p.z*k*.55+p.y*k*.3+1.7*sin(p.z*k*.74+p.y*k*.4))+sin(p.z*k*.93-p.x*k*.36+1.3*sin(p.x*k*.61-p.y*k*.5)));
    }
   ` +
       program.fragmentShader
@@ -295,50 +292,56 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 rockTex=texture2D(stone,tx).rgb*wh.x+texture2D(stone,ty).rgb*wh.y+texture2D(stone,tz).rgb*wh.z;
     float detail=dot(rockTex,${LUMA})/.073;
     float stoneWeight=1.-smoothstep(.7,.86,g.y+(scrub.g-.55)*.42);
-    // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
-    // little, so they are never level ruled lines.
-    // A face turned along x reads its joints and stains along z, and the other way round.
-    // Both are worked out and blended, so nothing jumps where the face turns.
-    float side=smoothstep(.25,.75,wh.x/max(wh.x+wh.z,.001));
-    float wob=noise3(p*vec3(.025,.05,.025));
-    float wav=noise3(p*vec3(.2,.38,.2)+7.3);
-    float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
-    float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
-    vec4 bed=texture2D(beds,vec2(u,.5));
-    // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
-    float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
-    float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.3,.62,noise3(vec3(p.x*.06,id*23.,p.z*.06)));
-    float tilt=(bed.b*2.-1.)*mix(.35,1.,gap);
-    vec3 sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
-    sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
-    sand=mix(sand,${rgb(0x8c867a)},(1.-smoothstep(.03,.12,bed.r)));
-    sand*=mix(1.,detail,.75)*(.9+.2*broad.b);
-    // Blocky joints at right angles to the bedding, offset from one bed to the next. Massive
-    // beds show none.
-    float spacing=1.6+2.2*fract(id*57.13);
-    vec2 cells=(vec2(p.x,p.z)+(wav-.5)*.5)/spacing+fract(id*93.71)*5.;
-    vec2 seams=min(fract(cells),1.-fract(cells))*spacing;
-    vec2 joints=1.-smoothstep(.01,.045,seams);
-    float present=(1.-bed.g)*step(.38,fract(id*31.7));
-    float joint=mix(joints.x,joints.y,side)*present;
-    // Neighbouring blocks stand a little proud or back of each other and weather differently.
-    vec2 blocks=floor(cells);
-    float block=mix(fract(sin(blocks.x*12.9898+id*78.23)*43758.55),fract(sin(blocks.y*12.9898+id*78.23)*43758.55),side);
-    float groove=mix(sign(fract(cells.x)-.5)*joints.x,sign(fract(cells.y)-.5)*joints.y,side)*present;
-    // Rust and dark seep stains run down from the partings.
-    float streak=sqrt(mix(texture2D(mixedSoil,vec2(p.x*.55,b*.035)).g,texture2D(mixedSoil,vec2(p.z*.55,b*.035)).g,side));
-    float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
-    sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
-    // Recessed shale partings that pinch and swell and close up in places, some deep and
-    // some tight, and the one coal seam that crops out by the tipple.
-    float shale=smoothstep(.12,.88,bed.g+(wob-.5)*.5)*gap;
-    sand=mix(sand,${rgb(0x6f655a)}*(.85+.3*detail),shale);
-    float coal=seam.z>0.?(1.-smoothstep(.11,.17,abs(b-seam.w)))*(1.-smoothstep(seam.z*.55,seam.z,distance(p.xz,seam.xy))):0.;
-    sand=mix(sand,${rgb(0x2a2725)}*(.8+.5*detail),coal);
-    sand*=(1.-.3*max(shale,coal*.6))*(1.-.35*joint)*(1.-.32*(1.-smoothstep(-.9,0.,tilt)))*(.92+.16*block*present);
-    // Moss and leaf litter collect on the ledges.
-    float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
-    sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+    // Rock costs work only where rock shows, which on a forested board is a small share of it.
+    vec3 sand=soilTone;
+    float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
+    if(stoneWeight>.001){
+      // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
+      // little, so they are never level ruled lines.
+      // A face turned along x reads its joints and stains along z, and the other way round.
+      // Both are worked out and blended, so nothing jumps where the face turns.
+      float side=smoothstep(.25,.75,wh.x/max(wh.x+wh.z,.001));
+      float wob=swell(p,.031);
+      float wav=swell(p+7.3,.37);
+      float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
+      float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
+      vec4 bed=textureLod(beds,vec2(u,.5),0.);
+      // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
+      float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
+      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.3,.62,swell(vec3(p.x,id*97.,p.z),.07));
+      tilt=(bed.b*2.-1.)*mix(.35,1.,gap);
+      sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
+      sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
+      sand=mix(sand,${rgb(0x8c867a)},(1.-smoothstep(.03,.12,bed.r)));
+      sand*=mix(1.,detail,.75)*(.9+.2*broad.b);
+      // Blocky joints at right angles to the bedding, offset from one bed to the next. Massive
+      // beds show none.
+      float spacing=1.6+2.2*fract(id*57.13);
+      vec2 cells=(vec2(p.x,p.z)+(wav-.5)*.5)/spacing+fract(id*93.71)*5.;
+      vec2 seams=min(fract(cells),1.-fract(cells))*spacing;
+      vec2 joints=1.-smoothstep(.01,.045,seams);
+      present=(1.-bed.g)*step(.38,fract(id*31.7));
+      joint=mix(joints.x,joints.y,side)*present;
+      // Neighbouring blocks stand a little proud or back of each other and weather differently.
+      vec2 blocks=floor(cells);
+      block=mix(fract(sin(blocks.x*12.9898+id*78.23)*43758.55),fract(sin(blocks.y*12.9898+id*78.23)*43758.55),side);
+      groove=mix(sign(fract(cells.x)-.5)*joints.x,sign(fract(cells.y)-.5)*joints.y,side)*present;
+      // Rust and dark seep stains run down from the partings.
+      float lod=clamp(log2(length(vViewPosition)*.2),1.,7.);
+      float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.55,b*.035),lod).g,textureLod(mixedSoil,vec2(p.z*.55,b*.035),lod).g,side));
+      float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
+      sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
+      // Recessed shale partings that pinch and swell and close up in places, some deep and
+      // some tight, and the one coal seam that crops out by the tipple.
+      float shale=smoothstep(.12,.88,bed.g+(wob-.5)*.5)*gap;
+      sand=mix(sand,${rgb(0x6f655a)}*(.85+.3*detail),shale);
+      float coal=seam.z>0.?(1.-smoothstep(.11,.17,abs(b-seam.w)))*(1.-smoothstep(seam.z*.55,seam.z,distance(p.xz,seam.xy))):0.;
+      sand=mix(sand,${rgb(0x2a2725)}*(.8+.5*detail),coal);
+      sand*=(1.-.3*max(shale,coal*.6))*(1.-.35*joint)*(1.-.32*(1.-smoothstep(-.9,0.,tilt)))*(.92+.16*block*present);
+      // Moss and leaf litter collect on the ledges.
+      float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
+      sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+    }
     vec3 layer=mix(soilTone,sand,stoneWeight);
 
     // Grey-brown cobble bars at the water, a dark wet band at the waterline and the bed below.

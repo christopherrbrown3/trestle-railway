@@ -100,7 +100,7 @@ test('Appalachian ground has its own soil with litter under trees and coal dust 
       '#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>',
   }
   surface.onBeforeCompile(program as never, undefined as never)
-  assert.ok(program.fragmentShader.includes('texture2D(beds'))
+  assert.ok(program.fragmentShader.includes('textureLod(beds'))
   assert.ok(program.uniforms.beds && program.uniforms.seam)
   earth.shade(field)
   const duff = earth.surface.geometry.getAttribute('duff')
