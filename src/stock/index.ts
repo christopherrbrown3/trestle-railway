@@ -83,9 +83,6 @@ export function needsDetail(car: VehicleModel) {
   return !!source && !source.detail && car.levelled && !car.levels().includes('full')
 }
 
-/** Whether a detail file is on its way. */
-export const fetchingDetail = () => fetching
-
 /**
  * Fetch the full level of this car's model, unless another detail file is already loading.
  * Every car of the model grafts it on arrival. If it fails, the middle level stays and the

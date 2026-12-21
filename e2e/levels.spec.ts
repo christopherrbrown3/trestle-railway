@@ -13,6 +13,7 @@ import { expect, frames, test } from './fixture.ts'
 test.setTimeout(240_000)
 
 const NAME = 'Every American car'
+const FINE = 'Every American car at Fine'
 const AMERICAN: Vehicle[] = [
   'northern',
   'northerntender',
@@ -26,8 +27,8 @@ const AMERICAN: Vehicle[] = [
 const DETAIL = ['northern', 'northerntender', 'daycoach', 'observation', 'widecab', 'hopper']
 
 /** Two trains on a standard-gauge oval carry every American vehicle between them. */
-function board(): Layout {
-  const layout: Layout = { ...emptyLayout(NAME), version: 2, gauge: 'standard' }
+function board(name = NAME): Layout {
+  const layout: Layout = { ...emptyLayout(name), version: 2, gauge: 'standard' }
   const loop = addRailTemplate(layout, 'oval')
   placeTrain(layout, loop.spawn, {
     vehicles: ['northern', 'northerntender', 'daycoach', 'observation'],
@@ -65,20 +66,20 @@ type Fetched = { url: string; pictured: boolean; at: number; done?: number }
  * Log every detail file the page fetches, and whether this layout had drawn a picture by then:
  * a real picture, counted by the browser-test build, while the new layout is on the table.
  */
-function logDetails(page: Page) {
+function logDetails(page: Page, layout = NAME) {
   return page.evaluate((name) => {
     const canvas = document.querySelector<HTMLCanvasElement>('#railway') as HTMLCanvasElement
     const game = window.trestle.game as unknown as {
       layout: { name: string }
       film: { draw: (...args: unknown[]) => void }
     }
-    const log = { pictured: false, details: [] as Fetched[] }
+    const log = { name, pictured: false, details: [] as Fetched[] }
     Object.assign(window, { detailLog: log })
     const draw = game.film.draw.bind(game.film)
     game.film.draw = (...args) => {
       const before = canvas.dataset.drawn
       draw(...args)
-      if (game.layout.name === name && canvas.dataset.drawn !== before) log.pictured = true
+      if (game.layout.name === log.name && canvas.dataset.drawn !== before) log.pictured = true
     }
     const original = window.fetch.bind(window)
     window.fetch = (input, init) => {
@@ -102,8 +103,15 @@ function logDetails(page: Page) {
       }
       return response
     }
-  }, NAME)
+  }, layout)
 }
+/** Watch for the first picture of another layout from now on. */
+const watchLayout = (page: Page, name: string) =>
+  page.evaluate((next) => {
+    const log = (window as unknown as { detailLog: { name: string; pictured: boolean } }).detailLog
+    log.name = next
+    log.pictured = false
+  }, name)
 const details = (page: Page) =>
   page.evaluate(() => (window as unknown as { detailLog: { details: Fetched[] } }).detailLog.details)
 
@@ -157,7 +165,8 @@ const setQuality = (page: Page, quality: string) =>
 
 const detailRequests = (seen: Watch) => seen.requests.filter((url) => /-detail\.glb/.test(url))
 
-test('every American vehicle loads through the same-origin decoders, and Economy fetches no detail', {
+// One page for both settings keeps the WebKit smoke job inside its time limit on software WebGL.
+test('every American vehicle loads through same-origin decoders, and only Fine fetches detail, after the first picture', {
   tag: '@smoke',
 }, async ({ page, errors, probe }) => {
   const seen = await watch(page)
@@ -196,51 +205,13 @@ test('every American vehicle loads through the same-origin decoders, and Economy
     expect(seen.requests).toContain(`${origin}/basis/${file}`)
   expect(detailRequests(seen)).toEqual([])
   expect(await details(page)).toEqual([])
-  expect(seen.policy).toEqual([])
-  expect(seen.console).toEqual([])
-  expect(errors).toEqual([])
-})
 
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-
-  test('Auto draws at most middle detail and fetches no detail file', {
-    tag: '@smoke',
-  }, async ({ page, errors }) => {
-    const seen = await watch(page)
-    await page.reload()
-    await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
-    // The emulated device is a phone to the picker: a coarse pointer and a short screen side.
-    expect(
-      await page.evaluate(
-        () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600,
-      ),
-    ).toBe(true)
-    await setQuality(page, 'auto')
-    await logDetails(page)
-    await importBoard(page, board())
-    await frames(page, 8)
-    for (const car of await cars(page)) {
-      expect(car.levels, car.kind).toEqual(['middle', 'far'])
-      expect(car.level, car.kind).not.toBe('full')
-    }
-    expect(detailRequests(seen)).toEqual([])
-    expect(await details(page)).toEqual([])
-    expect(seen.policy).toEqual([])
-    expect(seen.console).toEqual([])
-    expect(errors).toEqual([])
-  })
-})
-
-test('a laptop setting fetches the detail files after the first picture, one at a time', {
-  tag: '@smoke',
-}, async ({ page, errors }) => {
-  const seen = await watch(page)
-  await page.reload()
-  await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
+  // A laptop setting: clear the table of American stock, choose Fine, then open the stock again.
+  // Its detail files come after the layout's first picture, one at a time.
+  await importBoard(page, { ...emptyLayout('Empty yard'), version: 2, gauge: 'standard' })
   await setQuality(page, 'fine')
-  await logDetails(page)
-  await importBoard(page, board())
+  await watchLayout(page, FINE)
+  await importBoard(page, board(FINE))
   await expect
     .poll(async () => (await details(page)).filter((item) => item.done).length, {
       timeout: 180_000,
@@ -271,6 +242,35 @@ test('a laptop setting fetches the detail files after the first picture, one at 
   expect(seen.policy).toEqual([])
   expect(seen.console).toEqual([])
   expect(errors).toEqual([])
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('Auto draws at most middle detail and fetches no detail file', async ({ page, errors }) => {
+    const seen = await watch(page)
+    await page.reload()
+    await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
+    // The emulated device is a phone to the picker: a coarse pointer and a short screen side.
+    expect(
+      await page.evaluate(
+        () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600,
+      ),
+    ).toBe(true)
+    await setQuality(page, 'auto')
+    await logDetails(page)
+    await importBoard(page, board())
+    await frames(page, 8)
+    for (const car of await cars(page)) {
+      expect(car.levels, car.kind).toEqual(['middle', 'far'])
+      expect(car.level, car.kind).not.toBe('full')
+    }
+    expect(detailRequests(seen)).toEqual([])
+    expect(await details(page)).toEqual([])
+    expect(seen.policy).toEqual([])
+    expect(seen.console).toEqual([])
+    expect(errors).toEqual([])
+  })
 })
 
 test('a detail file that fails leaves the middle level, a console warning and no error sheet', async ({
