@@ -1,10 +1,3 @@
-import { NodeIO } from '@gltf-transform/core'
-import {
-  EXTMeshoptCompression,
-  KHRMeshQuantization,
-  KHRTextureBasisu,
-} from '@gltf-transform/extensions'
-import { MeshoptDecoder } from 'meshoptimizer'
 import type { Mesh, Object3D } from 'three'
 import { starterTrain } from '../src/editor/trains.ts'
 import { encodeLayout } from '../src/library/index.ts'
@@ -14,23 +7,7 @@ import { expect, frames, test } from './fixture.ts'
 
 test.setTimeout(180_000)
 
-// Until T13 gives the stock loader packed-file support, serve B5's actual
-// loaded hopper rig and middle geometry unpacked in memory, without its map.
-// Leave the tipple on the normal village path, which builds the stand-in
-// until the shared decoder-ready loader is available.
-async function hopperFixture() {
-  await MeshoptDecoder.ready
-  const io = new NodeIO()
-    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
-    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
-  const doc = await io.read('public/stock/hopper.glb')
-  const root = doc.getRoot()
-  for (const n of root.listNodes()) if (n.getName().endsWith('_Far')) n.dispose()
-  for (const t of root.listTextures()) t.dispose()
-  for (const e of root.listExtensionsUsed())
-    if (e.extensionName !== 'KHR_mesh_quantization') e.dispose()
-  return Buffer.from(await io.writeBinary(doc))
-}
+// B5's loaded hopper and B6's tipple both load packed, through the app's own decoders.
 
 test('place a canopied depot and run a loaded coal hopper through the loading road', async ({
   page,
@@ -52,10 +29,6 @@ test('place a canopied depot and run a loaded coal hopper through the loading ro
   }
   board.trains.push(
     starterTrain(board, { track: 'siding', s: 126, dir: 1 }, { vehicles: ['diesel', 'hopper'] }),
-  )
-  const body = await hopperFixture()
-  await page.route('**/stock/hopper.glb', (route) =>
-    route.fulfill({ contentType: 'model/gltf-binary', body }),
   )
   const layout = () => page.evaluate(() => window.trestle.game.layout as unknown as Layout)
   let requests = 0
@@ -95,8 +68,8 @@ test('place a canopied depot and run a loaded coal hopper through the loading ro
   expect(station.z + 8.9).toBeCloseTo(-2 - 1.75)
   expect(mill.z).toBeCloseTo(14)
   expect(mill.lift).toBeCloseTo(0.51)
-  // Check the actual scenery in the scene, including the stand-in's two
-  // rows of concrete caps when no loader has been supplied.
+  // Check the actual scenery in the scene: B6's model, or the stand-in's two rows of concrete
+  // caps if the model were missing.
   const plant = await page.evaluate(({ x, z }) => {
     const { scene } = window.trestle.game as unknown as { scene: Object3D }
     if (scene.getObjectByName('Tipple_Satin_Mid')) return 'asset'
@@ -110,8 +83,8 @@ test('place a canopied depot and run a loaded coal hopper through the loading ro
     }
     return feet.size === 2 ? 'stand-in' : 'missing'
   }, mill)
-  expect(requests).toBeLessThanOrEqual(1)
-  expect(plant).toBe(requests ? 'asset' : 'stand-in')
+  // One request for the tipple, through the shared loader, across both edits.
+  expect({ plant, requests }).toEqual({ plant: 'asset', requests: 1 })
   await page.getByRole('button', { name: 'Run trains' }).click()
   const crossing = await page.evaluate((x) => {
     const game = window.trestle.game as unknown as {
