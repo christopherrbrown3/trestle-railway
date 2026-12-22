@@ -24,6 +24,9 @@ These are the core references for the Appalachian expansion. The [Laurel Gap loo
 | [Copper Creek Viaduct](https://www.american-rails.com/copper-creek-viaduct.html) | A regional steel trestle viaduct: towers of battered legs over a river, alternating tower and deck spans. |
 | [Sideling Hill road cut](https://mgs.md.gov/geology/geology_tour/sideling_hill_detail.html) | Bedded sandstone and shale in a cut. Vary bed thickness and recess the shale under lit ledges. |
 | [Fall colours in the Smokies](https://www.nps.gov/grsm/planyourvisit/fallcolor.htm) · [mountain laurel](https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=52) | Colour by species and elevation, in drifts. Dark evergreen thickets under the hardwoods. |
+| [Breaks Interstate Park](https://en.wikipedia.org/wiki/Breaks_Interstate_Park) · [New River Gorge](https://www.nps.gov/neri/index.htm) | The layout's plan: a railroad sharing a deep gorge with its river, low beside the water, with a tunnel through the wall and cliffs at the rim. |
+| [Lynch Historic District](https://en.wikipedia.org/wiki/Lynch_Historic_District) | Company houses in rows on terraces cut into the hillside, one plan varied in small ways, with the store at the foot of the town. |
+| [Hinton C&O passenger depot](https://sah-archipedia.org/node/22759) | A brick depot under deep canopies facing the main line, with the town climbing the slope above it. Laurel Gap puts the depot across the double track from its town. |
 
 ## Acceptance at the table
 

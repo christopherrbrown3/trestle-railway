@@ -18,7 +18,7 @@ import { PIECE_COST } from '../src/library/layout.ts'
 import { GAUGES, type Gauge, RailGraph } from '../src/rail/index.ts'
 import { createVillage, villageFootprints } from '../src/village/index.ts'
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
-import { laurelgap } from '../src/world/laurelgap.ts'
+import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
 
 function near(a: number, b: number, epsilon = 0.0001) {
@@ -31,8 +31,12 @@ function line(layout: Layout, z: number, skew = 0) {
     layout.network.nodes.push({ id: id + sign, x: sign * 95, y: 5.51, z: z + sign * skew })
   layout.network.tracks.push({ id, a: `${id}-1`, b: `${id}1`, structure: 'ground' })
 }
+/** A flat 5 m standard-gauge board, as T1's Laurel Gap stub was before L1 shaped the valley. */
+function flat(): Layout {
+  return { ...emptyLayout('Site'), version: 2, gauge: 'standard', width: 600, depth: 420 }
+}
 function site(gauge: Gauge, skew = 0, adjacent?: number) {
-  const layout = laurelgap()
+  const layout = flat()
   layout.gauge = gauge
   line(layout, 0, skew)
   if (adjacent !== undefined) line(layout, adjacent, skew)
@@ -209,7 +213,7 @@ test('the canopy spans 36 m, stays behind the running clearance and fits the mea
 
 test('a ground-level Appalachian contact shadow ends on the graded pad even on a steep slope', () => {
   for (const kind of ['camphouse', 'store', 'chapel'] as const) {
-    const l = laurelgap()
+    const l = flat()
     l.strokes.push({ x: -6, z: 0, radius: 16, delta: 15 })
     const graph = new RailGraph(l.network)
     for (const yaw of [0, 0.51]) {

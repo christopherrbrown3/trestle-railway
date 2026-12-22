@@ -17,7 +17,7 @@ import { RailGraph } from '../src/rail/index.ts'
 import { STRATA, strata, strataMap, topography } from '../src/view/landscape.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { Field } from '../src/world/field.ts'
-import { laurelgap } from '../src/world/laurelgap.ts'
+import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Landscape, Layout, Placement } from '../src/world/types.ts'
 
 const maps = Object.fromEntries(
@@ -40,7 +40,15 @@ const maps = Object.fromEntries(
  * with no model yet, as on the twin before K1.
  */
 function hollow(land: Landscape) {
-  const layout: Layout = { ...laurelgap(), land, width: 120, depth: 80 }
+  // A plain standard-gauge board, as T1's Laurel Gap stub was before L1 built the layout.
+  const layout: Layout = {
+    ...emptyLayout('Hollow'),
+    version: 2,
+    gauge: 'standard',
+    land,
+    width: 120,
+    depth: 80,
+  }
   for (let x = -55; x <= 55; x += 5)
     layout.strokes.push({ x, z: 0, radius: 12, target: -3, delta: 0 })
   const piece = (kind: Placement['kind'], x: number, z: number, scale = 1): Placement => ({

@@ -18,7 +18,14 @@ const maps = {
   'ballast-n': new Texture(),
 } as Maps
 const atlas = new Texture()
-const board: Layout = { ...emptyLayout(), land: 'appalachian', gauge: 'standard', version: 2 }
+// Appalachian land has Laurel Gap's relief, so level the origin to the plain board's 5 m.
+const board: Layout = {
+  ...emptyLayout(),
+  land: 'appalachian',
+  gauge: 'standard',
+  version: 2,
+  strokes: [{ x: 0, z: 0, radius: 40, target: 5, delta: 0 }],
+}
 const graph = new RailGraph(board.network)
 const ground = new Field(board, graph)
 const piece = (kind: Kind, seed: number, x = 0, z = 0): Placement => ({
@@ -214,4 +221,39 @@ test('2,500 trees stay instanced under the phone ceiling including a full shadow
     if (distance < 10) assert.ok(meshes.some((m) => m.name.endsWith('-near')))
     if (distance > 700) assert.ok(meshes.every((m) => m.name.endsWith('-far')))
   }
+})
+
+test('a thicket in the foreground keeps its detail when trees behind it use up the budget', () => {
+  // Some 200 trees packed 10 to 30 m ahead want more than the 65,000 triangles. Each fills more of
+  // the picture than the laurel 6 m from the camera, which still gets its near model.
+  const trees: Placement[] = []
+  for (let x = -18; x <= 18; x += 1.5)
+    for (let z = 0; z <= 20; z += 1.5)
+      if (Math.abs(x) < 4 + (30 - z) * 0.5)
+        trees.push(piece(['oak', 'maple', 'poplar'][trees.length % 3] as Kind, trees.length, x, z))
+  assert.ok(trees.length > 200)
+  const laurel = piece('laurel', 9001, 0, 34)
+  // A wide stroke levels the whole scene, so the camera stands 2 m above the laurel's ground.
+  const level = new Field(
+    { ...board, strokes: [{ x: 0, z: 20, radius: 200, target: 5, delta: 0 }] },
+    graph,
+  )
+  const lod = woodland(level, [...trees, laurel], maps, atlas)
+  const camera = new PerspectiveCamera(40, 1.6, 0.2, 1550)
+  camera.position.set(0, 7, 40)
+  camera.lookAt(0, 6, 0)
+  camera.updateMatrixWorld()
+  lod.update(camera)
+  const meshes = lod.children.filter(
+    (mesh): mesh is InstancedMesh => mesh.visible && mesh instanceof InstancedMesh,
+  )
+  const count = (pattern: RegExp) =>
+    meshes.filter((m) => pattern.test(m.name)).reduce((n, m) => n + m.count, 0)
+  let triangles = 0
+  for (const mesh of meshes) triangles += ((mesh.geometry.index?.count ?? 0) / 3) * mesh.count
+  assert.ok(triangles <= 65000, `${triangles} triangles`)
+  // The budget ran out: some trees in the picture fall back from their near model.
+  assert.ok(count(/^(oak|maple|poplar)-near$/) > 0)
+  assert.ok(count(/^(oak|maple|poplar)-(middle|far)$/) > 0)
+  assert.equal(count(/^(laurel|rhododendron)-near$/), 1)
 })
