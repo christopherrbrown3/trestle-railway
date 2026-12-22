@@ -1136,8 +1136,8 @@ function sights(layout: Layout): [number, number, number][] {
     const eye = { x: tipple.x + 62 * 0.6, z: tipple.z + 62 * 0.8 }
     // A wedge narrower than the frame, so the knoll's trees frame its edges without hiding the
     // plant, the terraces or the chapel.
-    circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 3, 30))
-    circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 3, 48).slice(0, 18))
+    circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 8, 30))
+    circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 8, 48).slice(0, 18))
   }
   return circles
 }
@@ -1237,14 +1237,15 @@ function grow(layout: Layout): Placement[] {
         (ground(x + 15, z) + ground(x - 15, z) + ground(x, z + 15) + ground(x, z - 15)) / 4 - y
       // Rock shows on the steepest banks and along the ridges, with laurel below the ledges.
       const rock = noise(x / 19 + 3.3, z / 19 - 8.1)
-      if (slope > 1.12 || (ring < -2.5 && rock > 0.72 && slope > 0.3)) {
+      const seen = view[cell(x, z)] < 0
+      if (slope > 1.12 || (!seen && ring < -2.5 && rock > 0.72 && slope > 0.3)) {
         if (room > 1.5 && rng() < 0.55)
           put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.75 + 0.6 * rng())
         else if (room > 1 && slope < 1.3 && rng() < 0.5)
           put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
         continue
       }
-      if (view[cell(x, z)] < 0) {
+      if (seen) {
         if (room < 1) continue
         // Laurel and rhododendron thickets cover the banks in front of a camera, broken by rock.
         if (slope > 0.45 && rng() < 0.15)
