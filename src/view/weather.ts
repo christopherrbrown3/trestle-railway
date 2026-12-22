@@ -12,7 +12,7 @@ import {
 } from 'three'
 import { STOCK, type Vehicle } from '../rail/types.ts'
 import { BEATS_PER_TURN, beatPhase, DRIVER_RADIUS } from '../stock/beat.ts'
-import { clamp, min, random, smooth } from '../world/math.ts'
+import { clamp, min, mix, random, smooth } from '../world/math.ts'
 import type { Quality } from './camera-film.ts'
 import { v } from './parts.ts'
 
@@ -73,8 +73,20 @@ export const STEAM_CAPS = { stack: 96, cocks: 32, whistle: 16 } as const
 export const DIESEL_CAP = 54
 /** The most smoke and steam particles the whole scene holds at once. */
 export const SCENE_CAP = 400
-/** The widest a particle ever draws, in device pixels. */
-export const POINT_CAP = 96
+/** The widest a particle draws, in device pixels: on a phone or in Economy, and on a desktop. */
+export const POINT_CAP = { small: 96, large: 256 } as const
+/**
+ * The size cap for this screen. Close to the lens it decides how full the smoke looks and how
+ * many pixels it blends, so Auto steps it down with its adaptive resolution scale, from 256 px
+ * at full scale to 96 px at the lowest (plan 2.7.4).
+ */
+export function pointCap(quality: Quality, phone: boolean, adaptive = 1) {
+  const { small, large } = POINT_CAP
+  if (phone || quality === 'economy') return small
+  return Math.round(mix(small, large, clamp((adaptive - 0.65) / 0.35)))
+}
+/** How far a size cap lets the smoke open out: 0 at 96 px and 1 at 256 px. */
+const opened = (cap: number) => clamp((cap - POINT_CAP.small) / (POINT_CAP.large - POINT_CAP.small))
 /** No. 241's exhaust outlet in its body's coordinates, for a diesel with no `Exhaust` marker. */
 export const FALLBACK_OUTLET: readonly [number, number, number] = [-0.406, 3.62, 0]
 /** The cylinder cocks stay open for this many metres from a stand, then close over the next. */
@@ -110,8 +122,12 @@ type Style = {
   /** Buoyant rise in m/s², dying away over `liftTau` seconds. */
   lift: number
   liftTau: number
-  /** Side-to-side wandering, in m/s. */
+  /** How fast each puff drifts out of the line it left on, in m/s, so the plume breaks up. */
   swirl: number
+  /** How torn its edge is as it leaves, from 0 for a full billow to 1 for wisps. Age tears it more. */
+  torn: number
+  /** How far it rolls over its life, in radians, one way or the other. */
+  roll: number
   /** How fast the night glow of a particle dies away, in seconds. */
   cool: number
   /** Linear albedo of clean steam and of coal smoke, and the colour of the glow at night. */
@@ -122,31 +138,35 @@ type Style = {
 
 const STACK: Style = {
   start: 1.1,
-  swell: 2.6,
-  tau: 0.8,
-  creep: 0.5,
+  swell: 2.7,
+  tau: 0.7,
+  creep: 0.65,
   fadeIn: 0.03,
   fadeOut: [0.2, 1],
   drag: 2.6,
   lift: 1.2,
   liftTau: 3,
-  swirl: 0.35,
+  swirl: 0.62,
+  torn: 0.12,
+  roll: 2.6,
   cool: 0.6,
-  steam: 0.86,
-  smoke: [0.1, 0.1, 0.11],
+  steam: 0.9,
+  smoke: [0.04, 0.041, 0.045],
   glow: [0.8, 0.5, 0.3],
 }
 const COCKS: Style = {
-  start: 0.35,
-  swell: 2.1,
-  tau: 0.5,
-  creep: 0.5,
+  start: 0.22,
+  swell: 1.9,
+  tau: 0.45,
+  creep: 0.7,
   fadeIn: 0.03,
-  fadeOut: [0.35, 1],
+  fadeOut: [0.15, 1],
   drag: 3.1,
   lift: 0.8,
   liftTau: 1,
-  swirl: 0.25,
+  swirl: 0.5,
+  torn: 0.62,
+  roll: 2.2,
   cool: 0.8,
   steam: 0.9,
   smoke: [0.9, 0.9, 0.9],
@@ -162,7 +182,9 @@ const WHISTLE: Style = {
   drag: 2.5,
   lift: 1.1,
   liftTau: 1,
-  swirl: 0.2,
+  swirl: 0.3,
+  torn: 0.4,
+  roll: 2,
   cool: 0.7,
   steam: 0.92,
   smoke: [0.92, 0.92, 0.92],
@@ -180,6 +202,8 @@ const EXHAUST: Style = {
   lift: 0,
   liftTau: 1,
   swirl: 0.36,
+  torn: 0.2,
+  roll: 1,
   cool: 1,
   steam: 0.5,
   smoke: [0.53, 0.5, 0.46],
@@ -188,26 +212,39 @@ const EXHAUST: Style = {
 
 const vertexShader = /* glsl */ `
 attribute vec4 look;
-attribute float seed;
-uniform float pixels;
+attribute vec4 form;
+uniform float pixels,cap,torn,wear;
 uniform vec3 sunward;
 varying vec4 vLook;
-varying float vSeed;
+varying vec2 vTurn;
+varying vec3 vNoise;
 varying vec3 vSun;
 varying float vScatter;
+varying float vTorn;
 #include <fog_pars_vertex>
 void main(){
   vLook=look;
-  vSeed=seed;
+  // form: a seed, the angle it has rolled through, its age in seconds and its share of life.
+  vTurn=vec2(cos(form.y),sin(form.y));
   if(look.y<=0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=0.;return;}
   vec4 mvPosition=modelViewMatrix*vec4(position,1.);
   float z=max(.3,-mvPosition.z);
   float px=pixels*projectionMatrix[1][1]*.5*look.x/z;
-  gl_Position=projectionMatrix*mvPosition;
   // Close to the lens the cap would draw every puff one size, so each has a cap of its own.
-  gl_PointSize=clamp(px,1.,${POINT_CAP.toFixed(1)}*(.82+.18*fract(seed*7.3)));
+  float size=clamp(px,1.,cap*(.82+.18*fract(form.x*7.3)));
+  gl_PointSize=size;
+  gl_Position=projectionMatrix*mvPosition;
+  // A puff is a ball, not a card: test its depth part of the way toward the lens, so ballast
+  // and rails it rolls over do not slice it along a line.
+  float ball=min(.32*look.x*min(1.,size/px),.5*z);
+  vec4 front=projectionMatrix*(mvPosition+vec4(0.,0.,ball,0.));
+  gl_Position.z=front.z/front.w*gl_Position.w;
   // A puff below a pixel stays as faint as its true coverage, and one at the lens fades away.
   vLook.y*=min(1.,px)*smoothstep(.6,2.4,z);
+  // Its billows keep about one size in the world, so a puff shows more of them as it swells.
+  vNoise=vec3(form.x*vec2(61.,83.),clamp(.8+.4*look.x,1.1,2.5));
+  vNoise.xy+=form.z*vec2(.11,-.23);
+  vTorn=torn+(1.-torn)*wear*form.w;
   vSun=normalize((viewMatrix*vec4(sunward,0.)).xyz);
   // Steam scatters forward: a puff between the eye and the sun glows (Henyey-Greenstein).
   float mu=dot(vSun,normalize(mvPosition.xyz));
@@ -218,37 +255,59 @@ void main(){
 const fragmentShader = /* glsl */ `
 uniform vec3 steam,smoke,glow,sunlight,skylight,groundlight;
 varying vec4 vLook;
-varying float vSeed;
+varying vec2 vTurn;
+varying vec3 vNoise;
 varying vec3 vSun;
 varying float vScatter;
+varying float vTorn;
 #include <fog_pars_fragment>
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float hash(vec2 p){
+  vec3 q=fract(p.xyx*.1031);
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
 float value(vec2 p){
   vec2 i=floor(p),f=fract(p);
   f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+}
+const mat2 twist=mat2(1.62,1.18,-1.18,1.62);
+float billow(vec2 p){
+  float n=.58*value(p);
+  p=twist*p+7.3;
+  n+=.28*value(p);
+  p=twist*p+3.1;
+  return n+.14*value(p);
 }
 void main(){
   vec2 p=gl_PointCoord*2.-1.;
   p.y=-p.y;
   float d=length(p);
   if(d>=1.)discard;
-  // Noise eats into the disc from its rim, so each puff billows and none reads as a ball,
-  // a star or a square.
-  float billow=.64*value(p*1.6+vSeed*vec2(37.,59.))+.36*value(p*3.7+vSeed*vec2(71.,23.));
-  float cover=smoothstep(0.,.66,1.-d-.5*(1.-billow)*(.25+d));
+  // The billows roll with the puff. The light does not, so the lit side stays sunward.
+  mat2 roll=mat2(vTurn.x,-vTurn.y,vTurn.y,vTurn.x);
+  vec2 q=roll*p*vNoise.z+vNoise.xy;
+  float n=billow(q);
+  // Noise eats in from the rim, and further in as the puff ages, until only wisps are left.
+  float cover=smoothstep(0.,.5,1.45*(1.-d)-(1.-n)*(.42+1.25*vTorn));
   float alpha=vLook.y*cover;
   if(alpha<.003)discard;
-  // Light it as a lumpy soft sphere: wrapped sun on its sunward side, sun through its thin
-  // rim, sky above and ground below, and the fire or lamps under it at night.
-  float lump=billow-.5;
-  vec3 n=vec3(p,sqrt(max(0.,1.-d*d)));
-  float wrap=clamp((dot(n,vSun)+.45+1.2*lump)/1.45,0.,1.);
-  float rise=clamp(.5+.5*n.y+.7*lump,0.,1.);
-  vec3 albedo=mix(steam,smoke,vLook.z);
-  vec3 sun=sunlight*(.62*wrap+vScatter*(.12+.6*(1.-cover))*(1.-.6*vLook.z));
-  vec3 sky=1.7*mix(groundlight,skylight,rise);
-  vec3 fire=glow*vLook.w*(.25+1.1*(1.-rise));
+  // Thicker smoke toward the sun shades this point, so each billow has a lit and a dark side.
+  float toward=billow(q+roll*vSun.xy*.55);
+  float relief=n-toward;
+  vec3 ball=vec3(p,sqrt(max(0.,1.-d*d)));
+  float lit=clamp(.42+.5*dot(ball,vSun)+2.1*relief,0.,1.);
+  float rise=clamp(.5+.42*ball.y+1.3*(n-.5),0.,1.);
+  // Coal smoke and clean steam leave together and never quite mix.
+  float soot=clamp(vLook.z+1.1*(.5-n)*vLook.z,0.,1.);
+  vec3 albedo=mix(steam,smoke,soot);
+  float thin=1.-cover;
+  // Light scatters many times inside a cloud, which pales the sun's colour and fills the
+  // shaded side with sky.
+  vec3 pale=mix(sunlight,vec3(dot(sunlight,vec3(.3,.5,.2))),.45);
+  vec3 sun=pale*(.95*lit*lit+vScatter*(.05+.55*thin)*(1.-.7*soot));
+  vec3 sky=2.1*mix(mix(groundlight,skylight,.5),skylight,rise)*(.5+.5*rise);
+  vec3 fire=glow*vLook.w*(.2+1.25*(1.-rise));
   gl_FragColor=vec4(albedo*(sun+sky)*.3183+fire,alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -295,11 +354,14 @@ class Cloud {
   private readonly scale: Float32Array
   private readonly position: Float32BufferAttribute
   private readonly look: Float32BufferAttribute
-  private readonly seed: Float32BufferAttribute
+  private readonly form: Float32BufferAttribute
+  private readonly spin: Float32Array
   private readonly style: Style
   private readonly rng: () => number
   private readonly wind = v()
   private clock = 0
+  /** How far its puffs may stray: capped small they stay in line, so they still overlap. */
+  private stray = 0.22
 
   constructor(name: string, slots: number, style: Style, rng: () => number) {
     this.slots = this.active = slots
@@ -314,11 +376,12 @@ class Cloud {
     this.scale = new Float32Array(slots).fill(1)
     this.position = new Float32BufferAttribute(new Float32Array(3 * slots), 3)
     this.look = new Float32BufferAttribute(new Float32Array(4 * slots), 4)
-    this.seed = new Float32BufferAttribute(new Float32Array(slots), 1)
+    this.form = new Float32BufferAttribute(new Float32Array(4 * slots), 4)
+    this.spin = new Float32Array(slots)
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', this.position)
     geometry.setAttribute('look', this.look)
-    geometry.setAttribute('seed', this.seed)
+    geometry.setAttribute('form', this.form)
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -327,6 +390,9 @@ class Cloud {
         UniformsLib.fog,
         {
           pixels: { value: 1 },
+          cap: { value: POINT_CAP.small },
+          torn: { value: style.torn },
+          wear: { value: 0.72 },
           sunward: { value: v(0, 1, 0) },
           steam: { value: new Color().setScalar(style.steam) },
           smoke: { value: new Color(...style.smoke) },
@@ -379,9 +445,9 @@ class Cloud {
     this.alpha[i] = puff.alpha
     this.soot[i] = puff.soot
     this.heat[i] = puff.heat
-    this.scale[i] = puff.scale * (0.8 + 0.45 * this.rng())
-    this.seed.setX(i, this.rng())
-    this.seed.needsUpdate = true
+    this.scale[i] = puff.scale * (0.7 + 0.6 * this.rng())
+    this.spin[i] = this.style.roll * (this.rng() - 0.5) * 2
+    this.form.setXYZW(i, this.rng(), 2 * Math.PI * this.rng(), 0, 0)
     // A puff that left part way through the frame has already travelled for that long.
     if (puff.age > 0) this.advance(i, puff.age, this.wind, this.clock)
     if (this.paint(i)) {
@@ -390,6 +456,7 @@ class Cloud {
     }
     this.position.needsUpdate = true
     this.look.needsUpdate = true
+    this.form.needsUpdate = true
   }
 
   /** Move every particle on by `dt` in `wind`, and write what the GPU draws. */
@@ -403,6 +470,7 @@ class Cloud {
     }
     this.position.needsUpdate = true
     this.look.needsUpdate = true
+    this.form.needsUpdate = true
     this.points.visible = this.live > 0
   }
 
@@ -420,6 +488,8 @@ class Cloud {
     const fade =
       (style.fadeIn > 0 ? smooth(0, style.fadeIn, t) : 1) *
       (1 - smooth(style.fadeOut[0] * life, style.fadeOut[1] * life, t))
+    this.form.setZ(i, t)
+    this.form.setW(i, t / life)
     this.look.setXYZW(
       i,
       size,
@@ -442,20 +512,36 @@ class Cloud {
     u[3 * i] += (wind.x - u[3 * i]) * settle
     u[3 * i + 1] += (wind.y - u[3 * i + 1]) * settle + rise
     u[3 * i + 2] += (wind.z - u[3 * i + 2]) * settle
-    const wander = this.seed.getX(i) * 40
+    // Each puff leaves the line of the plume on a heading of its own, slowly at first, with a
+    // sway on top, so an old plume opens up and drifts apart.
+    const heading = this.form.getX(i) * 40
+    const swirl = style.swirl * this.stray
+    const drift = swirl * (1 - Math.exp(-0.9 * t))
+    const sway = 0.35 * swirl
     this.position.setXYZ(
       i,
-      this.position.getX(i) + dt * (u[3 * i] + style.swirl * 0.8 * Math.sin(4 * clock + wander)),
-      this.position.getY(i) + dt * u[3 * i + 1],
-      this.position.getZ(i) + dt * (u[3 * i + 2] + style.swirl * Math.cos(3 * clock + wander)),
+      this.position.getX(i) +
+        dt * (u[3 * i] + drift * Math.sin(heading) + sway * Math.sin(2.6 * clock + heading)),
+      this.position.getY(i) + dt * (u[3 * i + 1] + drift * Math.sin(1.7 * heading)),
+      this.position.getZ(i) +
+        dt * (u[3 * i + 2] + drift * Math.cos(heading) + sway * Math.cos(2.1 * clock + heading)),
     )
     this.age[i] = t + dt
+    // It rolls quickly as it leaves and slows as it spreads.
+    this.form.setY(
+      i,
+      this.form.getY(i) + this.spin[i] * (Math.exp(-t / 1.4) - Math.exp(-(t + dt) / 1.4)),
+    )
   }
 
   /** Follow the scene's light. */
-  light(light: Lighting, pixels: number) {
+  light(light: Lighting, pixels: number, cap: number) {
     const u = this.points.material.uniforms
+    const open = opened(cap)
+    this.stray = mix(0.22, 1, open)
+    u.wear.value = mix(0.72, 0.95, open)
     u.pixels.value = pixels
+    u.cap.value = cap
     u.sunward.value.copy(light.direction)
     u.sunlight.value.copy(light.sun.color).multiplyScalar(light.sun.intensity)
     u.skylight.value.copy(light.bounce.color).multiplyScalar(light.bounce.intensity)
@@ -547,7 +633,7 @@ class Steam {
     )
   }
 
-  step(body: Object3D, dt: number, run: Working, night: number, wind: Vector3) {
+  step(body: Object3D, dt: number, run: Working, night: number, wind: Vector3, fullness = 0) {
     for (const cloud of this.clouds) cloud.step(dt, wind)
     const phase = beatPhase(run.travel)
     const beat = Math.floor(phase)
@@ -572,18 +658,26 @@ class Steam {
         // Enough puffs to a beat to fill the emitter in under three seconds, so the plume
         // is one billowing body near the engine rather than a string of beads behind it. In
         // Economy it holds half the puffs, so the plume is shorter and stays as close.
-        const span = 1.4 + this.stack.active / 80
+        const span = 1.2 + this.stack.active / 68
         const each = clamp(Math.round((0.9 * this.stack.active) / (span * rate)), 1, 6)
         const life = this.stack.fit(rate * each, 4.5)
-        // Slow beats are separate chuffs. Quick ones run together, so a beat's particles
-        // spread back along the track over the beat before it and the plume closes up.
-        const spread = clamp((rate - 1.5) / 6, 0.15, 1) / Math.max(rate, 0.1)
+        // Slow beats are separate chuffs. Quick ones run together, but each still leaves as a
+        // head of its own, so the plume rolls in lumps instead of drawing out into a tube.
+        const spread = clamp((rate - 1.5) / 6, 0.15, mix(0.95, 0.55, fullness)) / Math.max(rate, 0.1)
         const column = smooth(6, 2, rate)
+        // Hard work at low speed tears coal off the grate: more smoke, blacker and thrown higher.
+        const work = throttle * (1 - 0.3 * smooth(10, 24, speed))
         for (let j = 0; j < passed; j++) {
           const boundary = run.speed >= 0 ? beat - j : beat + 1 + j
           const since = min(dt, Math.abs(phase - boundary) / Math.max(rate, 1e-3))
+          // No two beats are alike, and alternate ones are stronger.
+          const force = ((beat - j) % 2 === 0 ? 1.08 : 0.92) * (0.8 + 0.4 * this.rng())
+          const dirt = 0.36 * (this.rng() - 0.5)
           for (let k = 0; k < each; k++) {
             const late = since + (spread * k) / each
+            // Where the size cap holds the puffs small they keep near one line, so they overlap.
+            // Where it does not, some climb and some lie low, and the plume has depth.
+            const climb = mix(0.84 + 0.16 * this.rng(), 0.5 + 0.7 * this.rng(), fullness)
             this.stack.emit({
               at: this.scatter(
                 spot.copy(this.mouth).addScaledVector(up, 0.1).addScaledVector(this.motion, -late),
@@ -593,25 +687,18 @@ class Steam {
                 jet
                   .copy(this.motion)
                   .multiplyScalar(0.45)
-                  // Alternate beats lift a little higher. At speed the puffs of a beat keep near
-                  // one line, so they overlap even where the size cap holds them small, close
-                  // to the lens. A slow beat has time to climb into a column of its own.
                   .addScaledVector(
                     up,
-                    (4 + 5 * throttle) *
-                      (((beat - j) % 2 === 0 ? 0.88 : 0.78) +
-                        0.26 * this.rng() -
-                        0.5 * column * (1 - k / each)),
+                    (4 + 6 * work) * force * (climb - 0.4 * column * (1 - k / each)),
                   ),
-                0.45 + 0.5 * column,
+                0.45 + 0.5 * column + 0.4 * fullness,
               ),
               age: late,
-              life: life * (0.85 + 0.15 * this.rng()),
-              alpha: 0.5 + 0.3 * throttle,
-              // Steam and coal smoke leave together, unevenly mixed.
-              soot: clamp(0.25 + 0.4 * throttle + 0.35 * (this.rng() - 0.5)),
+              life: life * (0.8 + 0.2 * this.rng()),
+              alpha: clamp((0.32 + 0.68 * work) * (0.75 + 0.5 * this.rng())),
+              soot: clamp(0.06 + 0.98 * work ** 1.6 + dirt + 0.24 * (this.rng() - 0.5)),
               heat: night * (0.2 + 0.4 * throttle),
-              scale: 1,
+              scale: (0.78 + 0.46 * work) * force,
             })
           }
         }
@@ -688,25 +775,27 @@ class Steam {
     const outlet = right ? this.cockR : this.cockL
     if (!outlet) return
     const out = right ? 1 : -1
-    const life = this.cocks.fit(20, 1.3)
+    const life = this.cocks.fit(22, 1.35)
     for (let k = 0; k < count; k++) {
+      // A burst is a jet: some of it is thrown clear and some hangs at the cylinder.
+      const reach = count > 1 ? 0.35 + (0.95 * (k + this.rng())) / count : 0.8 + 0.4 * this.rng()
       this.cocks.emit({
         at: outlet.getWorldPosition(spot).addScaledVector(side, 0.1 * out),
         velocity: this.scatter(
           jet
             .copy(this.motion)
             .multiplyScalar(0.7)
-            .addScaledVector(side, out * speed * (0.8 + 0.4 * this.rng()))
-            .addScaledVector(ahead, 1.6)
-            .addScaledVector(up, -0.4),
-          0.5,
+            .addScaledVector(side, out * speed * reach)
+            .addScaledVector(ahead, 1.2 + 1.4 * this.rng())
+            .addScaledVector(up, -0.3 + 0.5 * this.rng()),
+          0.6,
         ),
         age: 0.02 * k,
-        life: life * (0.8 + 0.2 * this.rng()),
-        alpha,
+        life: life * (0.7 + 0.3 * this.rng()),
+        alpha: alpha * (0.55 + 0.6 * this.rng()),
         soot: 0,
         heat: 0.35 * night,
-        scale: 1,
+        scale: 0.75 + 0.4 * reach,
       })
     }
   }
@@ -733,7 +822,7 @@ class Diesel {
     return [this.cloud]
   }
 
-  step(body: Object3D, dt: number, run: Working, _night: number, wind: Vector3) {
+  step(body: Object3D, dt: number, run: Working, _night: number, wind: Vector3, _fullness = 0) {
     const k = clamp(Math.abs(run.speed) / 14)
     this.cloud.strength = 0.066 + 0.13 * clamp(0.4 * run.throttle + 0.6 * k)
     this.cloud.step(dt, wind)
@@ -776,6 +865,8 @@ export class Weather {
   private readonly wind = v(0.5, 0, 0.22)
   private quality: Quality = 'auto'
   private night = 0
+  /** How far the size cap lets the plume open out: 0 at 96 px and 1 at 256 px. */
+  private fullness = 0
   constructor(winter: boolean) {
     if (winter) {
       this.snow = flurry()
@@ -786,7 +877,7 @@ export class Weather {
 
   /** Smoke and steam for one engine this frame, from the markers on its body. */
   engine(car: Engine, dt: number, run: Working) {
-    this.exhaust(car)?.step(car.body, min(0.15, dt), run, this.night, this.wind)
+    this.exhaust(car)?.step(car.body, min(0.15, dt), run, this.night, this.wind, this.fullness)
   }
 
   /** One press of the whistle on an engine that has one. */
@@ -847,6 +938,7 @@ export class Weather {
     pixels: number,
     density: number,
     quality: Quality = 'auto',
+    cap: number = POINT_CAP.small,
   ) {
     this.night = light.night
     if (quality !== this.quality) {
@@ -861,7 +953,8 @@ export class Weather {
       u.pixels.value = pixels
       u.night.value = light.night
     }
-    for (const cloud of this.clouds) cloud.light(light, pixels)
+    this.fullness = opened(cap)
+    for (const cloud of this.clouds) cloud.light(light, pixels, cap)
   }
   dispose() {
     this.root.removeFromParent()

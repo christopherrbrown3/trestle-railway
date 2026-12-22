@@ -37,7 +37,7 @@ import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
-import { Weather } from './weather.ts'
+import { pointCap, Weather } from './weather.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
@@ -519,6 +519,7 @@ export class Railway {
       this.film.renderer.domElement.height,
       this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
       this.film.quality,
+      pointCap(this.film.quality, phoneLike(), this.film.adaptive),
     )
     const lake = this.table.earth.waterMat
     if (lake) {

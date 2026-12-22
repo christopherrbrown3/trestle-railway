@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  type BufferAttribute,
   type BufferGeometry,
   Color,
   Group,
@@ -18,6 +17,7 @@ import {
   FALLBACK_OUTLET,
   type Lighting,
   POINT_CAP,
+  pointCap,
   SCENE_CAP,
   STEAM_CAPS,
   Weather,
@@ -44,8 +44,17 @@ function layer(weather: Weather, name: string, index = 0): Cloud {
   assert.ok(found, `no ${name} emitter`)
   return found
 }
-/** Particles an emitter has sent out so far: each one bumps its seed buffer. */
-const emitted = (cloud: Cloud) => (cloud.geometry.getAttribute('seed') as BufferAttribute).version
+/** Particles an emitter has sent out so far, counted as each takes its slot. */
+const sent = new WeakMap<Cloud, { slots: number[]; total: number }>()
+function emitted(cloud: Cloud) {
+  // A slot's seed and the angle it left at change only when a new particle takes it.
+  const form = cloud.geometry.getAttribute('form')
+  const slots = Array.from({ length: form.count }, (_, i) => form.getX(i))
+  const seen = sent.get(cloud) ?? { slots: slots.map(() => 0), total: 0 }
+  const total = seen.total + slots.filter((seed, i) => seed !== seen.slots[i]).length
+  sent.set(cloud, { slots, total })
+  return total
+}
 /** Particles an emitter draws now: their slots, positions and opacities. */
 function live(cloud: Cloud) {
   const look = cloud.geometry.getAttribute('look')
@@ -244,14 +253,19 @@ test('the stack works harder and darker with the throttle open, and glows from t
     const look = cloud.geometry.getAttribute('look')
     const found = live(cloud)
     const heat = Math.max(...found.map((p) => look.getW(p.slot)))
-    const soot = Math.max(...found.map((p) => p.soot))
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+    const soot = mean(found.map((p) => p.soot))
+    const alpha = Math.max(...found.map((p) => p.alpha))
     weather.dispose()
-    return { heat, soot }
+    return { heat, soot, alpha }
   }
   const light0 = await puffs(0.2, 0)
   const hard = await puffs(1, 0)
   const night = await puffs(1, 1)
-  assert.ok(hard.soot > light0.soot)
+  // Light work leaves clean steam. Hard work leaves dark, dense coal smoke.
+  assert.ok(light0.soot < 0.25, `light work is ${light0.soot} soot`)
+  assert.ok(hard.soot > 0.6, `hard work is ${hard.soot} soot`)
+  assert.ok(hard.alpha > 1.5 * light0.alpha)
   assert.equal(hard.heat, 0)
   assert.ok(night.heat > 0.1)
 })
@@ -299,7 +313,7 @@ test('particle caps: 96, 32 and 16 for steam, halved in Economy, 54 for a diesel
   weather.dispose()
 })
 
-test('each emitter is one Points draw call with a procedural disc no larger than 96 px', async () => {
+test('each emitter is one Points draw call with a procedural disc no larger than its cap', async () => {
   const weather = new Weather(false)
   const { car } = await engine('northern')
   for (let i = 0; i < 5; i++) weather.engine(car, 0.15, { speed: 0, throttle: 0, travel: 0 })
@@ -307,9 +321,11 @@ test('each emitter is one Points draw call with a procedural disc no larger than
   assert.equal(clouds.length, 3)
   for (const cloud of clouds) {
     const { uniforms, vertexShader, fragmentShader, depthWrite, transparent } = cloud.material
-    assert.equal(POINT_CAP, 96)
     // The upper bound is the cap times a share of at most one, different for each puff.
-    assert.match(vertexShader, /gl_PointSize=clamp\(px,1\.,96\.0\*\(\.82\+\.18\*fract\(/)
+    assert.match(vertexShader, /float size=clamp\(px,1\.,cap\*\(\.82\+\.18\*fract\(/)
+    assert.match(vertexShader, /gl_PointSize=size;/)
+    // An emitter starts at the small cap and takes the screen's with each frame.
+    assert.equal(uniforms.cap.value, POINT_CAP.small)
     assert.doesNotMatch(fragmentShader, /texture|sampler/)
     assert.ok(!Object.values(uniforms).some((u) => u.value?.isTexture))
     assert.equal(depthWrite, false)
@@ -325,5 +341,56 @@ test('each emitter is one Points draw call with a procedural disc no larger than
   assert.ok(u.sunlight.value.r > 2)
   weather.frame(0, light(1), 1234, 0)
   assert.ok(u.sunlight.value.r < 0.3)
+  weather.frame(0, light(1), 1234, 0, 'studio', pointCap('studio', false))
+  for (const cloud of clouds) assert.equal(cloud.material.uniforms.cap.value, 256)
   weather.dispose()
+})
+
+test('puffs are capped at 96 px on phones and in Economy, and at 256 px on a desktop', () => {
+  assert.deepEqual(POINT_CAP, { small: 96, large: 256 })
+  for (const quality of ['auto', 'fine', 'studio'] as const) {
+    assert.equal(pointCap(quality, false), 256)
+    assert.equal(pointCap(quality, true), 96)
+  }
+  assert.equal(pointCap('economy', false), 96)
+  assert.equal(pointCap('economy', true), 96)
+  // As a slow laptop makes Auto lower its resolution, the cap steps down with it.
+  const steps = [1, 0.93, 0.85, 0.75, 0.65].map((scale) => pointCap('auto', false, scale))
+  assert.deepEqual(steps, [256, 224, 187, 142, 96])
+})
+
+test('puffs roll, tear and vary as they age, more freely where the cap lets them open out', async () => {
+  const plume = async (cap: number) => {
+    const weather = new Weather(false)
+    const { car } = await engine('northern')
+    let travel = 0.01
+    weather.engine(car, 0, { speed: 8, throttle: 0.8, travel })
+    weather.frame(0, light(), 1000, 0, 'studio', cap)
+    const cloud = layer(weather, 'stack')
+    const form = cloud.geometry.getAttribute('form')
+    const step = () => {
+      travel += 8 / 60
+      weather.engine(car, 1 / 60, { speed: 8, throttle: 0.8, travel })
+    }
+    for (let i = 0; i < 90; i++) step()
+    const puffs = live(cloud)
+    const before = puffs.map(({ slot }) => [form.getX(slot), form.getY(slot), form.getW(slot)])
+    for (let i = 0; i < 6; i++) step()
+    let rolled = 0
+    for (const [i, { slot }] of puffs.entries()) {
+      const [seed, angle, share] = before[i]
+      if (form.getX(slot) !== seed || cloud.geometry.getAttribute('look').getX(slot) === 0) continue
+      if (Math.abs(form.getY(slot) - angle) > 1e-3) rolled++
+      assert.ok(form.getW(slot) > share, 'its share of life grows, which tears it')
+    }
+    assert.ok(rolled > puffs.length / 2, `${rolled} of ${puffs.length} roll`)
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values)
+    assert.ok(spread(puffs.map((p) => p.size)) > 1)
+    assert.ok(spread(puffs.map((p) => p.alpha)) > 0.2)
+    assert.ok(spread(puffs.map((p) => p.soot)) > 0.2)
+    const { wear } = cloud.material.uniforms
+    weather.dispose()
+    return wear.value as number
+  }
+  assert.ok((await plume(256)) > (await plume(96)))
 })
