@@ -293,12 +293,16 @@ const build = async ({ world: which, kind, bridge: style }) => {
   // Keep drawing until every car that picks detail levels has grafted its full level, so no shot
   // catches packed stock still loading (T13). Cars without levels are ready as they stand.
   const cars = () => (game.table?.fleet ?? []).flatMap((stock) => stock.cars)
+  const waiting = () => cars().filter((car) => car.levelled && !car.levels().includes('full'))
   for (let i = 0; i < 2000; i++) {
-    if (cars().every((car) => !car.levelled || car.levels().includes('full'))) break
+    if (waiting().length === 0) break
     game.draw(1 / 60)
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
-  return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length }
+  // A detail file that failed or timed out leaves its car on the middle level: report its kind,
+  // so the shots say so instead of passing for full detail.
+  const partial = [...new Set(waiting().map((car) => car.kind))].sort()
+  return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length, partial }
 }
 
 const capture = async (shot) => {
@@ -435,6 +439,10 @@ await withRenderer(engine, { width: WIDTH, height: HEIGHT }, async (page, versio
   for (const group of plan()) {
     const summary = await page.evaluate(build, { world: group.world, kind: group.kind, bridge })
     console.log(`built ${summary.name}: ${summary.pieces} pieces, ${summary.trains} trains`)
+    if (summary.partial.length)
+      console.warn(
+        `warning: no full detail level loaded for ${summary.partial.join(', ')}; ${summary.name} shots show the middle level`,
+      )
     for (const shot of group.shots) {
       const file = fileName(shot)
       if (shot.pending) {
@@ -470,6 +478,7 @@ await withRenderer(engine, { width: WIDTH, height: HEIGHT }, async (page, versio
         calls: result.calls,
         triangles: result.triangles,
         distance: +result.distance.toFixed(1),
+        partial: summary.partial,
       })
       console.log(
         `${engine} ${version} - ${join(dir, file)} - ${result.calls} calls - ${result.triangles} triangles`,
