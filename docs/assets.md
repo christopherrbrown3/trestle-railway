@@ -4,7 +4,7 @@ Keep editable generators in source and compact optimized assets in the browser d
 
 ## Runtime notices
 
-The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package. `vite.txt` is the Vite core section of `vite/LICENSE.md`, up to the licenses of dependencies that only the Vite tool itself bundles. `test/package.test.ts` compares all five with `node_modules`.
+The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package. `vite.txt` is the Vite core section of `vite/LICENSE.md`, up to the licenses of dependencies that only the Vite tool itself bundles. `meshoptimizer.txt` and `ktx-parse.txt` copy the installed packages of the decoders that three vendors. `zstddec.txt` is zstddec's own [LICENSE](https://github.com/donmccurdy/zstddec/blob/a27805d09297d0d9ee70211f25a35c8d3c02f64f/LICENSE), downloaded unchanged on 21 December 2026, because zstddec is installed only inside three. It includes the Zstandard BSD licence of the WebAssembly it embeds. `test/package.test.ts` compares the installed copies with `node_modules` and checks the zstddec text.
 
 | Source | Version | Use | License |
 | --- | --- | --- | --- |
@@ -13,6 +13,8 @@ The version lock is in `package-lock.json`. Third-party license texts are in [no
 | [Manrope](https://fontsource.org/fonts/manrope) via Fontsource | 5.3.2 | Interface type, Latin variable subset only | SIL OFL 1.1 |
 | [Oswald](https://fontsource.org/fonts/oswald) via Fontsource | 5.3.1 | Condensed wordmark and plates, Latin variable subset only | SIL OFL 1.1 |
 | [Vite](https://vite.dev/) | 8.4.2 | The small module preload helper that the build adds to the script bundle | MIT |
+| Decoders vendored in Three.js 0.187.0: the [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.1 decoder, KTX2Loader with [ktx-parse](https://github.com/donmccurdy/KTX-Parse) and [zstddec](https://github.com/donmccurdy/zstddec) | 0.187.0 | `assets/decoders-*.js`, loaded only when a layout shows packed stock | MIT. zstddec embeds Zstandard, BSD |
+| [Basis Universal](https://github.com/BinomialLLC/basis_universal) transcoder, as built into Three.js 0.187.0 | 0.187.0 | `basis/basis_transcoder.js` and `.wasm`, run by `basis/basis_worker.js` | Apache-2.0, with its own notice in `basis/` |
 
 The fonts are bundled from the npm packages and served with the build. No font is fetched from a font service.
 
@@ -33,6 +35,8 @@ Everything under `public/` is copied into the build, the package and the public 
 | `scenery.png` 2720 × 120 | Rendered thumbnails of all 17 placeable models, in the same order as the editor tools | Original game renders using the materials above | [Scenery plates](scenery-plates.md) |
 | `trestle.svg` | Hand-written vector emblem | Original | This page |
 | `notices/*.txt` | License texts above | As listed | This page |
+| `basis/basis_transcoder.js`, `basis_transcoder.wasm` | Byte-for-byte copies of `three/examples/jsm/libs/basis/` in three 0.187.0, made by [scripts/basis.mjs](../scripts/basis.mjs). `test/decoders.test.ts` compares them with `node_modules` | Apache-2.0, Binomial LLC | `basis/LICENSE.txt` and `basis/NOTICE.txt`, downloaded unchanged on 21 December 2026 from the [LICENSE](https://github.com/BinomialLLC/basis_universal/blob/2e18939796bfb0784e30d4ec0eb69a0554391b7c/LICENSE) and [NOTICE](https://github.com/BinomialLLC/basis_universal/blob/0e4cd3e4e520a786f8b08dad8dc5339983c88288/NOTICE) at those commits |
+| `basis/basis_worker.js` | Three's `KTX2Loader.BasisWorker` with its constants, written by [scripts/basis.mjs](../scripts/basis.mjs) as a same-origin worker file instead of a `blob:` URL | MIT, Three.js | [Stock](stock.md#detail-levels) |
 
 Trees, sky, terrain and track are drawn at runtime from code and the materials above. The forest foliage textures are painted on a canvas at startup. All sound is synthesized with Web Audio oscillators and noise, with no recorded samples.
 

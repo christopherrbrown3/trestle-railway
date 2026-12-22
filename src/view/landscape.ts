@@ -3,21 +3,30 @@ import {
   BoxGeometry,
   BufferGeometry,
   Color,
+  DataTexture,
   DoubleSide,
   Float32BufferAttribute,
   Frustum,
   Group,
+  InstancedMesh,
+  LinearFilter,
   type Material,
   Matrix4,
+  Mesh,
   type MeshStandardMaterial,
+  MultiplyBlending,
+  type Object3D,
+  Quaternion,
   ShaderMaterial,
   UniformsLib,
   UniformsUtils,
   Vector3,
+  Vector4,
 } from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
-import { abs, clamp, max, min, noise } from '../world/math.ts'
+import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/math.ts'
+import type { Kind } from '../world/types.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
 
@@ -99,11 +108,388 @@ function soil(maps: Maps, winter: boolean) {
   return mat
 }
 
+/** An sRGB palette value as a linear GLSL colour, so section 4.1 values stay readable here. */
+function rgb(hex: number, scale = 1) {
+  const c = new Color(hex).multiplyScalar(scale)
+  return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`
+}
+
+/** The rock beds are tabulated by height in this band, one texel every 5 cm. */
+export const STRATA = { base: -30, step: 0.05, size: 4096 } as const
+/** A sandstone bed and the shale parting that sits on it, in metres of band height. */
+export type Bed = { bottom: number; top: number; tone: number; parting: number }
+
+/**
+ * The rock column under Appalachian land, repeatable from the layout's seed (plan 4.2). Beds
+ * are 0.4–1.6 m thick and come in packages of thin or thick beds, as on the Sideling Hill cut,
+ * each capped by a 0.10–0.20 m shale parting. Tone runs buff to tan within a package, with
+ * the odd rust-stained or grey silty bed.
+ */
+export function strata(seed: number): Bed[] {
+  const rng = random(Math.imul(seed, 2654435761) ^ 0x51ab)
+  const beds: Bed[] = []
+  const end = STRATA.base + STRATA.step * STRATA.size
+  let y = STRATA.base,
+    mean = 1,
+    left = 0,
+    tone = 0.5
+  while (y < end) {
+    if (left-- <= 0) {
+      mean = 0.5 + 0.95 * rng()
+      left = 2 + Math.floor(rng() * 6)
+      tone = 0.2 + 0.6 * rng()
+    }
+    const thickness = clamp(mean * (0.7 + 0.6 * rng()), 0.4, 1.6)
+    const parting = 0.1 + 0.1 * rng()
+    const roll = rng()
+    const shade =
+      roll < 0.07
+        ? 0.88 + 0.12 * rng()
+        : roll < 0.14
+          ? 0.1 * rng()
+          : clamp(tone + 0.3 * (rng() - 0.5), 0.13, 0.85)
+    beds.push({ bottom: y, top: y + thickness, tone: shade, parting })
+    y += thickness + parting
+  }
+  return beds
+}
+
+/**
+ * The bed table as a texture the ground shader reads by band height. Red is the bed's tone,
+ * green the recessed shale, blue the tilt of the surface (ledge tops face up, the undersides
+ * of the beds above face down) and alpha the depth below the parting above, for seep stains.
+ */
+export function strataMap(beds: Bed[]) {
+  const { base, step, size } = STRATA
+  const data = new Uint8Array(size * 4)
+  // How far the face stands back. Each bed is a rounded slab, undercut at its foot and rounded
+  // over at its top, and the shale parting above it is recessed further still.
+  const relief = (h: number, bed: Bed) => {
+    const t = bed.top - bed.bottom
+    if (h < bed.top) {
+      const mid = ((h - bed.bottom) / t) * 2 - 1
+      const foot = (1 - smooth(0, 0.22, h - bed.bottom)) ** 1.5
+      const brow = (1 - smooth(0, 0.16, bed.top - h)) ** 2
+      return -0.09 * foot - 0.07 * brow - 0.04 * mid ** 4
+    }
+    const into = h - bed.top
+    return mix3(
+      -0.11,
+      -0.16,
+      -0.13,
+      smooth(0, 0.04, into),
+      smooth(bed.parting - 0.04, bed.parting, into),
+    )
+  }
+  let k = 0
+  const find = (h: number) => {
+    while (k < beds.length - 1 && h >= beds[k].top + beds[k].parting) k++
+    return beds[k]
+  }
+  for (let i = 0; i < size; i++) {
+    const h = base + (i + 0.5) * step
+    const bed = find(h)
+    const half = step / 2
+    const tilt = clamp(-(relief(h + half, bed) - relief(h - half, bed)) / step)
+    const down = clamp(-(relief(h - half, bed) - relief(h + half, bed)) / step)
+    const shale =
+      smooth(bed.top, bed.top + 0.03, h) *
+      (1 - smooth(bed.top + bed.parting - 0.03, bed.top + bed.parting, h))
+    const o = i * 4
+    data[o] = Math.round(bed.tone * 255)
+    data[o + 1] = Math.round(shale * 255)
+    data[o + 2] = Math.round((0.5 + 0.5 * (tilt - down)) * 255)
+    data[o + 3] = Math.round(clamp((bed.top - h) / 1.6) * 255)
+  }
+  const tex = new DataTexture(data, size, 1)
+  tex.magFilter = tex.minFilter = LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+function mix3(a: number, b: number, c: number, s: number, t: number) {
+  return a + (b - a) * s + (c - b) * t
+}
+
+const LUMA = 'vec3(.2126,.7152,.0722)'
+/**
+ * Appalachian ground: dry tawny grass in clearings, leaf litter thickening under the trees,
+ * moss in damp shade, clay lanes and coal dust by the tipple. Steep faces and cuts show
+ * bedded sandstone from `strata`, with lit ledges over recessed shale, joints, seep stains and
+ * one coal seam near the tipple. River bars of cobbles and a dark wet band line the water.
+ */
+function hollowGround(maps: Maps, seed: number) {
+  const beds = strataMap(strata(seed))
+  const seam = new Vector4()
+  const mat = material({ roughness: 0.98, vertexColors: true })
+  mat.customProgramCacheKey = () => 'turf-appalachian'
+  mat.addEventListener('dispose', () => beds.dispose())
+  mat.onBeforeCompile = (program) => {
+    Object.assign(program.uniforms, {
+      stone: { value: maps.rock },
+      stoneN: { value: maps['rock-n'] },
+      sward: { value: maps.grass },
+      mixedSoil: { value: maps.scrub },
+      gravel: { value: maps.ballast },
+      beds: { value: beds },
+      seam: { value: seam },
+    })
+    program.vertexShader =
+      `
+  attribute float pavement; varying float paved; attribute vec3 ground; attribute vec2 duff;
+  varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  ` +
+      program.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+    #include <begin_vertex>
+    localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
+  `,
+      )
+    program.fragmentShader =
+      `
+   varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+   varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
+   uniform vec4 seam;
+   // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
+   // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
+   // than hashed noise on a phone.
+   float swell(vec3 p,float k){
+    return .5+.25*(sin(p.x*k+p.z*k*.55+p.y*k*.3+1.7*sin(p.z*k*.74+p.y*k*.4))+sin(p.z*k*.93-p.x*k*.36+1.3*sin(p.x*k*.61-p.y*k*.5)));
+   }
+  ` +
+      program.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+    vec3 g=normalize(gradient);
+    vec3 wh=pow(abs(g),vec3(4.));
+    wh/=max(.001,wh.x+wh.y+wh.z);
+    vec3 p=localPosition;
+    vec2 st=p.xz;
+    vec3 tufts=texture2D(sward,st*.215).rgb;
+    // The soil maps arrive as linear colour. Their square roots spread evenly about one half,
+    // which makes them usable as noise.
+    vec3 scrub=sqrt(texture2D(mixedSoil,st*.084).rgb);
+    vec3 broad=sqrt(texture2D(mixedSoil,mat2(.008,.012,-.012,.008)*st).rgb);
+    float grain=dot(tufts,${LUMA})/.13;
+    float patchy=dot(scrub*scrub,${LUMA})/.28;
+    // Dry, tawny grass in the clearings. It greens only in damp hollows.
+    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xa39250)},clamp(grain-.8,0.,1.))*(.64+.38*grain);
+    sod=mix(sod,${rgb(0x6f7a3a)}*(.62+.38*grain),smoothstep(.62,.84,broad.g+mask.x*.1)*.35);
+    // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
+    // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
+    // thins, so a tree never leaves a disc. Where no crown stands there is none.
+    vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.62+.42*patchy);
+    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.3,.65,grain))*.4);
+    leaves=mix(leaves,sod,.22);
+    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
+    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    float drift=litter.x*(1.25+(scrub.g-.55)*1.3+(fine.r-.55)*1.2+(ragged-.55)*1.1+(broad.r-.55)*.5);
+    float fallen=smoothstep(.3,.8,drift);
+    fallen=clamp(fallen-(grain-.9)*1.6*fallen*(1.-fallen),0.,1.);
+    vec3 soilTone=mix(sod,leaves,fallen);
+    // Moss in damp shade: slopes turned from the sun, and the banks of the stream.
+    float shady=(1.-smoothstep(-.55,.15,dot(g.xz,vec2(.908,.418))))*(1.-g.y*.3);
+    float damp=max(1.-smoothstep(.6,3.6,p.y),shady*.7);
+    soilTone=mix(soilTone,${rgb(0x4f5a32)}*(.66+.44*grain),damp*smoothstep(.42,.72,scrub.g)*.6);
+
+    vec2 tx=p.zy*vec2(.063,.077)+p.x*.008;
+    vec2 ty=(p.xz+p.y*.18)*.085;
+    vec2 tz=p.xy*vec2(.063,.077)+p.z*.008;
+    vec3 rockTex=texture2D(stone,tx).rgb*wh.x+texture2D(stone,ty).rgb*wh.y+texture2D(stone,tz).rgb*wh.z;
+    float detail=dot(rockTex,${LUMA})/.073;
+    float stoneWeight=1.-smoothstep(.7,.86,g.y+(scrub.g-.55)*.42);
+    // Rock costs work only where rock shows, which on a forested board is a small share of it.
+    vec3 sand=soilTone;
+    float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
+    if(stoneWeight>.001){
+      // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
+      // little, so they are never level ruled lines.
+      // A face turned along x reads its joints and stains along z, and the other way round.
+      // Both are worked out and blended, so nothing jumps where the face turns.
+      float side=smoothstep(.25,.75,wh.x/max(wh.x+wh.z,.001));
+      float wob=swell(p,.031);
+      float wav=swell(p+7.3,.37);
+      float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
+      float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
+      vec4 bed=textureLod(beds,vec2(u,.5),0.);
+      // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
+      float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
+      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.3,.62,swell(vec3(p.x,id*97.,p.z),.07));
+      tilt=(bed.b*2.-1.)*mix(.35,1.,gap);
+      sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
+      sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
+      sand=mix(sand,${rgb(0x8c867a)},(1.-smoothstep(.03,.12,bed.r)));
+      // A little greyer than the palette, so the warm key light lands on buff, not orange.
+      sand=mix(vec3(dot(sand,${LUMA})),sand,.8)*mix(1.,detail,.75)*(.9+.2*broad.b);
+      // Blocky joints at right angles to the bedding, offset from one bed to the next. Massive
+      // beds show none.
+      float spacing=1.6+2.2*fract(id*57.13);
+      vec2 cells=(vec2(p.x,p.z)+(wav-.5)*.5)/spacing+fract(id*93.71)*5.;
+      vec2 seams=min(fract(cells),1.-fract(cells))*spacing;
+      vec2 joints=1.-smoothstep(.01,.045,seams);
+      present=(1.-bed.g)*step(.38,fract(id*31.7));
+      joint=mix(joints.x,joints.y,side)*present;
+      // Neighbouring blocks stand a little proud or back of each other and weather differently.
+      vec2 blocks=floor(cells);
+      block=mix(fract(sin(blocks.x*12.9898+id*78.23)*43758.55),fract(sin(blocks.y*12.9898+id*78.23)*43758.55),side);
+      groove=mix(sign(fract(cells.x)-.5)*joints.x,sign(fract(cells.y)-.5)*joints.y,side)*present;
+      // Rust and dark seep stains run down from the partings.
+      float lod=clamp(log2(length(vViewPosition)*.2),1.,7.);
+      float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.55,b*.035),lod).g,textureLod(mixedSoil,vec2(p.z*.55,b*.035),lod).g,side));
+      float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
+      sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
+      // Recessed shale partings that pinch and swell and close up in places, some deep and
+      // some tight, and the one coal seam that crops out by the tipple.
+      float shale=smoothstep(.12,.88,bed.g+(wob-.5)*.5)*gap;
+      sand=mix(sand,${rgb(0x6f655a)}*(.85+.3*detail),shale);
+      float coal=seam.z>0.?(1.-smoothstep(.11,.17,abs(b-seam.w)))*(1.-smoothstep(seam.z*.55,seam.z,distance(p.xz,seam.xy))):0.;
+      sand=mix(sand,${rgb(0x2a2725)}*(.8+.5*detail),coal);
+      sand*=(1.-.3*max(shale,coal*.6))*(1.-.35*joint)*(1.-.32*(1.-smoothstep(-.9,0.,tilt)))*(.92+.16*block*present);
+      // Moss and leaf litter collect on the ledges.
+      float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
+      sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+    }
+    vec3 layer=mix(soilTone,sand,stoneWeight);
+
+    // Grey-brown cobble bars at the water, a dark wet band at the waterline and the bed below.
+    vec3 grit=texture2D(gravel,st*.26).rgb/.068;
+    float bar=(1.-smoothstep(.4,2.2,p.y+tufts.g*1.2))*(1.-stoneWeight*.7);
+    layer=mix(layer,grit*${rgb(0x8a8070)},bar);
+    float wetness=(1.-smoothstep(.06,.42+.18*scrub.r,p.y))*smoothstep(-.6,-.15,p.y);
+    float sunk=1.-smoothstep(-.4,-.05,p.y);
+    layer=mix(layer,mix(layer,grit*${rgb(0x4a4434)},.6),sunk);
+    layer*=1.-.48*max(wetness,sunk);
+    // Cinders along the track, trodden earth on building sites, clay lanes, coal dust.
+    layer=mix(layer,grit*${rgb(0x6e665c)},mask.y*.8);
+    layer=mix(layer,mix(${rgb(0x7a6248)},grit*${rgb(0x6e665c)},.35)*(.8+.3*patchy),mask.z*.8);
+    float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.55));
+    layer=mix(layer,${rgb(0xa0704a)}*(.72+.36*patchy)*mix(.9,1.08,broad.r),lane*(1.-.9*mask.y));
+    layer=mix(layer,${rgb(0x2b2826)}*(.8+.4*grain),clamp(litter.y*(.75+.5*scrub.g),0.,1.)*(1.-stoneWeight*.5));
+    diffuseColor.rgb*=layer;
+  `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+    #include <roughnessmap_fragment>
+    roughnessFactor=mix(roughnessFactor,.34,wetness);
+  `,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+    #include <normal_fragment_maps>
+    vec3 bumpX=texture2D(stoneN,tx).rgb*2.-1.;
+    vec3 bumpY=texture2D(stoneN,ty).rgb*2.-1.;
+    vec3 bumpZ=texture2D(stoneN,tz).rgb*2.-1.;
+    vec3 roughFace=vec3(0.,bumpX.y,bumpX.x)*wh.x+vec3(bumpY.x,0.,bumpY.y)*wh.y+vec3(bumpZ.xy,0.)*wh.z;
+    // Bend the face along the bedding: ledges tip up into the light, undersides tip down.
+    vec3 upFace=normalize(vec3(0.,1.,0.)-g*g.y+vec3(0.,.001,0.));
+    vec3 acrossFace=normalize(cross(upFace,g)+vec3(.001,0.,0.));
+    vec3 relief=(upFace*(tilt*.75+(block-.5)*.18*present)+acrossFace*(groove*.45+(block-.5)*.14*present))*stoneWeight;
+    normal=normalize(normal+mat3(viewMatrix)*(roughFace*(.16+stoneWeight*.85)+relief));
+  `,
+        )
+  }
+  return { material: mat, seam }
+}
+
+/** How far coal dust drifts from a tipple or a coal pile. */
+const DUST: Partial<Record<Kind, number>> = { tipple: 30, coalpile: 8 }
+
+/** Leaf and needle cards are alpha-tested; that is how a crown is told from a trunk or a rock. */
+const foliage = (m: Material | Material[]) => !Array.isArray(m) && (m.alphaTest > 0 || m.alphaHash)
+
+/** Every card crown that stands on the board, with its centre and its radius in metres. */
+function crowns(objects: Object3D[]) {
+  const found: { x: number; z: number; r: number }[] = []
+  const m = new Matrix4(),
+    p = v(),
+    q = new Quaternion(),
+    s = v()
+  for (const object of objects) {
+    object.updateWorldMatrix(true, true)
+    object.traverse((o) => {
+      if (!(o instanceof InstancedMesh) || !foliage(o.material)) return
+      o.geometry.boundingBox ?? o.geometry.computeBoundingBox()
+      const b = o.geometry.boundingBox as Box3
+      const half = max(abs(b.min.x), abs(b.max.x), abs(b.min.z), abs(b.max.z))
+      for (let k = 0; k < o.count; k++) {
+        o.getMatrixAt(k, m).premultiply(o.matrixWorld).decompose(p, q, s)
+        found.push({ x: p.x, z: p.z, r: half * max(abs(s.x), abs(s.z)) })
+      }
+    })
+  }
+  return found
+}
+
+/**
+ * Leaf litter from the crowns that actually stand on the board. Each crown adds a soft kernel
+ * half again as wide as itself and the kernels add up, so a closed canopy carpets the floor
+ * while a lone tree in a clearing drops only a light skirt. A piece with no model drops none.
+ * The shader breaks the edges into drifts.
+ */
+function litter(
+  field: Field,
+  trees: { x: number; z: number; r: number }[],
+  duff: Float32BufferAttribute,
+) {
+  const data = duff.array as Float32Array
+  const density = new Float32Array(data.length / 2)
+  for (const { x, z, r } of trees) {
+    const reach = r * 1.5
+    if (reach < 0.2) continue
+    field.each(x, z, reach, (i, dx, dz) => {
+      const q = 1 - (dx * dx + dz * dz) / (reach * reach)
+      if (q > 0) density[i] += q * q
+    })
+  }
+  for (let i = 0; i < density.length; i++) data[i * 2] = 1 - Math.exp(-2 * density[i])
+  duff.needsUpdate = true
+}
+
+/** Coal dust round each tipple and coal pile. */
+function dust(field: Field, duff: Float32BufferAttribute) {
+  const data = duff.array as Float32Array
+  for (let i = 1; i < data.length; i += 2) data[i] = 0
+  for (const piece of field.layout.pieces) {
+    const reach = (DUST[piece.kind] ?? 0) * (piece.kind === 'coalpile' ? piece.scale : 1)
+    if (reach)
+      field.each(piece.x, piece.z, reach, (i, dx, dz) => {
+        const f = smooth(reach, reach * 0.2, hypot(dx, dz)) * (0.6 + 0.4 * noise(dx * 0.3, dz * 0.3))
+        data[i * 2 + 1] = max(data[i * 2 + 1], f)
+      })
+  }
+  duff.needsUpdate = true
+}
+
+/** The coal seam crops out 3.5 m above the first tipple's ground, within 70 m of it. */
+function seamAt(field: Field) {
+  const tipple = field.layout.pieces.find((p) => p.kind === 'tipple')
+  if (!tipple) return new Vector4()
+  const y = field.at(tipple.x, tipple.z) + 3.5
+  return new Vector4(tipple.x, tipple.z, 70, y + 0.04 * tipple.x)
+}
+
+/** Whether a list of children is the one remembered, object for object. */
+function same(list: Object3D[] | undefined, seen: Object3D[]) {
+  const n = list?.length ?? 0
+  if (n !== seen.length) return false
+  for (let i = 0; i < n; i++) if ((list as Object3D[])[i] !== seen[i]) return false
+  return true
+}
+function keep(list: Object3D[] | undefined, seen: Object3D[]) {
+  seen.length = 0
+  if (list) seen.push(...list)
+}
+
 /** Indexed terrain. The CPU grid also bakes soft contact shading and soil variation. */
 export function topography(field: Field, maps: Maps) {
   const group = new Group()
   const { width: w, depth: d } = field.layout
   const winter = field.layout.land === 'winter'
+  const appalachian = field.layout.land === 'appalachian'
   const { heights, portal, stride } = field
   const n = heights.length
   const points = new Float32Array(n * 3),
@@ -169,18 +555,48 @@ export function topography(field: Field, maps: Maps) {
   mesh.setAttribute('pavement', new Float32BufferAttribute(field.lane, 1))
   mesh.setAttribute('ground', new Float32BufferAttribute(masks, 3))
   mesh.setAttribute('color', colors)
+  // Leaf litter and coal dust follow the planting, so Appalachian ground repaints them too.
+  const duff = appalachian ? new Float32BufferAttribute(n * 2, 2) : undefined
+  if (duff) mesh.setAttribute('duff', duff)
   mesh.setIndex(faces)
   mesh.computeVertexNormals()
-  const surface = addMesh(group, mesh, soil(maps, winter))
-  const waterMat = waterIndices.length ? water(maps, winter) : undefined
+  const hollow = appalachian ? hollowGround(maps, field.layout.seed) : undefined
+  const surface = addMesh(group, mesh, hollow?.material ?? soil(maps, winter))
+  const waterMat = waterIndices.length ? (appalachian ? river(maps) : water(maps, winter)) : undefined
   if (waterMat) {
     const liquid = new BufferGeometry()
     liquid.setAttribute('position', new Float32BufferAttribute(waterPositions, 3))
     liquid.setAttribute('bottom', new Float32BufferAttribute(depths, 1))
     liquid.setIndex(waterIndices)
-    mountLake(group, liquid, waterMat, reaches)
+    mountLake(group, liquid, waterMat, reaches, appalachian)
   }
+  const stream = appalachian && waterMat ? new Churn(waterMat, reaches, field) : undefined
+  if (stream) group.add(stream.band)
   benchwork(group, field, maps)
+  const own = new Set<Object3D>(group.children)
+  let ground = field
+  // The table and the earth's children as last looked at, compared by identity. Undefined
+  // means look again: a parent is an object or null, never undefined.
+  let table: Object3D | null | undefined
+  const siblings: Object3D[] = []
+  const members: Object3D[] = []
+  /**
+   * Appalachian ground follows what actually stands on it: litter under the crowns that are
+   * drawn, and churn and a wet band wherever a bridge, rock or anything else meets the river.
+   * It looks again whenever the table's contents change, which is cheap to notice each frame.
+   */
+  function follow() {
+    const root = group.parent
+    if (root === table && same(root?.children, siblings) && same(group.children, members)) return
+    table = root
+    keep(root?.children, siblings)
+    keep(group.children, members)
+    const others = root ? root.children.filter((c) => c !== group) : []
+    const built = group.children.filter((c) => !own.has(c))
+    if (duff) litter(ground, crowns(others), duff)
+    stream?.follow(built, others, ground)
+  }
+  if (appalachian) surface.onBeforeRender = follow
   // The cut surface can outlive many changes of planting. Repaint just its
   // vertex colours when an edit commits, leaving all other buffers resident.
   function shade(next: Field) {
@@ -190,13 +606,25 @@ export function topography(field: Field, maps: Maps) {
       colors.setXYZ(i, ao, ao, ao)
     }
     colors.needsUpdate = true
+    ground = next
+    table = undefined
+    if (duff && hollow) {
+      dust(next, duff)
+      hollow.seam.copy(seamAt(next))
+    }
   }
-  return { group, waterMat, surface, shade }
+  return { group, waterMat, surface, shade, follow }
 }
 
 /** Use the lake itself as the clipping plane. The dry vertices in the indexed
  * grid cover the whole table, so test just the wet reaches before a second pass. */
-function mountLake(group: Group, geometry: BufferGeometry, mat: ShaderMaterial, reaches: Box3[]) {
+function mountLake(
+  group: Group,
+  geometry: BufferGeometry,
+  mat: ShaderMaterial,
+  reaches: Box3[],
+  skylit = false,
+) {
   // Reflector takes local +Z as the normal. Keep the water table at world Y=0.
   geometry.rotateX(Math.PI / 2)
   const lake = new Reflector(geometry, { textureWidth: 1, textureHeight: 1, multisample: 0 })
@@ -213,7 +641,9 @@ function mountLake(group: Group, geometry: BufferGeometry, mat: ShaderMaterial, 
   const clip = new Matrix4()
   const reflected = lake.onBeforeRender
   lake.onBeforeRender = (...args) => {
-    const [renderer, , camera] = args
+    const [renderer, scene, camera] = args
+    // A river reflects whatever sky the scene is lit by, never a fixed panorama.
+    if (skylit && scene.environment) u.env.value = scene.environment
     u.mirror.value = null
     u.reflected.value = false
     const width = u.resolution.value
@@ -367,6 +797,456 @@ function water(maps: Maps, winter: boolean) {
    }`,
   })
   return m
+}
+
+/**
+ * An Appalachian river: dark olive-brown pools, lighter and clearer over the stones of the
+ * shallows, white riffles over the bars and around piers and rocks, and reflections broken by
+ * the current. It reflects the scene's own sky (see `mountLake`), never the Alps.
+ */
+function river(maps: Maps) {
+  return new ShaderMaterial({
+    lights: true,
+    uniforms: {
+      ...UniformsUtils.clone(UniformsLib.lights),
+      resolution: { value: 0 },
+      reflected: { value: false },
+      mirror: { value: null },
+      seconds: { value: 0 },
+      sun: { value: new Vector3(0.52, 0.71, 0.48).normalize() },
+      env: { value: maps.alps },
+      normalTex: { value: maps['rock-n'] },
+      stones: { value: maps.ballast },
+      light: { value: new Color(0xffffff) },
+      churn: { value: null },
+      churnBox: { value: new Vector4(0, 0, 1, 1) },
+    },
+    vertexShader: `
+   #include <common>
+   #include <shadowmap_pars_vertex>
+   attribute float bottom;
+   varying float bed;
+   varying vec3 anchor;
+   uniform mat4 textureMatrix;
+   varying vec4 reflectionCoord;
+   void main(){
+    bed=bottom;
+    vec4 worldPosition=modelMatrix*vec4(position,1.);
+    anchor=worldPosition.xyz;
+    vec4 mvPosition=viewMatrix*worldPosition;
+    gl_Position=projectionMatrix*mvPosition;
+    reflectionCoord=textureMatrix*vec4(position,1.);
+    vec3 transformedNormal=normalMatrix*vec3(0.,0.,1.);
+    #include <shadowmap_vertex>
+   }`,
+    fragmentShader: `
+   #include <common>
+   #include <bsdfs>
+   #include <lights_pars_begin>
+   #include <shadowmap_pars_fragment>
+   #include <shadowmask_pars_fragment>
+   uniform float seconds;
+   uniform sampler2D normalTex,env,mirror,stones,churn;
+   uniform vec4 churnBox;
+   uniform bool reflected;
+   varying vec4 reflectionCoord;
+   uniform vec3 sun,light;
+   varying float bed;
+   varying vec3 anchor;
+   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+   float lump(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+   }
+   void main(){
+    float t=seconds;
+    vec2 uv=anchor.xz;
+    float depth=max(0.,-bed);
+    // Piers and rocks in the stream churn the water round them, and the current carries the
+    // white water away downstream. Only some shallow stretches riffle over bars; elsewhere the
+    // edge of a pool runs quiet.
+    vec4 stream=texture2D(churn,(uv-churnBox.xy)/churnBox.zw);
+    float obstacle=stream.r;
+    vec2 flow=normalize(stream.gb*2.-1.+vec2(1e-4,0.));
+    vec2 drift=flow*t;
+    float shoal=(1.-smoothstep(.08,.7,depth))*smoothstep(.42,.72,lump(uv*.045+3.7));
+    float rough=clamp(shoal*.9+obstacle,0.,1.);
+    vec3 a=texture2D(normalTex,uv*vec2(.025,.061)-vec2(.019,.034)*t).rgb;
+    vec3 b=texture2D(normalTex,uv.yx*vec2(.121,.077)-vec2(.021,-.014)*t).rgb;
+    vec3 f=texture2D(normalTex,uv*vec2(.37,.29)+vec2(.11,-.17)*t).rgb;
+    vec2 ripple=(a.xy+b.yx-1.)*.12+(f.xy-.5)*.55*rough;
+    vec3 n=normalize(vec3(ripple.x,1.,ripple.y));
+    vec3 viewDir=normalize(cameraPosition-anchor);
+    vec3 ray=reflect(-viewDir,n);
+    ray.y=abs(ray.y);
+    vec3 gloss=texture2D(env,equirectUv(ray)).rgb*light;
+    float fresnel=.02+.98*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
+    if(reflected){
+      vec2 st=reflectionCoord.xy/reflectionCoord.w;
+      vec2 rim=min(st,1.-st);
+      float blend=smoothstep(.0,.045,min(rim.x,rim.y));
+      gloss=mix(gloss,texture2D(mirror,st+ripple*vec2(.12,.29)*(1.+1.5*rough)).rgb,blend);
+    }
+    float lit=getShadowMask();
+    vec3 daylight=light*mix(vec3(.5,.56,.68),vec3(1.),lit);
+    // Olive-brown in the pools, lighter and clearer over the stones of the shallows.
+    vec3 cobble=texture2D(stones,uv*.42).rgb/.068;
+    // The water body itself scatters light, so pools keep their olive-brown in shade. The
+    // scour hole at the foot of a pier runs a little deeper and darker.
+    // The palette values are as seen in the warm opening light, so the body is a little bluer.
+    vec3 body=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.3,2.6,depth+ripple.x*2.))*vec3(2.85,3.3,4.);
+    body=mix(body,cobble*${rgb(0x4e4a3a, 1.8)},exp(-depth*3.)*.6);
+    body*=1.-.38*stream.a;
+    vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
+    // White water: clumps of foam carried downstream and smeared a little along the current,
+    // broken into bubbles, densest against the pier and thinning down its wake.
+    vec2 q=uv*2.4-drift*1.2;
+    float clump=lump(q)*.55+lump(q-flow*.7)*.45;
+    float bubbles=lump(uv*7.1-drift*2.)*.6+lump(uv*15.-drift*2.6+4.)*.4;
+    float white=smoothstep(.5,.82,(obstacle*1.15+shoal*.7)*(.3+.8*clump)-.2)*(.35+.65*smoothstep(.3,.68,bubbles));
+    // Foam is the brightest thing on the water: warm where the sun reaches it, sky-blue in shade.
+    vec3 froth=${rgb(0xeeece6)}*mix(vec3(.62,.7,.86)*(.45+.55*light.b),light,lit);
+    c=mix(c,froth,white*.88);
+    c+=pow(max(0.,dot(ray,sun)),370.)*vec3(6.,4.9,3.4)*light*lit*(1.-white);
+    gl_FragColor=vec4(c,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`,
+  })
+}
+
+type Waterline = { a: Vector3; b: Vector3; normal: Vector3 }[]
+/**
+ * White water reaches this far beside and upstream of an obstacle, its wake stretches this
+ * many times longer downstream, scour darkens the pool this close to the base, and the mask
+ * has this many cells a metre.
+ */
+const CHURN = { reach: 2.6, wake: 2.8, scour: 1.6, cells: 2 }
+
+/**
+ * Where structures and rocks meet the river. The mask holds the churn round each obstacle
+ * (red), the current's direction (green and blue) and the scour at its base (alpha).
+ */
+class Churn {
+  readonly band = new Mesh(new BufferGeometry(), wetSkin())
+  private mask: DataTexture
+  private box: Vector4
+  private current: Float32Array
+  private piers?: Waterline
+  /** The skin last replaced, which the frame being drawn may still hold. */
+  private retired?: BufferGeometry
+  private mat: ShaderMaterial
+  constructor(mat: ShaderMaterial, reaches: Box3[], field: Field) {
+    const bounds = new Box3()
+    for (const reach of reaches) bounds.union(reach)
+    bounds.expandByScalar(CHURN.reach * CHURN.wake)
+    const scale = min(
+      CHURN.cells,
+      1024 / max(1, bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z),
+    )
+    const w = max(1, Math.ceil((bounds.max.x - bounds.min.x) * scale))
+    const h = max(1, Math.ceil((bounds.max.z - bounds.min.z) * scale))
+    this.box = new Vector4(bounds.min.x, bounds.min.z, w / scale, h / scale)
+    this.current = currents(field, this.box, w, h)
+    this.mask = new DataTexture(new Uint8Array(w * h * 4), w, h)
+    this.mask.magFilter = this.mask.minFilter = LinearFilter
+    this.mat = mat
+    this.paint([])
+    mat.uniforms.churn.value = this.mask
+    mat.uniforms.churnBox.value = this.box
+    mat.addEventListener('dispose', () => {
+      this.mask.dispose()
+      this.retired?.dispose()
+    })
+    // The skin is rebuilt in place between frames, so it is never culled by a stale bound.
+    this.band.frustumCulled = false
+    this.band.renderOrder = 1
+  }
+  /** Look again at what meets the water: the bridges once, and everything else each time. */
+  follow(built: Object3D[], others: Object3D[], field: Field) {
+    this.piers ??= waterline(built, field)
+    const lines = [...this.piers, ...waterline(others, field)]
+    this.paint(lines)
+    // This runs while a frame is drawn, and that frame's list still holds the old skin. Freeing
+    // it now would only make three upload it again, so it is freed at the next rebuild instead,
+    // or with the river, when no frame can draw it.
+    this.retired?.dispose()
+    this.retired = this.band.geometry
+    this.band.geometry = wetBand(lines)
+  }
+  private paint(lines: Waterline) {
+    const {
+      width: w,
+      height: h,
+      data,
+    } = this.mask.image as {
+      width: number
+      height: number
+      data: Uint8Array
+    }
+    const cell = this.box.z / w
+    const churn = new Float32Array(w * h),
+      scour = new Float32Array(w * h)
+    const reach = CHURN.reach * CHURN.wake
+    for (const { a, b } of lines) {
+      const i0 = max(0, Math.floor((min(a.x, b.x) - reach - this.box.x) / cell)),
+        i1 = min(w - 1, Math.ceil((max(a.x, b.x) + reach - this.box.x) / cell))
+      const j0 = max(0, Math.floor((min(a.z, b.z) - reach - this.box.y) / cell)),
+        j1 = min(h - 1, Math.ceil((max(a.z, b.z) + reach - this.box.y) / cell))
+      const sx = b.x - a.x,
+        sz = b.z - a.z
+      const length2 = sx * sx + sz * sz
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const x = this.box.x + (i + 0.5) * cell,
+            z = this.box.y + (j + 0.5) * cell
+          const t = length2 ? clamp(((x - a.x) * sx + (z - a.z) * sz) / length2) : 0
+          const dx = x - a.x - t * sx,
+            dz = z - a.z - t * sz
+          const k = j * w + i
+          const fx = this.current[k * 2],
+            fz = this.current[k * 2 + 1]
+          // A pillow of white water upstream, a long wake downstream.
+          const along = dx * fx + dz * fz,
+            across = dz * fx - dx * fz
+          const stretched = hypot(along > 0 ? along / CHURN.wake : along / 0.9, across)
+          churn[k] = max(churn[k], (1 - clamp(stretched / CHURN.reach)) ** 1.5)
+          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / CHURN.scour)) ** 2)
+        }
+      }
+    }
+    for (let k = 0; k < w * h; k++) {
+      data[k * 4] = Math.round(churn[k] * 255)
+      data[k * 4 + 1] = Math.round((0.5 + 0.5 * this.current[k * 2]) * 255)
+      data[k * 4 + 2] = Math.round((0.5 + 0.5 * this.current[k * 2 + 1]) * 255)
+      data[k * 4 + 3] = Math.round(scour[k] * 255)
+    }
+    this.mask.needsUpdate = true
+    this.mat.uniformsNeedUpdate = true
+  }
+}
+
+/**
+ * The direction the water runs at each mask cell: the long axis of the wet ground within 9 m,
+ * turned to agree with the long axis of the whole river so neighbouring cells never disagree.
+ */
+function currents(field: Field, box: Vector4, w: number, h: number) {
+  const step = 2
+  const cw = Math.ceil(box.z / step) + 1,
+    ch = Math.ceil(box.w / step) + 1
+  const wet = new Uint8Array(cw * ch)
+  let n = 0,
+    mx = 0,
+    mz = 0,
+    xx = 0,
+    xz = 0,
+    zz = 0
+  for (let j = 0; j < ch; j++) {
+    for (let i = 0; i < cw; i++) {
+      if (field.at(box.x + i * step, box.y + j * step) >= 0) continue
+      wet[j * cw + i] = 1
+      n++
+      mx += i
+      mz += j
+      xx += i * i
+      xz += i * j
+      zz += j * j
+    }
+  }
+  const axis = (sxx: number, sxz: number, szz: number) => {
+    const angle = 0.5 * Math.atan2(2 * sxz, sxx - szz)
+    return [Math.cos(angle), Math.sin(angle)]
+  }
+  const whole = n
+    ? axis(xx / n - (mx / n) ** 2, xz / n - (mx / n) * (mz / n), zz / n - (mz / n) ** 2)
+    : [0, 1]
+  const window: [number, number][] = []
+  for (let dj = -4; dj <= 4; dj++)
+    for (let di = -4; di <= 4; di++) if (di * di + dj * dj <= 20) window.push([di, dj])
+  const coarse = new Float32Array(cw * ch * 2)
+  for (let j = 0; j < ch; j++) {
+    for (let i = 0; i < cw; i++) {
+      let c = 0,
+        sx = 0,
+        sz = 0,
+        sxx = 0,
+        sxz = 0,
+        szz = 0
+      for (const [di, dj] of window) {
+        const u = i + di,
+          v2 = j + dj
+        if (u < 0 || v2 < 0 || u >= cw || v2 >= ch || !wet[v2 * cw + u]) continue
+        c++
+        sx += di
+        sz += dj
+        sxx += di * di
+        sxz += di * dj
+        szz += dj * dj
+      }
+      let [fx, fz] =
+        c > 3
+          ? axis(sxx / c - (sx / c) ** 2, sxz / c - (sx / c) * (sz / c), szz / c - (sz / c) ** 2)
+          : whole
+      if (fx * whole[0] + fz * whole[1] < 0) {
+        fx = -fx
+        fz = -fz
+      }
+      coarse[(j * cw + i) * 2] = fx
+      coarse[(j * cw + i) * 2 + 1] = fz
+    }
+  }
+  const out = new Float32Array(w * h * 2)
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const u = ((i + 0.5) / w) * (cw - 1),
+        v2 = ((j + 0.5) / h) * (ch - 1)
+      const i0 = Math.floor(u),
+        j0 = Math.floor(v2)
+      const fu = u - i0,
+        fv = v2 - j0
+      let fx = 0,
+        fz = 0
+      for (const [di, dj, wgt] of [
+        [0, 0, (1 - fu) * (1 - fv)],
+        [1, 0, fu * (1 - fv)],
+        [0, 1, (1 - fu) * fv],
+        [1, 1, fu * fv],
+      ]) {
+        const k = (min(ch - 1, j0 + dj) * cw + min(cw - 1, i0 + di)) * 2
+        fx += coarse[k] * wgt
+        fz += coarse[k + 1] * wgt
+      }
+      const len = hypot(fx, fz) || 1
+      out[(j * w + i) * 2] = fx / len
+      out[(j * w + i) * 2 + 1] = fz / len
+    }
+  }
+  return out
+}
+
+/**
+ * Every segment where a solid face crosses the water table above the river bed. Leaf cards,
+ * points and the ground's own meshes are left out.
+ */
+function waterline(objects: Object3D[], field: Field, level = 0) {
+  const found: Waterline = []
+  const m = new Matrix4(),
+    box = new Box3()
+  const tri = [v(), v(), v()]
+  for (const object of objects) {
+    object.updateWorldMatrix(true, true)
+    object.traverse((o) => {
+      if (!(o instanceof Mesh) || foliage(o.material)) return
+      const geometry = o.geometry as BufferGeometry
+      const position = geometry.getAttribute('position')
+      if (!position) return
+      geometry.boundingBox ?? geometry.computeBoundingBox()
+      const bounds = geometry.boundingBox as Box3
+      const index = geometry.index
+      const faces = (index ? index.count : position.count) / 3
+      const count = o instanceof InstancedMesh ? o.count : 1
+      for (let k = 0; k < count; k++) {
+        if (o instanceof InstancedMesh) o.getMatrixAt(k, m).premultiply(o.matrixWorld)
+        else m.copy(o.matrixWorld)
+        box.copy(bounds).applyMatrix4(m)
+        if (box.min.y > level || box.max.y < level) continue
+        for (let f = 0; f < faces; f++) {
+          let below = 0
+          for (let c = 0; c < 3; c++) {
+            tri[c]
+              .fromBufferAttribute(position, index ? index.getX(f * 3 + c) : f * 3 + c)
+              .applyMatrix4(m)
+            if (tri[c].y < level) below++
+          }
+          if (below === 0 || below === 3) continue
+          const ends: Vector3[] = []
+          for (let c = 0; c < 3; c++) {
+            const p = tri[c],
+              q = tri[(c + 1) % 3]
+            if (p.y < level !== q.y < level) ends.push(p.clone().lerp(q, (level - p.y) / (q.y - p.y)))
+          }
+          if (ends.length !== 2 || ends[0].distanceToSquared(ends[1]) < 1e-6) continue
+          // A crossing buried in a bank is no waterline.
+          const mid = ends[0].clone().lerp(ends[1], 0.5)
+          if (field.at(mid.x, mid.z) > level - 0.05) continue
+          const normal = v()
+            .crossVectors(tri[1].clone().sub(tri[0]), tri[2].clone().sub(tri[0]))
+            .normalize()
+          found.push({ a: ends[0], b: ends[1], normal })
+        }
+      }
+    })
+  }
+  return found
+}
+
+/**
+ * A dark wet band where piers and rocks meet the river: a skin just proud of each face that
+ * multiplies what lies under it, so stone, concrete or timber keeps its own texture, darkest
+ * at the water and fading up to a ragged line half a metre or more above it.
+ */
+function wetBand(lines: Waterline) {
+  const xyz: number[] = []
+  const indices: number[] = []
+  for (const { a, b, normal } of lines) {
+    if (abs(normal.y) > 0.75) continue
+    const up = v(0, 1, 0).addScaledVector(normal, -normal.y).normalize()
+    for (const side of [1, -1]) {
+      const base = xyz.length / 3
+      for (const [p, h] of [
+        [a, -0.25],
+        [b, -0.25],
+        [b, 1.1],
+        [a, 1.1],
+      ] as const) {
+        const q = p
+          .clone()
+          .addScaledVector(normal, 0.02 * side)
+          .addScaledVector(up, h)
+        xyz.push(q.x, q.y, q.z)
+      }
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(xyz, 3))
+  geometry.setIndex(indices)
+  return geometry
+}
+
+function wetSkin() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: MultiplyBlending,
+    premultipliedAlpha: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+    side: DoubleSide,
+    vertexShader: `
+     varying vec3 world;
+     void main(){
+      vec4 w=modelMatrix*vec4(position,1.);
+      world=w.xyz;
+      gl_Position=projectionMatrix*viewMatrix*w;
+     }`,
+    fragmentShader: `
+     varying vec3 world;
+     float hash(float x){return fract(sin(x*127.1)*43758.5453);}
+     float wave(float x){float i=floor(x),f=fract(x);return mix(hash(i),hash(i+1.),f*f*(3.-2.*f));}
+     void main(){
+      float along=world.x*1.7+world.z*1.3;
+      // A ragged tide line with drips running down from it.
+      float edge=.42+.2*wave(along*1.3)+.08*wave(along*6.1)-.14*smoothstep(.55,.95,wave(along*17.));
+      float wet=1.-smoothstep(edge-.14,edge+.03,world.y);
+      // Damp stone above, a dark olive film of algae and silt at the water itself.
+      float low=1.-smoothstep(0.,max(edge*.45,.05),world.y);
+      vec3 tone=mix(vec3(.56,.54,.5),vec3(.26,.29,.21),low);
+      gl_FragColor=vec4(mix(vec3(1.),tone,wet),1.);
+     }`,
+  })
 }
 
 function benchwork(group: Group, field: Field, maps: Maps) {

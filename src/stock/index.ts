@@ -11,18 +11,37 @@ import {
   type Object3D,
   Sprite,
   SpriteMaterial,
+  type Texture,
   Vector3,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
+import { gltf } from './loader.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
 export { type Warp, warpZ }
 
 type Pivot = { position: Point; tangent: Point }
-const loader = new GLTFLoader()
-const sources = new Map<Vehicle, { asset: Promise<Group>; references: number }>()
+
+/**
+ * One model file shared by every car that draws it. A base file with middle and far levels
+ * has a detail file beside it with the full level (plan 2.7.1). That file loads only when the
+ * level picker asks for it, and once it arrives every car of the model grafts it.
+ */
+type Source = {
+  model: string
+  asset: Promise<Group>
+  references: number
+  cars: Set<VehicleModel>
+  /** Settles once the detail file has arrived or failed, if it was ever asked for. */
+  detail?: Promise<void>
+  /** The detail file's scene, once it has arrived. */
+  full?: Group
+}
+const sources = new Map<string, Source>()
+const origins = new WeakMap<VehicleModel, Source>()
+/** Detail files load one at a time across the whole app. */
+let fetching = false
 
 /** Share geometry between vehicles, including concurrent requests for the same model. */
 export async function loadVehicle(kind: Vehicle): Promise<VehicleModel> {
@@ -31,22 +50,167 @@ export async function loadVehicle(kind: Vehicle): Promise<VehicleModel> {
   let entry = sources.get(model)
   if (!entry) {
     const url = `${import.meta.env.BASE_URL}stock/${model}.glb`
-    entry = { asset: loader.loadAsync(url).then(({ scene }) => scene), references: 0 }
+    const asset = gltf.loadAsync(url).then(({ scene }) => scene)
+    entry = { model, asset, references: 0, cars: new Set() }
     sources.set(model, entry)
   }
-  entry.references++
+  const source = entry
+  source.references++
+  let car: VehicleModel | undefined
   const release = () => {
-    if (--entry.references === 0) {
+    if (car) source.cars.delete(car)
+    if (--source.references === 0) {
       sources.delete(model)
-      entry.asset.then(disposeSource, () => {})
+      source.asset.then(disposeSource, () => {})
+      source.detail?.then(() => source.full && disposeSource(source.full))
     }
   }
   try {
-    return new VehicleModel(kind, await entry.asset, release)
+    car = new VehicleModel(kind, await source.asset, release)
   } catch (error) {
     release()
     throw error
   }
+  source.cars.add(car)
+  origins.set(car, source)
+  if (source.full) car.graft(source.full)
+  return car
+}
+
+/** Whether this car's model has a full level that could still be fetched for it. */
+export function needsDetail(car: VehicleModel) {
+  const source = origins.get(car)
+  return !!source && !source.detail && car.levelled && !car.levels().includes('full')
+}
+
+/** A detail file not here after this long is given up, so it cannot hold up the others. */
+export const DETAIL_TIMEOUT = 120_000
+
+/** Settle as `promise` does, or reject if `ms` milliseconds pass first. */
+export function deadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} s`)), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Fetch the full level of this car's model, unless another detail file is already loading.
+ * Every car of the model grafts it on arrival. If it fails, the middle level stays and the
+ * console says so: a detail file is an improvement, never a reason to stop the railway. One
+ * that stalls is given up after `DETAIL_TIMEOUT`, so the next model's file can load.
+ */
+export function fetchDetail(car: VehicleModel) {
+  const source = origins.get(car)
+  if (fetching || !source || !needsDetail(car)) return false
+  fetching = true
+  const file = `${source.model}-detail.glb`
+  const request = gltf.loadAsync(`${import.meta.env.BASE_URL}stock/${file}`)
+  source.detail = deadline(Promise.all([source.asset, request]), DETAIL_TIMEOUT, file)
+    .then(([base, { scene }]) => {
+      // The last car of this model left while its detail file was on the way.
+      if (sources.get(source.model) !== source) return disposeSource(scene)
+      // Validate the whole graft before any car takes it, so no car switches part by part.
+      const pivots = graftable(base, scene)
+      if (pivots) throw new Error(`${pivots} has no pivot in ${source.model}.glb`)
+      source.full = scene
+      upgrade(base, scene)
+      for (const item of source.cars) item.graft(scene)
+    })
+    .catch((error: unknown) => {
+      console.warn(`The full level of ${source.model} is unavailable; the middle level stays.`, error)
+      // A file given up on, or refused by the graft, may still arrive; nothing will use it.
+      request.then(
+        ({ scene }) => source.full !== scene && disposeSource(scene),
+        () => {},
+      )
+    })
+    .finally(() => {
+      fetching = false
+    })
+  return true
+}
+
+/** Every texture slot a stock material may fill. */
+const SLOTS = [
+  'map',
+  'normalMap',
+  'emissiveMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+] as const
+
+function texturesOf(material: MeshStandardMaterial) {
+  return SLOTS.flatMap((slot) => {
+    const texture = material[slot]
+    return texture ? [texture] : []
+  })
+}
+
+/**
+ * A map's atlas and the UV set it reads. Three gives a map read through a second UV set its
+ * own texture, as the passenger cars' lit interiors are.
+ */
+const slotKey = (texture: Texture) => `${texture.name}:${texture.channel}`
+
+/** The maps of a detail file by atlas and UV set: the full-size copies of the base atlases. */
+const fullMaps = new WeakMap<Group, Map<string, Texture>>()
+function mapsOf(detail: Group) {
+  let found = fullMaps.get(detail)
+  if (!found) {
+    found = new Map()
+    detail.traverse((item) => {
+      if (!(item instanceof Mesh)) return
+      for (const texture of texturesOf(item.material))
+        if (texture.name) found?.set(slotKey(texture), texture)
+    })
+    fullMaps.set(detail, found)
+  }
+  return found
+}
+
+/**
+ * Let every level sample the detail file's full-size maps in place of the base file's
+ * half-size copies, so shading does not jump when a car changes level (plan 2.7.2). Returns
+ * the copies it replaced.
+ */
+function sharpen(root: Object3D, detail: Group) {
+  const maps = mapsOf(detail)
+  const replaced = new Set<Texture>()
+  root.traverse((item) => {
+    if (!(item instanceof Mesh)) return
+    const material = item.material as MeshStandardMaterial
+    for (const slot of SLOTS) {
+      const texture = material[slot]
+      const full = texture && maps.get(slotKey(texture))
+      if (!texture || !full || full === texture) continue
+      material[slot] = full
+      material.needsUpdate = true
+      replaced.add(texture)
+    }
+  })
+  return replaced
+}
+
+/** The base file and every car of it sample the full-size maps; the half-size copies go. */
+function upgrade(base: Group, detail: Group) {
+  const replaced = sharpen(base, detail)
+  for (const texture of replaced) texture.dispose()
+}
+
+/** The name of the first detail mesh whose pivot the base file lacks, if any. */
+function graftable(base: Object3D, detail: Group) {
+  let missing: string | undefined
+  detail.traverse((item) => {
+    if (missing || !(item instanceof Mesh)) return
+    const pivot = item.parent?.name
+    if (!pivot || !base.getObjectByName(pivot)) missing = item.name
+  })
+  return missing
 }
 
 function disposeSource(root: Group) {
@@ -58,10 +222,10 @@ function disposeSource(root: Group) {
       geometries.add(item.geometry)
     }
   })
-  const maps = new Set([...materials].flatMap((material) => [material.map, material.emissiveMap]))
+  const maps = new Set([...materials].flatMap(texturesOf))
   for (const map of maps) {
-    map?.dispose()
-    if (typeof ImageBitmap !== 'undefined' && map?.image instanceof ImageBitmap) map.image.close()
+    map.dispose()
+    if (typeof ImageBitmap !== 'undefined' && map.image instanceof ImageBitmap) map.image.close()
   }
   for (const material of materials) material.dispose()
   for (const geometry of geometries) geometry.dispose()
@@ -118,10 +282,14 @@ const REACH = (Math.max(...gauges) - Math.min(...gauges)) / 2
 /** The axle, driver and truck wheelsets that roll with travel. */
 const ROLLING = /^(?:(?:Front|Rear|Pilot|Trailing)Axle[A-C]|Driver\d+)$/
 /** Detail levels, finest first. Middle and far meshes end in `_Mid` and `_Far` (plan 2.7.1). */
-const LEVELS = ['full', 'middle', 'far'] as const
+export const LEVELS = ['full', 'middle', 'far'] as const
 export type Level = (typeof LEVELS)[number]
 const levelOf = (name: string): Level =>
   name.endsWith('_Mid') ? 'middle' : name.endsWith('_Far') ? 'far' : 'full'
+/** What a car costs the scene at one level: triangles and mesh draw calls (plan 2.7.3). */
+export type Cost = { triangles: number; calls: number }
+/** Finishes each car paints or lights for itself, on every level. */
+const OWN = ['Enamel', 'Interior', 'Instruments']
 
 /** Keep the vehicle upright in a curve and pitch it on a grade. */
 function face(object: Object3D, tangent: Point) {
@@ -211,8 +379,18 @@ export class VehicleModel {
   private readonly trucks: Truck[]
   private readonly axles: Object3D[]
   private readonly gear?: SteamGear
-  private readonly finishes = new Map<string, MeshStandardMaterial>()
-  private readonly chassis = new Map<Material, MeshStandardMaterial>()
+  /** This car's own copy of each source material it paints, lights or warps. */
+  private readonly copies = new Map<Material, MeshStandardMaterial>()
+  private readonly mine = new Set<Material>()
+  /** This car's copies by finish. A finish has one copy for each file and level that has it. */
+  private readonly finishes = new Map<string, MeshStandardMaterial[]>()
+  private readonly meshes: Record<Level, Mesh[]> = { full: [], middle: [], far: [] }
+  private readonly known = new Set<Mesh>()
+  private readonly costs = new Map<Level, Cost>()
+  private readonly grafted = new Set<Group>()
+  private shown?: Level
+  private wanted: Level = 'full'
+  private color?: string
   private readonly shadow: MeshDepthMaterial
   private readonly gaugeWarp = { value: new Vector3(1, 0, 0.5) }
   private readonly flares = new Map<string, Sprite[]>()
@@ -303,7 +481,17 @@ export class VehicleModel {
    * pivots later is dressed the same way, so every level follows the rails.
    */
   adopt(item: Mesh) {
+    if (!this.known.has(item)) {
+      // Count it in its level, and draw it only if that level is the one drawn now.
+      const level = levelOf(item.name)
+      this.known.add(item)
+      this.meshes[level].push(item)
+      this.costs.delete(level)
+      if (this.shown) item.visible = level === this.shown
+    }
     const material = item.material as MeshStandardMaterial
+    // A mesh adopted twice already wears this car's copy.
+    if (this.mine.has(material)) return
     const finish = material.name
     if (finish === 'Glass' || finish === 'DialGlass') {
       material.depthWrite = false
@@ -313,14 +501,7 @@ export class VehicleModel {
       item.receiveShadow = true
     }
     if (finish === 'Chassis' && material.userData.gaugeWarp !== this.gaugeWarp) {
-      let warped = this.chassis.get(material)
-      if (!warped) {
-        warped = material.clone()
-        warped.userData.gaugeWarp = this.gaugeWarp
-        warped.onBeforeCompile = warpChassis
-        this.chassis.set(material, warped)
-      }
-      item.material = warped
+      item.material = this.copy(material)
       item.customDepthMaterial = this.shadow
       // Culling reads the unwarped geometry, so widen its bounds by the warp's reach once.
       const { geometry } = item
@@ -330,11 +511,56 @@ export class VehicleModel {
         geometry.userData.warpReach = REACH
       }
     }
-    if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
-      const own = this.finishes.get(finish) ?? material.clone()
-      item.material = own
-      this.finishes.set(finish, own)
+    if (OWN.includes(finish) || finish.endsWith('Lights')) item.material = this.copy(material)
+  }
+
+  /**
+   * This car's copy of a source material, made once. Copies are kept per source rather than
+   * per finish, because two files or levels may bind different maps under one finish name:
+   * the hopper's far body has no maps, and the full lettering is geometry with no atlas.
+   */
+  private copy(material: MeshStandardMaterial) {
+    let own = this.copies.get(material)
+    if (own) return own
+    own = material.clone()
+    if (own.name === 'Chassis') {
+      own.userData.gaugeWarp = this.gaugeWarp
+      own.onBeforeCompile = warpChassis
     }
+    if (own.name === 'Enamel' && this.color) own.color.set(this.color)
+    this.copies.set(material, own)
+    this.mine.add(own)
+    this.finishes.set(own.name, [...(this.finishes.get(own.name) ?? []), own])
+    return own
+  }
+
+  /** Every copy of one finish this car has made, across its files and levels. */
+  private paints(finish: string) {
+    return this.finishes.get(finish) ?? []
+  }
+
+  /**
+   * Graft a detail file's full level onto this car's pivots (plan 2.7.1). The detail file
+   * repeats the pivot tree, so each full mesh hangs under the pivot of the same name and
+   * moves with the poses, the steam gear and the warp like every other level. The car then
+   * samples the full-size maps on every level, and draws the full level if it was asked for.
+   */
+  graft(detail: Group) {
+    if (this.grafted.has(detail)) return
+    const pairs: [Mesh, Object3D][] = []
+    detail.traverse((item) => {
+      if (!(item instanceof Mesh)) return
+      pairs.push([item, requireNode(this.root, item.parent?.name ?? '')])
+    })
+    this.grafted.add(detail)
+    for (const [item, pivot] of pairs) {
+      const copy = item.clone()
+      pivot.add(copy)
+      this.adopt(copy)
+    }
+    sharpen(this.root, detail)
+    // The middle level stood in for a full level that has now arrived.
+    this.setLevel(this.wanted)
   }
 
   /** The lateral warp this car's running gear follows on its layout (plan 2.5). */
@@ -355,26 +581,61 @@ export class VehicleModel {
     this.gear?.pose(this.warp)
   }
 
-  /** Detail levels this model's file carries, finest first. */
+  /** Detail levels this car has loaded, finest first. */
   levels(): Level[] {
-    const found = new Set<Level>()
-    this.root.traverse((item) => {
-      if (item instanceof Mesh) found.add(levelOf(item.name))
-    })
-    return LEVELS.filter((level) => found.has(level))
+    return LEVELS.filter((level) => this.meshes[level].length > 0)
+  }
+
+  /** Whether this car's file has middle and far levels, and so a detail file beside it. */
+  get levelled() {
+    return this.meshes.middle.length > 0 || this.meshes.far.length > 0
+  }
+
+  /** The level this car draws now. */
+  get level(): Level {
+    return this.shown ?? this.resolve(this.wanted)
+  }
+
+  /** The level drawn when this one is asked for: itself, or the finest one loaded. */
+  resolve(level: Level): Level {
+    if (this.meshes[level].length) return level
+    return this.levels()[0] ?? 'full'
   }
 
   /**
    * Draw one detail level, or the finest one loaded when this one is not. Every level hangs
-   * its meshes under the same pivots, so the poses move them all; a single-level file draws
-   * its one level at any setting.
+   * its meshes under the same pivots, so the poses move them all, and the whole car switches
+   * at once. A single-level file draws its one level at any setting, and the middle level
+   * stands in for a full level that has not arrived.
    */
   setLevel(level: Level) {
-    const levels = this.levels()
-    const shown = levels.includes(level) ? level : (levels[0] ?? 'full')
-    this.root.traverse((item) => {
-      if (item instanceof Mesh) item.visible = levelOf(item.name) === shown
-    })
+    this.wanted = level
+    const shown = this.resolve(level)
+    if (shown === this.shown) return
+    this.shown = shown
+    for (const each of LEVELS) for (const mesh of this.meshes[each]) mesh.visible = each === shown
+  }
+
+  /**
+   * Triangles and draw calls of a level as drawn, before the shadow pass doubles them. Only
+   * meshes under visible pivots count, so a coach counts one seating group (plan 2.7.3).
+   */
+  cost(level: Level): Cost {
+    const shown = this.resolve(level)
+    let cost = this.costs.get(shown)
+    if (cost) return cost
+    cost = { triangles: 0, calls: 0 }
+    for (const mesh of this.meshes[shown]) {
+      let open = true
+      for (let node = mesh.parent; node && node !== this.root; node = node.parent)
+        open &&= node.visible
+      if (!open) continue
+      const { index, attributes } = mesh.geometry
+      cost.triangles += (index ? index.count : attributes.position.count) / 3
+      cost.calls++
+    }
+    this.costs.set(shown, cost)
+    return cost
   }
 
   /**
@@ -421,10 +682,12 @@ export class VehicleModel {
     for (const group of this.passengers) {
       group.visible = group.name === (index % 2 === 0 ? 'PassengersA' : 'PassengersB')
     }
+    this.costs.clear()
   }
 
   setColor(color: string) {
-    this.finishes.get('Enamel')?.color.set(color)
+    this.color = color
+    for (const paint of this.paints('Enamel')) paint.color.set(color)
   }
 
   setLights(enabled: boolean, direction: 1 | -1 = 1, tail = this.powered, lead = this.powered) {
@@ -432,8 +695,7 @@ export class VehicleModel {
       const outside = end === 'Front' ? lead : tail
       const head = direction === 1 ? end === 'Front' : end === 'Rear'
       const active = enabled && outside && (head || !lead || !tail)
-      const lamps = this.finishes.get(`${end}Lights`)
-      if (lamps) {
+      for (const lamps of this.paints(`${end}Lights`)) {
         lamps.emissive.setHex(head ? 0xffdda0 : 0xff1809)
         lamps.emissiveIntensity = active ? (head ? 5.5 : 2.9) : 0
       }
@@ -444,18 +706,15 @@ export class VehicleModel {
   /** Daylight to evening illumination, independent of the headlight switch. */
   setInterior(level: number) {
     const amount = Math.max(0, Math.min(level, 1))
-    const bulbs = this.finishes.get('CeilingLights')
-    if (bulbs) {
+    for (const bulbs of this.paints('CeilingLights')) {
       bulbs.emissive.setHex(0xffcf84)
       bulbs.emissiveIntensity = 2.5 * amount
     }
-    const instruments = this.finishes.get('Instruments')
-    if (instruments) {
+    for (const instruments of this.paints('Instruments')) {
       instruments.emissive.setHex(0xffd495)
       instruments.emissiveIntensity = 0.14 + 0.29 * amount
     }
-    const interior = this.finishes.get('Interior')
-    if (interior) {
+    for (const interior of this.paints('Interior')) {
       interior.emissive.setHex(0xffbd76)
       interior.emissiveIntensity = 1.85 * amount
     }
@@ -468,8 +727,7 @@ export class VehicleModel {
     this.panel?.dispose()
     this.glow?.map?.dispose()
     this.glow?.dispose()
-    for (const material of this.finishes.values()) material.dispose()
-    for (const material of this.chassis.values()) material.dispose()
+    for (const material of this.copies.values()) material.dispose()
     this.shadow.dispose()
     this.release()
   }

@@ -1,6 +1,7 @@
 // Read a shipped stock file in Node, as the browser decodes it. The packed files carry
 // meshopt geometry and KTX2 maps; only the mesh data is read, so the loader's texture hook
-// stands in for the transcoder a browser provides.
+// stands in for the transcoder a browser provides. Each stand-in map carries the name of the
+// map it stands in for, as the browser's would.
 
 import { readFile } from 'node:fs/promises'
 import { type Group, Texture } from 'three'
@@ -13,15 +14,27 @@ const cache = new Map<string, Promise<Group>>()
 export function stockFile(file: string): Promise<Group> {
   let scene = cache.get(file)
   if (!scene) {
-    scene = (async () => {
-      const bytes = await readFile(new URL(`../../public/stock/${file}`, import.meta.url))
-      const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-      const loader = new GLTFLoader()
-      loader.setMeshoptDecoder(MeshoptDecoder)
-      loader.register(() => ({ name: 'KHR_texture_basisu', loadTexture: async () => new Texture() }))
-      return (await loader.parseAsync(data, '')).scene
-    })()
+    scene = readStock(file)
     cache.set(file, scene)
   }
   return scene
+}
+
+/** A scene of `public/stock/<file>` of its own, for a test that changes the source itself. */
+export async function readStock(file: string): Promise<Group> {
+  const bytes = await readFile(new URL(`../../public/stock/${file}`, import.meta.url))
+  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const loader = new GLTFLoader()
+  loader.setMeshoptDecoder(MeshoptDecoder)
+  loader.register((parser) => ({
+    name: 'KHR_texture_basisu',
+    loadTexture: async (index: number) => {
+      const texture = new Texture()
+      const { source, extensions } = parser.json.textures[index]
+      const image = parser.json.images[extensions?.KHR_texture_basisu?.source ?? source]
+      texture.name = image?.name ?? ''
+      return texture
+    },
+  }))
+  return (await loader.parseAsync(data, '')).scene
 }
