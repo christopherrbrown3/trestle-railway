@@ -245,7 +245,7 @@ test('the viaduct, girders, trestle and tunnel meet the plan, with water under e
     const p = graph.sample({ track: 'hollow-trestle', s, dir: 1 }).position
     tallest = Math.max(tallest, p.y - Math.max(0, field.at(p.x, p.z)))
   }
-  assert.ok(tallest >= 10 && tallest <= 14.5, `trestle ${tallest} m high`)
+  assert.ok(tallest >= 10 && tallest <= 14, `trestle ${tallest} m high`)
   // The ridge tunnel is at least 120 m long with solid cover over its middle.
   assert.equal(track('hemlock-tunnel').structure, 'tunnel')
   const bore = graph.length('hemlock-tunnel')
@@ -271,17 +271,28 @@ test('the double track runs past the depot at 5 m centres, level, and both train
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const depot = layout.pieces.find((p) => p.kind === 'depot')
-  assert.ok(depot)
-  for (let x = depot.x - 50; x <= depot.x + 50; x += 5) {
-    const main = graph.nearestOnTrack('depot-main', { x, y: 0, z: -150 }, true)
-    const coal = graph.nearestOnTrack('depot-coal', { x, y: 0, z: -145 }, true)
-    if (main.distance > 0.01 || coal.distance > 0.01) continue
+  assert.ok(depot && depot.x > 4 && depot.x < 114)
+  // At 23 points along the 110 m from x = 4 to the far end, each line lies on one of its two
+  // double-track pieces, 5 m from the other line and at the same height.
+  const on = (ids: string[], x: number, z: number) =>
+    ids
+      .map((id) => graph.nearestOnTrack(id, { x, y: 0, z }, true))
+      .reduce((a, b) => (a.distance <= b.distance ? a : b))
+  let samples = 0
+  for (let k = 0; k <= 22; k++) {
+    const x = 4 + (k * 109.9) / 22
+    const main = on(['depot-main', 'depot-main-2'], x, -150)
+    const coal = on(['depot-coal', 'depot-coal-2'], x, -145)
+    assert.ok(main.distance < 0.01 && coal.distance < 0.01, `double track at x = ${x}`)
     assert.ok(
       Math.abs(Math.hypot(main.position.x - coal.position.x, main.position.z - coal.position.z) - 5) <
         1e-6,
+      `5 m centres at x = ${x}`,
     )
-    assert.ok(Math.abs(main.position.y - coal.position.y) < 1e-6)
+    assert.ok(Math.abs(main.position.y - coal.position.y) < 1e-6, `level at x = ${x}`)
+    samples++
   }
+  assert.equal(samples, 23)
   // Stand both trains abreast at the depot: they fit without touching.
   const trains = structuredClone(layout.trains)
   trains[0].cursor = { track: 'depot-main-2', s: 10, dir: 1 }
@@ -315,10 +326,12 @@ test('the town stands on level terraces clear of the line, under the plan budget
       }
     }
   }
-  // The terraces step up the hill.
+  // The terraces step up the town hill, across the double track from the depot and its houses.
   const levels = [
     ...new Set(
-      layout.pieces.filter((p) => p.kind === 'camphouse').map((p) => Math.round(field.at(p.x, p.z))),
+      layout.pieces
+        .filter((p) => p.kind === 'camphouse' && p.z > -140)
+        .map((p) => Math.round(field.at(p.x, p.z))),
     ),
   ]
   assert.ok(levels.length >= 3)
@@ -345,6 +358,45 @@ test('the town stands on level terraces clear of the line, under the plan budget
     metres += graph.length(t.id) * weight
   }
   assert.ok(metres <= 5000, `${metres} weighted metres`)
+})
+
+test('no house stands in a pit or on a perch, and no building is sunk into the ground', () => {
+  const layout = laurelgap()
+  const field = new Field(layout, new RailGraph(layout.network))
+  const kinds = ['camphouse', 'store', 'chapel', 'depot', 'tank']
+  const buildings = layout.pieces.filter((p) => kinds.includes(p.kind))
+  assert.equal(buildings.length, layout.pieces.filter((p) => p.kind === 'camphouse').length + 4)
+  for (const p of buildings) {
+    // A ring 6 m out from the walls, every metre or so.
+    const [w, d] = SCENERY[p.kind].half
+    const c = Math.cos(p.yaw),
+      s = Math.sin(p.yaw)
+    const pad = field.at(p.x, p.z)
+    let rise = 0,
+      fall = 0,
+      n = 0
+    for (let t = -1; t <= 1; t += 1 / 16) {
+      for (const [u, v] of [
+        [(w + 6) * t, d + 6],
+        [(w + 6) * t, -d - 6],
+        [w + 6, (d + 6) * t],
+        [-w - 6, (d + 6) * t],
+      ]) {
+        const y = field.at(p.x + u * c + v * s, p.z - u * s + v * c) - pad
+        rise = Math.max(rise, y)
+        fall = Math.max(fall, -y)
+        n++
+      }
+    }
+    assert.equal(n, 132)
+    // Houses stand on their terrace or the yard bench with the ground near them within a step of
+    // the terraces. Nothing stands at the foot of a wall: the chapel and the store may stand at the
+    // top of a bank, but no ground rises more than 5 m over any pad. The tipple, which straddles
+    // its siding in a cut, is left out.
+    if (p.kind === 'camphouse')
+      assert.ok(rise < 4 && fall < 4, `${p.id} ${rise} m up, ${fall} m down`)
+    assert.ok(rise < 5, `${p.kind} ${p.id} sunk ${rise} m`)
+  }
 })
 
 test('about 2,500 trees close the slopes in ecological drifts, clear of the line and the water', () => {

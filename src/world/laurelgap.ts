@@ -860,6 +860,7 @@ export function laurelgapHeight(x: number, z: number) {
   // A knoll across the hollow from the tipple, where the town camera stands.
   h = -smin(-h, -(35.4 - 0.012 * ((x - 216) ** 2 + (z + 14) ** 2)), 3)
   h = terraced(x, z, h)
+  h = benched(x, z, h)
   const rail = formation()
   const low = sample(rail.low, x, z),
     high = sample(rail.high, x, z)
@@ -900,7 +901,8 @@ export function laurelgap(): Layout {
       lights: true,
     },
     {
-      // The coal train climbs out of the narrows into the hollow, under the viaduct.
+      // The coal train climbs into the hollow just past the narrows girder, 38 m upstream of the
+      // viaduct and 18 m below its deck.
       id: 'hollow-coal',
       name: 'Hollow Coal',
       vehicles: ['widecab', 'hopper', 'hopper', 'hopper', 'hopper', 'hopper', 'hopper'],
@@ -948,8 +950,8 @@ const FACING = Math.atan2(-UPHILL.x, -UPHILL.z)
  * top terrace runs on to the chapel. */
 const TERRACES = [
   { offset: 20, level: 20.6, at: [4, 20, 36, 52], end: 52 },
-  { offset: 45, level: 24.1, at: [-6, 10, 26, 42], end: 42 },
-  { offset: 70, level: 27.6, at: [-18, -2, 14], end: 31 },
+  { offset: 45, level: 24.1, at: [-10, 6, 22, 38], end: 42 },
+  { offset: 70, level: 27.6, at: [-25, -9, 7], end: 31 },
 ]
 /**
  * The town hill cut into the terraces: a level bench 15 m deep for each row of houses, their
@@ -991,6 +993,19 @@ function terraced(x: number, z: number, h: number) {
   return h
 }
 
+/** The bench behind the double track, cut back into the foot of the back ridge: level from the
+ * west signal to the road and 24 m deep, so the depot, the tank and the houses of the agent and
+ * the section foreman stand on level ground, under a wooded bank no steeper than 29 degrees. */
+const BENCH = { west: -4, east: 104, back: -174, slope: 0.55 }
+function benched(x: number, z: number, h: number) {
+  const d = Math.hypot(Math.max(0, BENCH.west - x, x - BENCH.east), Math.max(0, BENCH.back - z))
+  // A rounded foot where the bank meets the bench.
+  const rise = d < 4 ? (d * d) / 8 : d - 2
+  const bank = YARD + BENCH.slope * rise
+  // Only behind the track: the town hill across it keeps its own cut.
+  return h + (Math.min(h, bank) - h) * smooth(-146, -154, z)
+}
+
 function town(layout: Layout) {
   const rng = random(layout.seed)
   const place = (kind: Kind, x: number, z: number, yaw = 0, scale = 1, lift = 0) => {
@@ -1009,8 +1024,8 @@ function town(layout: Layout) {
     layout.strokes.push({ x, z, radius, target: Math.round(target * 100) / 100, delta: 0 })
 
   // The depot faces the double track, its platform coping 1.75 m from the passenger line and its
-  // floor at platform height. The water tank stands west of it, the houses of the agent and the
-  // section foreman behind.
+  // floor at platform height. The water tank stands west of it, and the houses of the agent and
+  // the section foreman east of it on the same bench, facing the track.
   for (const x of [8, 24, 41, 58, 74]) flatten(x, -160, 13, YARD)
   place('depot', 41, -150 - 8.9 - 1.75, 0, 1, 0.91)
   place('tank', 8, -157.4)
@@ -1018,17 +1033,24 @@ function town(layout: Layout) {
   place('traveler', 30, -154.3, 2.4, 1, 0.91)
   place('traveler', 52.5, -153.9, -0.6, 1, 0.91)
   place('bench', 69, -154.2)
-  flatten(28, -181, 10, YARD + 4.2)
-  flatten(54, -183, 10, YARD + 6.4)
-  place('camphouse', 28, -181, 0.04)
-  place('camphouse', 54, -183, -0.05)
-  // Searchlight signals guard each end of the double track. Crossbucks stand at the road crossing.
+  for (const [x, yaw] of [
+    [76, 0.04],
+    [90, -0.05],
+  ]) {
+    flatten(x, -164, 11, YARD)
+    place('camphouse', x, -164, yaw)
+  }
+  // Searchlight signals guard each end of the double track. Crossbucks stand at both places where
+  // the street crosses the line: over the double track by the depot, and over the tipple lead
+  // below the store, each on the right of the road about 4 m from the rails.
   place('signal', -2, -153.8)
   place('signal', -2, -141.2, Math.PI)
   place('signal', 118, -153.8)
   place('signal', 118, -141.2, Math.PI)
   place('crossbuck', 95.5, -153.9)
   place('crossbuck', 104.5, -141.1, Math.PI)
+  place('crossbuck', 112, -42.5, 1.391)
+  place('crossbuck', 130.1, -48.3, -1.573)
 
   // Three terraces of company houses step up the hill above the siding.
   const siding = SIDING
@@ -1052,7 +1074,7 @@ function town(layout: Layout) {
     x: siding.x + ALONG.x * -26 + UPHILL.x * 12,
     z: siding.z + ALONG.z * -26 + UPHILL.z * 12,
   }
-  flatten(store.x, store.z, 11, 18.2)
+  flatten(store.x, store.z, 11, 19.2)
   place('store', store.x, store.z, FACING)
   place('bench', store.x + 6, store.z + 6.5, FACING)
   place('traveler', store.x - 5, store.z + 8, FACING + 0.5)
