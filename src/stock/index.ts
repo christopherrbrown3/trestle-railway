@@ -16,7 +16,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
-import { AmericanCab } from './cab.ts'
+import { AmericanCab, FIRELIT } from './cab.ts'
 import { gltf } from './loader.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
@@ -400,6 +400,7 @@ export class VehicleModel {
   private glow?: SpriteMaterial
   private readonly release: () => void
   private readonly powered: boolean
+  private readonly steam: boolean
   private readonly panel?: CabPanel
   /** The American cabs: miles an hour, psi, and on a steam engine its fire (T8). */
   private readonly cab?: AmericanCab
@@ -410,6 +411,7 @@ export class VehicleModel {
     this.kind = kind
     this.release = release
     this.powered = row.role === 'locomotive'
+    this.steam = this.powered && row.voice === 'steam'
     this.root = source.clone()
     this.body = requireNode(this.root, 'Body')
     this.eye = requireNode(this.body, 'Eye')
@@ -451,7 +453,7 @@ export class VehicleModel {
     // Only the Swiss cabs carry the jewelled panel. T8 drives the American cabs.
     if (this.body.getObjectByName('ToggleP_Alloy')) this.panel = new CabPanel(this.body)
     else if (american)
-      this.cab = new AmericanCab(this.body, row.voice === 'steam', (finish) => this.paints(finish))
+      this.cab = new AmericanCab(this.body, this.steam, (finish) => this.paints(finish))
     // A headlamp halo sits on each lamp marker the model has; L and R are optional.
     for (const end of ['Front', 'Rear']) {
       const lights = ['L', 'R', 'T'].flatMap((suffix) => {
@@ -518,7 +520,10 @@ export class VehicleModel {
         geometry.userData.warpReach = REACH
       }
     }
-    if (OWN.includes(finish) || finish.endsWith('Lights')) item.material = this.copy(material)
+    // A steam engine's fire lights its own body and gear at night, so it owns those finishes too.
+    const firelit = this.steam && (FIRELIT as readonly string[]).includes(finish)
+    if (OWN.includes(finish) || firelit || finish.endsWith('Lights'))
+      item.material = this.copy(material)
   }
 
   /**

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Mesh, type MeshStandardMaterial, type Object3D, Sprite, Vector3 } from 'three'
+import {
+  type Color,
+  InstancedMesh,
+  Mesh,
+  type MeshStandardMaterial,
+  type Object3D,
+  ShaderLib,
+  Sprite,
+  Vector3,
+  type WebGLProgramParametersWithUniforms,
+} from 'three'
 import type { Train } from '../src/rail/types.ts'
 import {
   AIR,
@@ -9,6 +19,8 @@ import {
   ashpanSpill,
   BOILER,
   dial,
+  engineLight,
+  FIRELIT,
   Flicker,
   fireGlow,
   liningGlow,
@@ -258,4 +270,85 @@ test('the American dials and lining glow through their own colours, and the Swis
   swiss.setInterior(1)
   for (const dial of finishes(swiss, 'Instruments')) near(dial.emissiveIntensity, 0.43)
   swiss.dispose()
+})
+
+test('at night the fire lights its own engine, through the finishes and with no scene light', async () => {
+  const source = await stockFile('northern.glb')
+  const a = new VehicleModel('northern', source)
+  const b = new VehicleModel('northern', source)
+  const finishes = (car: VehicleModel) => {
+    const found = new Set<MeshStandardMaterial>()
+    car.root.traverse((item) => {
+      assert.ok(!('isLight' in item), `${item.name} is a scene light`)
+      if (item instanceof Mesh && (FIRELIT as readonly string[]).includes(item.material.name))
+        found.add(item.material)
+    })
+    return [...found]
+  }
+  const compile = (material: MeshStandardMaterial) => {
+    const { vertexShader, fragmentShader } = ShaderLib.standard
+    const shader = { vertexShader, fragmentShader, uniforms: {} }
+    material.onBeforeCompile(
+      shader as unknown as WebGLProgramParametersWithUniforms,
+      undefined as never,
+    )
+    return shader as typeof shader & {
+      uniforms: { firelight: { value: Color }; fireAt: { value: Vector3 }; gaugeWarp?: unknown }
+    }
+  }
+  const mine = finishes(a)
+  assert.deepEqual(new Set(mine.map((item) => item.name)), new Set(FIRELIT))
+  for (const item of finishes(b)) assert.ok(!mine.includes(item), `${item.name} is shared`)
+  const lit = mine.map((item) => ({ item, shader: compile(item) }))
+  for (const { item, shader } of lit) {
+    assert.match(shader.fragmentShader, /totalEmissiveRadiance\+=.*firelight/)
+    // The running gear still follows the rails.
+    assert.equal(!!shader.uniforms.gaugeWarp, item.name === 'Chassis')
+    assert.equal(/gaugeWarp/.test(shader.vertexShader), item.name === 'Chassis')
+  }
+  // Two programs at most for one set of maps: the warped running gear and everything else.
+  assert.equal(new Set(mine.map((item) => item.customProgramCacheKey())).size, 2)
+  // The light sits at the ashpan, wherever the engine has gone.
+  a.root.position.set(40, 6, -12)
+  a.root.updateMatrixWorld(true)
+  const { firelight, fireAt } = lit[0].shader.uniforms
+  const at = (night: number, over: Partial<Controls> = {}) => {
+    a.setInterior(night)
+    hold(a, run({ throttle: 1, speed: 5, ...over }), 0.2)
+    return firelight.value.r
+  }
+  assert.equal(at(0), 0)
+  const dusk = at(0.175)
+  const night = at(1)
+  assert.ok(night > 10 && dusk < 0.02 * night, `${dusk} at golden hour against ${night}`)
+  assert.ok(at(1, { throttle: 0 }) < 0.8 * night)
+  near(engineLight(0.5, 1), engineLight(1, 1) / 2)
+  const ashpan = a.body.getObjectByName('FireboxGlow')?.getWorldPosition(new Vector3())
+  assert.ok(ashpan && fireAt.value.distanceTo(ashpan) < 1e-6)
+  // Engines without a fire keep the finishes they share.
+  const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
+  widecab.setInterior(1)
+  hold(widecab, run({ throttle: 1 }), 0.1)
+  for (const item of finishes(widecab)) assert.doesNotMatch(item.customProgramCacheKey(), /firelit/)
+  for (const car of [a, b, widecab]) car.dispose()
+})
+
+test('the ashpan pool is one draw call, laid in layers where it draws straight to the screen', async () => {
+  const car = new VehicleModel('northern', await stockFile('northern.glb'))
+  car.setInterior(1)
+  hold(car, run({ throttle: 1, speed: 5 }), 0.2)
+  const pool = car.body.getObjectByName('AshpanPool')
+  assert.ok(pool instanceof InstancedMesh)
+  const draw = (target: object | null) => {
+    const renderer = { getRenderTarget: () => target }
+    pool.onBeforeRender(renderer as never, ...([] as unknown as [never, never, never, never, never]))
+    return { count: pool.count, red: pool.material.color.r as number }
+  }
+  const film = draw({})
+  assert.equal(film.count, 1)
+  assert.ok(film.red > 10, 'a floating-point target takes the light in one layer')
+  // The screen clamps each layer at one, so Economy needs several to reach the same light.
+  const screen = draw(null)
+  assert.ok(screen.count > 1 && screen.red <= 1 && screen.red > 0.5)
+  car.dispose()
 })

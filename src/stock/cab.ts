@@ -1,10 +1,12 @@
 import {
   AdditiveBlending,
+  Color,
   CustomBlending,
   DataTexture,
   DstColorFactor,
+  InstancedMesh,
   LinearFilter,
-  Mesh,
+  Matrix4,
   MeshBasicMaterial,
   type MeshStandardMaterial,
   type Object3D,
@@ -75,6 +77,11 @@ export function ashpanGlow(throttle: number, night: number, flicker = 1) {
  */
 export const ashpanSpill = (glow: number, night: number) => 42 * glow * clamp(night) ** 3
 
+/** How strongly the fire lights the engine's own wheels, rods and skirts. Night only. */
+export const engineLight = (glow: number, night: number) => 34 * glow * clamp(night) ** 3
+/** How many layers the pool lays when it draws straight to the screen. */
+const LAYERS = 4
+
 /**
  * The panel lamps on the dials and the lamp in the cab roof. The runtime's even glow suits
  * the Swiss panel; these light the painted figures (see `through`), so they run brighter.
@@ -129,6 +136,47 @@ function through(material: MeshStandardMaterial) {
     )
   }
   material.customProgramCacheKey = () => 'cab-glow'
+  material.needsUpdate = true
+}
+
+/** The finishes of a steam engine's body and running gear that its fire lights at night. */
+export const FIRELIT = ['Chassis', 'Alloy', 'Satin', 'Enamel'] as const
+/** The ballast under the ashpan, below the `FireboxGlow` marker, where its light lands. */
+const BED = 1.15
+
+/** Where the fire is in the world, and how brightly it lights the engine. */
+type Firelight = { fireAt: { value: Vector3 }; firelight: { value: Color } }
+
+/**
+ * Light one of the engine's own finishes from its fire: straight from the ashpan onto what
+ * faces it, and back up from the glowing ballast onto the wheels, rods and skirts. This is
+ * part of the finish, so it adds no light to the scene (plan 4.3) and works in Economy.
+ */
+function warm(material: MeshStandardMaterial, light: Firelight) {
+  if (material.userData.warm) return
+  material.userData.warm = true
+  const { onBeforeCompile } = material
+  material.onBeforeCompile = (shader, renderer) => {
+    onBeforeCompile.call(material, shader, renderer)
+    Object.assign(shader.uniforms, light)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 fireAt,firelight;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+ if(firelight.r>0.){
+  vec3 pan=(viewMatrix*vec4(fireAt,1.)).xyz+vViewPosition;
+  vec3 bed=pan-(viewMatrix*vec4(0.,${BED.toFixed(2)},0.,0.)).xyz;
+  float a=dot(pan,pan),b=dot(bed,bed);
+  float direct=max(0.,dot(normal,pan)/sqrt(a))/(.8+a+.03*a*a);
+  float bounce=pow(.5+.5*dot(normal,bed)/sqrt(b),3.)/(.6+b+.02*b*b);
+  totalEmissiveRadiance+=(diffuseColor.rgb+.012)*firelight*(direct+2.2*bounce);
+ }`,
+      )
+  }
+  // The running gear also warps to the gauge, so it has a program of its own.
+  const key = material.userData.gaugeWarp ? 'firelit-warped' : 'firelit'
+  material.customProgramCacheKey = () => key
   material.needsUpdate = true
 }
 
@@ -193,7 +241,13 @@ export class AmericanCab {
   private readonly paints: (finish: string) => MeshStandardMaterial[]
   private readonly flicker: Flicker
   private readonly halo?: Sprite
-  private readonly pool?: Mesh<PlaneGeometry, MeshBasicMaterial>
+  private readonly pool?: InstancedMesh<PlaneGeometry, MeshBasicMaterial>
+  private readonly ashpan?: Object3D
+  private readonly firelight: Firelight = {
+    fireAt: { value: new Vector3() },
+    firelight: { value: new Color(0, 0, 0) },
+  }
+  private spill = 0
   private night = 0
   private boiler: number = BOILER.rest
   private brake?: number
@@ -228,6 +282,7 @@ export class AmericanCab {
     this.brakeValve = fitting('BrakeValve')
     this.water = body.getObjectByName('WaterGlass')
     const ashpan = body.getObjectByName('FireboxGlow')
+    this.ashpan = ashpan
     if (steam && ashpan) {
       this.halo = new Sprite(
         new SpriteMaterial({
@@ -248,8 +303,8 @@ export class AmericanCab {
       ashpan.add(this.halo)
       // The pool of firelight on the ties. It multiplies what is already drawn there, so the
       // ballast and ties show through it lit, and no light joins the scene.
-      this.pool = new Mesh(
-        new PlaneGeometry(7, 5.6).rotateX(-Math.PI / 2),
+      this.pool = new InstancedMesh(
+        new PlaneGeometry(9.5, 7.6).rotateX(-Math.PI / 2),
         new MeshBasicMaterial({
           map: this.halo.material.map,
           color: 0xff7a2c,
@@ -262,7 +317,10 @@ export class AmericanCab {
           toneMapped: false,
           fog: false,
         }),
+        LAYERS,
       )
+      for (let i = 0; i < LAYERS; i++) this.pool.setMatrixAt(i, new Matrix4())
+      this.pool.onBeforeRender = (renderer) => this.expose(!renderer.getRenderTarget())
       this.pool.name = 'AshpanPool'
       this.pool.position.y = 0.03 - ashpan.position.y
     }
@@ -286,6 +344,19 @@ export class AmericanCab {
   reading(gauge: Gauge) {
     const fitting = this.gauges[gauge]
     return fitting ? (0.75 - fitting.angle / Math.PI) / 1.5 : undefined
+  }
+
+  /**
+   * Set the pool's strength for where it draws. A floating-point target takes it in one
+   * layer. Economy draws straight to the screen, where one layer can at most double what is
+   * there, so it lays several in the same draw call.
+   */
+  private expose(direct: boolean) {
+    if (!this.pool) return
+    this.pool.count = direct ? LAYERS : 1
+    const strength = direct ? Math.min(1, this.spill / 26) : this.spill
+    this.pool.material.color.setRGB(1, direct ? 0.2 : 0.36, direct ? 0.03 : 0.09)
+    this.pool.material.color.multiplyScalar(strength)
   }
 
   update(train: Controls, dt: number) {
@@ -330,14 +401,19 @@ export class AmericanCab {
     this.halo.material.opacity = glow
     // By day the ashpan's light is lost in the sun, so it costs nothing.
     this.halo.visible = glow > 0.05
-    const spill = ashpanSpill(glow, this.night)
-    this.pool.material.color.setRGB(1, 0.36, 0.09).multiplyScalar(spill)
-    if (spill < 0.3) this.pool.removeFromParent()
+    this.spill = ashpanSpill(glow, this.night)
+    const { fireAt, firelight } = this.firelight
+    this.ashpan?.getWorldPosition(fireAt.value)
+    firelight.value.setRGB(1, 0.31, 0.055).multiplyScalar(engineLight(glow, this.night))
+    for (const finish of FIRELIT)
+      for (const material of this.paints(finish)) warm(material, this.firelight)
+    if (this.spill < 0.3) this.pool.removeFromParent()
     else if (!this.pool.parent) this.halo.parent?.add(this.pool)
   }
 
   dispose() {
     this.pool?.geometry.dispose()
+    this.pool?.dispose()
     this.pool?.material.dispose()
     this.pool?.removeFromParent()
     this.halo?.material.map?.dispose()

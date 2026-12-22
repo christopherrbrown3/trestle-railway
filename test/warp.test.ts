@@ -198,7 +198,8 @@ test('each car warps its own running gear with one program, in light and in shad
       assert.notEqual(material.userData.gaugeWarp, twin.userData.gaugeWarp)
       // One shader program serves every car: the cache key does not depend on the car.
       assert.equal(material.customProgramCacheKey(), twin.customProgramCacheKey())
-      assert.equal(shadow.customProgramCacheKey(), material.customProgramCacheKey())
+      const twinShadow = theirs[i].mesh.customDepthMaterial as MeshDepthMaterial
+      assert.equal(shadow.customProgramCacheKey(), twinShadow.customProgramCacheKey())
     }
     // Culling keeps every warped vertex: the bounds grow by the farthest the warp can move one.
     for (const { mesh } of own) {
