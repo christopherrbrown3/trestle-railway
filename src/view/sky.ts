@@ -4,6 +4,7 @@ import {
   DataTexture,
   DirectionalLight,
   EquirectangularReflectionMapping,
+  Fog,
   FogExp2,
   HemisphereLight,
   LinearFilter,
@@ -74,7 +75,7 @@ const autumn = [
     sky: 0xaec2dc,
     ground: 0x9c8660,
     fill: 1.12,
-    haze: 0xc3cad3,
+    haze: 0x9eabb9,
     water: 0xffffff,
     zenith: 0x7ea3d4,
     horizon: 0xe2e0d6,
@@ -92,7 +93,7 @@ const autumn = [
     sky: 0x9ba3c6,
     ground: 0x86684a,
     fill: 1.4,
-    haze: 0xbcb4b6,
+    haze: 0x7f8b99,
     water: 0xffd8b2,
     zenith: 0x7f9fc9,
     horizon: 0xf0c99a,
@@ -110,7 +111,7 @@ const autumn = [
     sky: 0x7c80ae,
     ground: 0x5a4434,
     fill: 0.84,
-    haze: 0x9c8b94,
+    haze: 0x6a6b7c,
     water: 0xffb894,
     zenith: 0x5a6e9c,
     horizon: 0xf0a46c,
@@ -367,6 +368,8 @@ export class Sky {
   readonly sun = new DirectionalLight()
   readonly bounce = new HemisphereLight()
   readonly haze = new FogExp2(0xffffff, 0.00248)
+  /** Blue Ridge haze: Appalachian land cools and greys with distance until it meets the ridges. */
+  readonly mist = new Fog(0xffffff, 40, 800)
   readonly direction = v()
   readonly waterLight = new Color()
   private back: Mesh<SphereGeometry, ShaderMaterial>
@@ -468,9 +471,11 @@ export class Sky {
       this.ridged ??= ridgedSky(this.appalachian.ridges)
       this.back.material = this.ridged
       this.scene.environment = this.appalachian.panorama
+      this.scene.fog = this.mist
     } else {
       this.back.material = this.alps
       this.scene.environment = this.maps.alps
+      this.scene.fog = this.haze
     }
     this.setTime(this.hours)
   }
@@ -519,6 +524,7 @@ export class Sky {
     this.bounce.intensity = p(a.fill, b.fill)
     this.waterLight.copy(c('water'))
     this.haze.color.copy(c('haze'))
+    this.mist.color.copy(this.haze.color)
     this.scene.environmentIntensity = p(a.ibl, b.ibl)
     this.renderer.toneMappingExposure = p(a.exposure, b.exposure)
     const u = this.back.material.uniforms
@@ -558,6 +564,10 @@ export class Sky {
       cam.updateProjectionMatrix()
     }
     this.haze.density = mix(0.00203, 0.00019, smooth(90, 365, radius))
+    // The mist starts just this side of the subject, so the near edge of the board stays clear
+    // even when all of it is in view and the far side has cooled toward the ridges.
+    this.mist.near = radius * 0.64
+    this.mist.far = this.mist.near + mix(720, 1050, smooth(90, 420, radius))
     this.back.material.uniforms.room.value = smooth(135, 240, radius)
   }
   dispose() {

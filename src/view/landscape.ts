@@ -273,21 +273,45 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 broad=sqrt(texture2D(mixedSoil,mat2(.008,.012,-.012,.008)*st).rgb);
     float grain=dot(tufts,${LUMA})/.13;
     float patchy=dot(scrub*scrub,${LUMA})/.28;
-    // Dry, tawny grass in the clearings. It greens only in damp hollows.
-    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xa39250)},clamp(grain-.8,0.,1.))*(.64+.38*grain);
-    sod=mix(sod,${rgb(0x6f7a3a)}*(.62+.38*grain),smoothstep(.62,.84,broad.g+mask.x*.1)*.35);
+    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
+    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    // Open ground on a worked hillside: dead grass and tawny broomsedge in drifts, worn through
+    // to earth here and there. It greens only in damp hollows, and never into a lawn.
+    float swathe=broad.r+(scrub.r-.55)*.7+(fine.r-.55)*.35;
+    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xb18a52)},smoothstep(.44,.68,swathe));
+    sod=mix(sod,${rgb(0x6f7a3a)},smoothstep(.6,.86,broad.g+mask.x*.12+(scrub.b-.5)*.3)*.45);
+    float worn=smoothstep(.6,.8,scrub.g*.6+fine.g*.45+(ragged-.5)*.3);
+    float blades=clamp(.34+.66*grain+(ragged-.55)*.5,.3,1.7);
+    sod*=blades;
+    sod=mix(sod,${rgb(0x7b6243)}*(.6+.45*patchy),worn*.62);
     // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
     // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
     // thins, so a tree never leaves a disc. Where no crown stands there is none.
-    vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.62+.42*patchy);
-    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.3,.65,grain))*.4);
-    leaves=mix(leaves,sod,.22);
-    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
-    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.56+.42*patchy);
+    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.35,.75,grain*.5+fine.b*.6))*.62);
+    leaves=mix(leaves,sod,.2);
     float drift=litter.x*(1.25+(scrub.g-.55)*1.3+(fine.r-.55)*1.2+(ragged-.55)*1.1+(broad.r-.55)*.5);
     float fallen=smoothstep(.3,.8,drift);
     fallen=clamp(fallen-(grain-.9)*1.6*fallen*(1.-fallen),0.,1.);
     vec3 soilTone=mix(sod,leaves,fallen);
+    // Single leaves: many on the forest floor, a few blown out over the grass and the cinders.
+    // Each lies in its own cell at its own angle. They melt into the average as they shrink.
+    float near=1.-smoothstep(16.,46.,length(vViewPosition));
+    float leafy=0.;
+    if(near>0.){
+      vec2 spot=st*3.1;
+      vec2 cell=floor(spot);
+      vec3 dice=fract(sin(vec3(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3)),dot(cell,vec2(419.2,371.9))))*43758.5453);
+      vec2 at=fract(spot)-.5-(dice.xy-.5)*.46;
+      float turn=dice.z*6.283;
+      at=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*at;
+      float lobe=.23+.05*cos(atan(at.y,at.x)*5.);
+      float shape=1.-smoothstep(lobe*.72,lobe,length(at*vec2(1.,1.35)));
+      leafy=shape*step(dice.x*.9+dice.y*.1,.1+.75*fallen+.35*smoothstep(.0,.3,litter.x))*near;
+      vec3 leaf=mix(${rgb(0xb4552a)},${rgb(0xd09a3c)},fract(dice.y*7.3));
+      leaf=mix(leaf,${rgb(0x7d3a22)},step(.7,fract(dice.z*5.1)));
+      soilTone=mix(soilTone,leaf*(.62+.5*fract(dice.x*9.7)),leafy*.8);
+    }
     // Moss in damp shade: slopes turned from the sun, and the banks of the stream.
     float shady=(1.-smoothstep(-.55,.15,dot(g.xz,vec2(.908,.418))))*(1.-g.y*.3);
     float damp=max(1.-smoothstep(.6,3.6,p.y),shady*.7);
@@ -360,8 +384,13 @@ function hollowGround(maps: Maps, seed: number) {
     float sunk=1.-smoothstep(-.4,-.05,p.y);
     layer=mix(layer,mix(layer,grit*${rgb(0x4a4434)},.6),sunk);
     layer*=1.-.48*max(wetness,sunk);
-    // Cinders along the track, trodden earth on building sites, clay lanes, coal dust.
-    layer=mix(layer,grit*${rgb(0x6e665c)},mask.y*.8);
+    // The ballast spills past its toe in a ragged scatter over cinders, then weeds take over.
+    // Trodden earth lies on building sites, clay on the lanes, coal dust by the tipple.
+    vec3 cinder=mix(${rgb(0x4d453c)},${rgb(0x6b5a45)},smoothstep(.35,.7,fine.g))*(.55+.5*patchy);
+    float shoulder=smoothstep(.12,.62,mask.y+(fine.r-.55)*.55+(ragged-.55)*.4);
+    layer=mix(layer,cinder,shoulder*.86*(1.-leafy*.7));
+    float spill=smoothstep(.5,.72,mask.y*.78+(dot(grit,${LUMA})-1.)*.2+(ragged-.55)*.55);
+    layer=mix(layer,grit*${rgb(0x8a8178)},spill*.9);
     layer=mix(layer,mix(${rgb(0x7a6248)},grit*${rgb(0x6e665c)},.35)*(.8+.3*patchy),mask.z*.8);
     float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.55));
     layer=mix(layer,${rgb(0xa0704a)}*(.72+.36*patchy)*mix(.9,1.08,broad.r),lane*(1.-.9*mask.y));
@@ -389,6 +418,16 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 acrossFace=normalize(cross(upFace,g)+vec3(.001,0.,0.));
     vec3 relief=(upFace*(tilt*.75+(block-.5)*.18*present)+acrossFace*(groove*.45+(block-.5)*.14*present))*stoneWeight;
     normal=normalize(normal+mat3(viewMatrix)*(roughFace*(.16+stoneWeight*.85)+relief));
+    // Turf and litter stand a few centimetres proud, which the low sun picks out. The slope is
+    // read from the map a step to each side; screen derivatives would weave a pattern into it.
+    float soft=(1.-stoneWeight)*(1.-sunk);
+    if(soft>.01){
+      vec2 pace=max(vec2(.035),fwidth(st));
+      float beside=dot(texture2D(sward,(st+vec2(pace.x,0.))*.215).rgb,${LUMA})/.13;
+      float beyond=dot(texture2D(sward,(st+vec2(0.,pace.y))*.215).rgb,${LUMA})/.13;
+      vec2 lean=vec2(beside,beyond)-grain;
+      normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*.42*soft*(1.-.35*fallen));
+    }
   `,
         )
   }
@@ -401,7 +440,10 @@ const DUST: Partial<Record<Kind, number>> = { tipple: 30, coalpile: 8 }
 /** Leaf and needle cards are alpha-tested; that is how a crown is told from a trunk or a rock. */
 const foliage = (m: Material | Material[]) => !Array.isArray(m) && (m.alphaTest > 0 || m.alphaHash)
 
-/** Every card crown that stands on the board, with its centre and its radius in metres. */
+/** A crown at least this tall, in metres, belongs to a tree and not to a shrub. */
+const TREE = 5.5
+
+/** Every tree's card crown that stands on the board, with its centre and its radius in metres. */
 function crowns(objects: Object3D[]) {
   const found: { x: number; z: number; r: number }[] = []
   const m = new Matrix4(),
@@ -417,6 +459,8 @@ function crowns(objects: Object3D[]) {
       const half = max(abs(b.min.x), abs(b.max.x), abs(b.min.z), abs(b.max.z))
       for (let k = 0; k < o.count; k++) {
         o.getMatrixAt(k, m).premultiply(o.matrixWorld).decompose(p, q, s)
+        // An evergreen thicket drops nothing worth seeing; only a tree lays a carpet.
+        if ((b.max.y - b.min.y) * abs(s.y) < TREE) continue
         found.push({ x: p.x, z: p.z, r: half * max(abs(s.x), abs(s.z)) })
       }
     })
@@ -446,7 +490,55 @@ function litter(
     })
   }
   for (let i = 0; i < density.length; i++) data[i * 2] = 1 - Math.exp(-2 * density[i])
+  closeGaps(field, data)
   duff.needsUpdate = true
+}
+
+/** Half the widest gap between crowns, in cells of two metres, that leaves still blow across. */
+const DRIFT = 3
+/**
+ * Carry the litter across the small gaps inside a stand, so no lawn shows between the trees of a
+ * forest. A gap closes when crowns stand on every side of it within a few metres: the litter is
+ * spread and then drawn back by the same amount, which leaves a lone tree's skirt and the outer
+ * edge of a wood where they were. Worked on every second metre, since it runs at each edit.
+ */
+function closeGaps(field: Field, data: Float32Array) {
+  const { width, depth } = field.layout
+  const w = Math.floor(width / 2) + 1,
+    h = Math.floor(depth / 2) + 1
+  let grid = new Float32Array(w * h),
+    next = new Float32Array(w * h)
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) grid[j * w + i] = data[(j * 2 * field.stride + i * 2) * 2]
+  const sweep = (pick: (a: number, b: number) => number, dx: number, dz: number) => {
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        let value = grid[j * w + i]
+        for (let k = -DRIFT; k <= DRIFT; k++) {
+          const u = clamp(i + k * dx, 0, w - 1),
+            v2 = clamp(j + k * dz, 0, h - 1)
+          value = pick(value, grid[v2 * w + u])
+        }
+        next[j * w + i] = value
+      }
+    }
+    ;[grid, next] = [next, grid]
+  }
+  for (const pick of [max, min]) {
+    sweep(pick, 1, 0)
+    sweep(pick, 0, 1)
+  }
+  for (let j = 0; j <= depth; j++) {
+    for (let i = 0; i <= width; i++) {
+      const a = Math.min(w - 1, i >> 1),
+        b = Math.min(h - 1, j >> 1)
+      const c = Math.min(w - 1, (i + 1) >> 1),
+        d = Math.min(h - 1, (j + 1) >> 1)
+      const filled = (grid[b * w + a] + grid[b * w + c] + grid[d * w + a] + grid[d * w + c]) / 4
+      const k = (j * field.stride + i) * 2
+      data[k] = max(data[k], filled * 0.92)
+    }
+  }
 }
 
 /** Coal dust round each tipple and coal pile. */
@@ -807,8 +899,10 @@ function water(maps: Maps, winter: boolean) {
 function river(maps: Maps) {
   return new ShaderMaterial({
     lights: true,
+    fog: true,
     uniforms: {
       ...UniformsUtils.clone(UniformsLib.lights),
+      ...UniformsUtils.clone(UniformsLib.fog),
       resolution: { value: 0 },
       reflected: { value: false },
       mirror: { value: null },
@@ -824,6 +918,7 @@ function river(maps: Maps) {
     vertexShader: `
    #include <common>
    #include <shadowmap_pars_vertex>
+   #include <fog_pars_vertex>
    attribute float bottom;
    varying float bed;
    varying vec3 anchor;
@@ -838,6 +933,7 @@ function river(maps: Maps) {
     reflectionCoord=textureMatrix*vec4(position,1.);
     vec3 transformedNormal=normalMatrix*vec3(0.,0.,1.);
     #include <shadowmap_vertex>
+    #include <fog_vertex>
    }`,
     fragmentShader: `
    #include <common>
@@ -845,6 +941,7 @@ function river(maps: Maps) {
    #include <lights_pars_begin>
    #include <shadowmap_pars_fragment>
    #include <shadowmask_pars_fragment>
+   #include <fog_pars_fragment>
    uniform float seconds;
    uniform sampler2D normalTex,env,mirror,stones,churn;
    uniform vec4 churnBox;
@@ -875,28 +972,36 @@ function river(maps: Maps) {
     vec3 a=texture2D(normalTex,uv*vec2(.025,.061)-vec2(.019,.034)*t).rgb;
     vec3 b=texture2D(normalTex,uv.yx*vec2(.121,.077)-vec2(.021,-.014)*t).rgb;
     vec3 f=texture2D(normalTex,uv*vec2(.37,.29)+vec2(.11,-.17)*t).rgb;
-    vec2 ripple=(a.xy+b.yx-1.)*.12+(f.xy-.5)*.55*rough;
+    vec2 ripple=(a.xy+b.yx-1.)*.12+(f.xy-.5)*(.05+.5*rough);
     vec3 n=normalize(vec3(ripple.x,1.,ripple.y));
     vec3 viewDir=normalize(cameraPosition-anchor);
     vec3 ray=reflect(-viewDir,n);
     ray.y=abs(ray.y);
-    vec3 gloss=texture2D(env,equirectUv(ray)).rgb*light;
-    float fresnel=.02+.98*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
+    // The painted sky already holds the colours of the hour. Only its strength follows the
+    // light, so pools mirror a blue sky and not a brown one.
+    float dim=dot(light,${LUMA})/.72;
+    vec3 gloss=texture2D(env,equirectUv(ray)).rgb*dim;
+    float fresnel=.03+.97*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
     if(reflected){
       vec2 st=reflectionCoord.xy/reflectionCoord.w;
-      vec2 rim=min(st,1.-st);
-      float blend=smoothstep(.0,.045,min(rim.x,rim.y));
-      gloss=mix(gloss,texture2D(mirror,st+ripple*vec2(.12,.29)*(1.+1.5*rough)).rgb,blend);
+      gloss=texture2D(mirror,clamp(st+ripple*vec2(.12,.29)*(1.+1.5*rough),.002,.998)).rgb;
     }
     float lit=getShadowMask();
     vec3 daylight=light*mix(vec3(.5,.56,.68),vec3(1.),lit);
-    // Olive-brown in the pools, lighter and clearer over the stones of the shallows.
+    // The modelled bed is a smooth trough. Ledges, holes and cobble bars break it up, so the
+    // river reads as pools and shallows from the overview too.
+    float relief=lump(uv*.052+9.)*.5+lump(uv*.15+2.)*.32+lump(uv*.41)*.18;
+    float sound=max(0.,depth*(.35+1.3*relief)-.2*shoal);
+    // Tea-brown water over stones: the blue goes first, then the bed itself. What is left in a
+    // pool is the water's own dark olive, a little deeper in the scour hole at a pier.
     vec3 cobble=texture2D(stones,uv*.42).rgb/.068;
-    // The water body itself scatters light, so pools keep their olive-brown in shade. The
-    // scour hole at the foot of a pier runs a little deeper and darker.
-    // The palette values are as seen in the warm opening light, so the body is a little bluer.
-    vec3 body=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.3,2.6,depth+ripple.x*2.))*vec3(2.85,3.3,4.);
-    body=mix(body,cobble*${rgb(0x4e4a3a, 1.8)},exp(-depth*3.)*.6);
+    float heap=dot(texture2D(stones,uv*.083+.4).rgb,${LUMA})/.068;
+    vec3 floorTone=cobble*mix(.6,1.35,clamp(heap*.8-.2,0.,1.))*${rgb(0x6a5c40)};
+    vec3 through=exp(-sound*vec3(1.35,1.5,2.9));
+    vec3 pool=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.15,1.5,sound));
+    // The palette is as seen. The warm key light and the film's curve take a share of each
+    // channel, which this returns.
+    vec3 body=mix(pool*vec3(1.75,1.95,1.7),floorTone*vec3(1.35,1.35,1.15),through*.72);
     body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
     // White water: clumps of foam carried downstream and smeared a little along the current,
@@ -912,6 +1017,7 @@ function river(maps: Maps) {
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <fog_fragment>
    }`,
   })
 }
@@ -1285,7 +1391,13 @@ function benchwork(group: Group, field: Field, maps: Maps) {
   edge(x, z, -x, z)
   edge(-x, z, -x, -z)
   side.mount(group, { map: maps.rock }, false)
-  if (waterSide.count) waterSide.mount(group, { color: 0x284846 }, false)
+  // The river in section: the lake's teal, or the dark olive of an Appalachian stream.
+  if (waterSide.count)
+    waterSide.mount(
+      group,
+      { color: field.layout.land === 'appalachian' ? 0x262c21 : 0x284846 },
+      false,
+    )
   const gold = new Batch()
   const frame = (length: number, depth: number, y: number, height: number, mat: Material) => {
     const board = addMesh(group, new BoxGeometry(length, height, depth), mat, false)
