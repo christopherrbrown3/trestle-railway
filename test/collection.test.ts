@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { LIMITS, PREFIX, Shelf } from '../src/library/index.ts'
+import { encodeLayout, LIMITS, PREFIX, parseLayout, Shelf } from '../src/library/index.ts'
+import { GAUGES } from '../src/rail/types.ts'
 import {
+  blankGauges,
+  blankText,
   boardSummary,
   copyName,
   fileName,
@@ -123,6 +126,42 @@ test('dates read naturally', () => {
 test('the board summary names land, size, track and trains', () => {
   assert.equal(boardSummary(emptyLayout()), 'Meadow board 320 × 224 m · no track yet')
   assert.match(boardSummary(wintertal()), /^Winter board 492 × 340 m · \d+ tracks · 2 trains$/)
+})
+
+test('a blank board starts in either gauge, and metre stays a format 1 board', () => {
+  const metre = emptyLayout()
+  assert.equal(metre.gauge, undefined)
+  assert.equal(metre.version, 1)
+  assert.deepEqual(emptyLayout('My railway', 'metre'), metre)
+  assert.match(encodeLayout(metre), /^\{"version":1,/)
+  assert.ok(!encodeLayout(metre).includes('gauge'))
+
+  const standard = emptyLayout('My railway', 'standard')
+  assert.equal(standard.gauge, 'standard')
+  assert.equal(standard.version, 2)
+  assert.match(encodeLayout(standard), /^\{"version":2,/)
+  assert.deepEqual(parseLayout(encodeLayout(standard)), standard)
+  // Only the gauge and the format differ. The board is the same meadow.
+  const { gauge, version, ...rest } = standard
+  const { version: _, ...plain } = metre
+  assert.deepEqual(rest, plain)
+  assert.equal(boardSummary(metre), 'Meadow board 320 × 224 m · no track yet')
+})
+
+test('production offers the gauge choice only when standard gauge is ready', () => {
+  // Production gets the gauges that are ready. While standard is not, that is metre and no choice.
+  const ready = (['metre', 'standard'] as const).filter((g) => GAUGES[g].ready)
+  assert.deepEqual(blankGauges(false), ready)
+  assert.deepEqual(blankGauges(true), ['metre', 'standard'])
+  assert.equal(blankText(['metre']), 'An empty meadow, 320 × 224 m, ready for track. Opens in Build.')
+  assert.match(
+    blankText(['metre', 'standard'], 'metre'),
+    /Metre gauge: 1\.000 m .*with overhead wire\.$/,
+  )
+  assert.match(
+    blankText(['metre', 'standard'], 'standard'),
+    /Standard gauge: 1\.435 m .*no overhead wire\.$/,
+  )
 })
 
 test('plans draw every track of each built-in world as finite SVG', () => {
