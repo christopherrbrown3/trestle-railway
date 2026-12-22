@@ -1,7 +1,4 @@
-import { NodeIO } from '@gltf-transform/core'
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import type { Page } from '@playwright/test'
-import { MeshoptDecoder } from 'meshoptimizer'
 import type { Object3D } from 'three'
 import { addRailTemplate } from '../src/build/rail-tools.ts'
 import { placeTrain } from '../src/editor/trains.ts'
@@ -17,35 +14,8 @@ import { expect, frames, test } from './fixture.ts'
 
 test.setTimeout(240_000)
 
-// The expansion's stock ships packed with meshopt geometry and KTX2 maps, and the app gains
-// their decoders in T13. Until then the browser receives each packed file decoded here, with
-// the same geometry, nodes and materials and without its maps.
-const io = MeshoptDecoder.ready.then(() =>
-  new NodeIO()
-    .registerExtensions(ALL_EXTENSIONS)
-    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder }),
-)
-const decoded = new Map<string, Promise<Buffer>>()
-async function unpack(bytes: Buffer) {
-  const reader = await io
-  const document = await reader.readBinary(new Uint8Array(bytes))
-  const root = document.getRoot()
-  for (const extension of root.listExtensionsUsed())
-    if (['EXT_meshopt_compression', 'KHR_texture_basisu'].includes(extension.extensionName))
-      extension.dispose()
-  for (const texture of root.listTextures()) texture.dispose()
-  return Buffer.from(await reader.writeBinary(document))
-}
-async function servePacked(page: Page) {
-  await page.route('**/stock/*.glb', async (route) => {
-    const url = route.request().url()
-    const response = await route.fetch()
-    const bytes = await response.body()
-    if (!bytes.includes('EXT_meshopt_compression')) return route.fulfill({ response })
-    if (!decoded.has(url)) decoded.set(url, unpack(bytes))
-    return route.fulfill({ response, body: await (decoded.get(url) as Promise<Buffer>) })
-  })
-}
+// The expansion's stock ships packed with meshopt geometry and KTX2 maps, and the Northern
+// below loads through the app's own decoders, as a player's browser loads it.
 
 /** Shader compile and link failures, which three reports on the console. */
 function shaderErrors(page: Page) {
@@ -161,7 +131,6 @@ test('the Northern runs on Lichtensee with its rods on the drivers and its gear 
   errors,
 }) => {
   const shaders = shaderErrors(page)
-  await servePacked(page)
   const layout = { ...lichtensee(), name: 'Steam on Lichtensee', version: 2 as const }
   const [train] = layout.trains
   train.vehicles = ['northern', 'northerntender', 'daycoach']
