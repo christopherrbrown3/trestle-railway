@@ -11,10 +11,13 @@ export type Operating = { paused: boolean; time: number; active: string }
 
 const DAY_HOUR = 0.15
 const WINTER_HOUR = 1.15
+/** Late October golden hour: the sun 8 to 12 degrees up, raking across the trestle (plan 4.3). */
+export const GOLDEN_HOUR = 0.8
 
-/** Wintertal opens at dusk; every other world in daylight. */
+/** Wintertal opens at dusk, Appalachian land at golden hour, every other world in daylight. */
 export function openingHour(layout: Layout) {
-  return layout.land === 'winter' ? WINTER_HOUR : DAY_HOUR
+  if (layout.land === 'winter') return WINTER_HOUR
+  return layout.land === 'appalachian' ? GOLDEN_HOUR : DAY_HOUR
 }
 
 /**
