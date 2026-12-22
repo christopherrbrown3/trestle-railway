@@ -175,15 +175,22 @@ test('a steam engine steams from its Stack, cylinder cock and Whistle markers', 
   const whistle = layer(weather, 'whistle')
   assert.equal(live(whistle).length, 0)
   weather.whistle(car)
-  weather.engine(car, 0.1, { speed: 0.4, throttle: 0.5, travel: 0.16 })
-  const [first] = live(whistle)
-  assert.ok(first.at.distanceTo(marker(body, 'Whistle').addScaledVector(upOf(body), 0.08)) < 1e-4)
+  const mouth = marker(body, 'Whistle').addScaledVector(upOf(body), 0.08)
+  let first = 0
   let last = 0
-  for (let t = 0.1; t < 3; t += 0.05) {
+  for (let t = 0; t < 3; t += 0.05) {
     const seeded = emitted(whistle)
     weather.engine(car, 0.05, { speed: 0.4, throttle: 0.5, travel: 0.16 })
-    if (emitted(whistle) > seeded) last = t + 0.05
+    if (emitted(whistle) === seeded) continue
+    if (!first) {
+      // The first puff leaves the whistle's mouth.
+      first = t + 0.05
+      const [puff] = live(whistle)
+      assert.ok(puff.at.distanceTo(mouth) < 1e-4)
+    }
+    last = t + 0.05
   }
+  assert.ok(first <= 0.05 + 1e-9)
   assert.ok(Math.abs(last - WHISTLE_SECONDS) < 0.15, `blew for ${last} s`)
   weather.dispose()
 })
@@ -246,7 +253,7 @@ test('the stack works harder and darker with the throttle open, and glows from t
   const night = await puffs(1, 1)
   assert.ok(hard.soot > light0.soot)
   assert.equal(hard.heat, 0)
-  assert.ok(night.heat > 0.3)
+  assert.ok(night.heat > 0.1)
 })
 
 test('particle caps: 96, 32 and 16 for steam, halved in Economy, 54 for a diesel, 400 in all', async () => {
@@ -301,7 +308,8 @@ test('each emitter is one Points draw call with a procedural disc no larger than
   for (const cloud of clouds) {
     const { uniforms, vertexShader, fragmentShader, depthWrite, transparent } = cloud.material
     assert.equal(POINT_CAP, 96)
-    assert.match(vertexShader, /gl_PointSize=clamp\(px,1\.,96\.0\)/)
+    // The upper bound is the cap times a share of at most one, different for each puff.
+    assert.match(vertexShader, /gl_PointSize=clamp\(px,1\.,96\.0\*\(\.82\+\.18\*fract\(/)
     assert.doesNotMatch(fragmentShader, /texture|sampler/)
     assert.ok(!Object.values(uniforms).some((u) => u.value?.isTexture))
     assert.equal(depthWrite, false)

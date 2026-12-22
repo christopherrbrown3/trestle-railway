@@ -77,6 +77,8 @@ export const SCENE_CAP = 400
 export const POINT_CAP = 96
 /** No. 241's exhaust outlet in its body's coordinates, for a diesel with no `Exhaust` marker. */
 export const FALLBACK_OUTLET: readonly [number, number, number] = [-0.406, 3.62, 0]
+/** The cylinder cocks stay open for this many metres from a stand, then close over the next. */
+export const COCKS_OPEN: readonly [number, number] = [11, 17]
 /** How long one press of the whistle blows, as the sound does (plan 4.4). */
 export const WHISTLE_SECONDS = 1.4
 
@@ -119,28 +121,28 @@ type Style = {
 }
 
 const STACK: Style = {
-  start: 0.55,
-  swell: 2.7,
-  tau: 1.5,
-  creep: 0.24,
-  fadeIn: 0.14,
-  fadeOut: [0.3, 1],
-  drag: 2.4,
-  lift: 1.1,
-  liftTau: 2.2,
+  start: 1.1,
+  swell: 2.6,
+  tau: 0.8,
+  creep: 0.5,
+  fadeIn: 0.03,
+  fadeOut: [0.2, 1],
+  drag: 2.6,
+  lift: 1.2,
+  liftTau: 3,
   swirl: 0.35,
-  cool: 0.55,
+  cool: 0.6,
   steam: 0.86,
-  smoke: [0.33, 0.3, 0.28],
-  glow: [1.6, 0.66, 0.22],
+  smoke: [0.1, 0.1, 0.11],
+  glow: [0.8, 0.5, 0.3],
 }
 const COCKS: Style = {
-  start: 0.22,
-  swell: 1.5,
-  tau: 0.55,
-  creep: 0.26,
-  fadeIn: 0.05,
-  fadeOut: [0.25, 1],
+  start: 0.35,
+  swell: 2.1,
+  tau: 0.5,
+  creep: 0.5,
+  fadeIn: 0.03,
+  fadeOut: [0.35, 1],
   drag: 3.1,
   lift: 0.8,
   liftTau: 1,
@@ -151,13 +153,13 @@ const COCKS: Style = {
   glow: [1.2, 0.95, 0.66],
 }
 const WHISTLE: Style = {
-  start: 0.12,
-  swell: 0.95,
-  tau: 0.45,
-  creep: 0.16,
+  start: 0.18,
+  swell: 1.3,
+  tau: 0.5,
+  creep: 0.3,
   fadeIn: 0.04,
   fadeOut: [0.3, 1],
-  drag: 2.8,
+  drag: 2.5,
   lift: 1.1,
   liftTau: 1,
   swirl: 0.2,
@@ -202,10 +204,10 @@ void main(){
   float z=max(.3,-mvPosition.z);
   float px=pixels*projectionMatrix[1][1]*.5*look.x/z;
   gl_Position=projectionMatrix*mvPosition;
-  gl_PointSize=clamp(px,1.,${POINT_CAP.toFixed(1)});
-  // A puff drawn smaller than it is stays as faint as its true coverage: below a pixel,
-  // at the size cap, and right at the lens.
-  vLook.y*=min(1.,px)*min(1.,sqrt(${POINT_CAP.toFixed(1)}/px))*smoothstep(.6,2.4,z);
+  // Close to the lens the cap would draw every puff one size, so each has a cap of its own.
+  gl_PointSize=clamp(px,1.,${POINT_CAP.toFixed(1)}*(.82+.18*fract(seed*7.3)));
+  // A puff below a pixel stays as faint as its true coverage, and one at the lens fades away.
+  vLook.y*=min(1.,px)*smoothstep(.6,2.4,z);
   vSun=normalize((viewMatrix*vec4(sunward,0.)).xyz);
   // Steam scatters forward: a puff between the eye and the sun glows (Henyey-Greenstein).
   float mu=dot(vSun,normalize(mvPosition.xyz));
@@ -220,28 +222,34 @@ varying float vSeed;
 varying vec3 vSun;
 varying float vScatter;
 #include <fog_pars_fragment>
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float value(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+}
 void main(){
   vec2 p=gl_PointCoord*2.-1.;
   p.y=-p.y;
-  float s=vSeed*6.2832;
-  float a=atan(p.y,p.x);
-  // A billowed rim and a curdled middle, so no puff reads as a ball or a square.
-  float edge=.8+.11*sin(3.*a+s)+.07*sin(5.*a-2.*s)+.04*sin(9.*a+3.*s);
-  float d=length(p)/edge;
+  float d=length(p);
   if(d>=1.)discard;
-  float f=1.-d;
-  float cover=f*f*(3.-2.*f);
-  float curl=.78+.22*sin(5.3*p.x+7.*s)*sin(4.7*p.y-5.*s);
-  float alpha=vLook.y*cover*curl;
+  // Noise eats into the disc from its rim, so each puff billows and none reads as a ball,
+  // a star or a square.
+  float billow=.64*value(p*1.6+vSeed*vec2(37.,59.))+.36*value(p*3.7+vSeed*vec2(71.,23.));
+  float cover=smoothstep(0.,.66,1.-d-.5*(1.-billow)*(.25+d));
+  float alpha=vLook.y*cover;
   if(alpha<.003)discard;
-  // Light it as a soft sphere: wrapped sun on its sunward side, sun through its thin rim,
-  // sky above and ground below, and the fire or lamps on it at night.
+  // Light it as a lumpy soft sphere: wrapped sun on its sunward side, sun through its thin
+  // rim, sky above and ground below, and the fire or lamps under it at night.
+  float lump=billow-.5;
   vec3 n=vec3(p,sqrt(max(0.,1.-d*d)));
-  float wrap=clamp((dot(n,vSun)+.6)/1.6,0.,1.);
+  float wrap=clamp((dot(n,vSun)+.45+1.2*lump)/1.45,0.,1.);
+  float rise=clamp(.5+.5*n.y+.7*lump,0.,1.);
   vec3 albedo=mix(steam,smoke,vLook.z);
-  vec3 sun=sunlight*(.75*wrap+vScatter*(.3+.7*(1.-cover))*(1.-.6*vLook.z));
-  vec3 sky=mix(groundlight,skylight,.5+.5*n.y);
-  gl_FragColor=vec4(albedo*(sun+1.35*sky)*.3183+glow*vLook.w,alpha);
+  vec3 sun=sunlight*(.62*wrap+vScatter*(.12+.6*(1.-cover))*(1.-.6*vLook.z));
+  vec3 sky=1.7*mix(groundlight,skylight,rise);
+  vec3 fire=glow*vLook.w*(.25+1.1*(1.-rise));
+  gl_FragColor=vec4(albedo*(sun+sky)*.3183+fire,alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -417,7 +425,8 @@ class Cloud {
       size,
       this.strength * this.alpha[i] * fade,
       this.soot[i],
-      this.heat[i] * Math.exp(-t / style.cool),
+      // The fire lights a puff as it leaves; the lamps and windows of the train light the rest.
+      this.heat[i] * (0.07 + 0.93 * Math.exp(-t / style.cool)),
     )
     return true
   }
@@ -504,6 +513,8 @@ class Steam {
   private dribble = 0
   private hiss = 0
   private hissing = 0
+  /** Metres rolled since the engine last stood. */
+  private rolled = 0
 
   constructor(body: Object3D, rng: () => number) {
     this.rng = rng
@@ -522,6 +533,8 @@ class Steam {
 
   /** One press of the whistle. */
   blow() {
+    // The first puff leaves on the next frame, so the steam answers the press at once.
+    if (this.blowing <= 0) this.hissing = 1
     this.blowing = WHISTLE_SECONDS
   }
 
@@ -556,35 +569,49 @@ class Steam {
     if (this.chimney) {
       // Exhaust: a puff on every beat while steam is admitted. Slow beats are big ones.
       if (working && passed > 0) {
-        const life = this.stack.fit(rate, 4.6)
-        const each = clamp(
-          Math.floor((0.92 * this.stack.active) / (life * Math.max(rate, 0.1))),
-          1,
-          4,
-        )
+        // Enough puffs to a beat to fill the emitter over about three seconds, so the plume
+        // is one billowing body near the engine rather than a string of beads behind it.
+        const each = clamp(Math.round((0.9 * this.stack.active) / (3.2 * rate)), 1, 6)
+        const life = this.stack.fit(rate * each, 4.5)
+        // Slow beats are separate chuffs. Quick ones run together, so a beat's particles
+        // spread back along the track over the beat before it and the plume closes up.
+        const spread = clamp((rate - 1.5) / 6, 0.15, 1) / Math.max(rate, 0.1)
+        const column = smooth(6, 2, rate)
         for (let j = 0; j < passed; j++) {
           const boundary = run.speed >= 0 ? beat - j : beat + 1 + j
           const since = min(dt, Math.abs(phase - boundary) / Math.max(rate, 1e-3))
-          for (let k = 0; k < each; k++)
+          for (let k = 0; k < each; k++) {
+            const late = since + (spread * k) / each
             this.stack.emit({
               at: this.scatter(
-                spot.copy(this.mouth).addScaledVector(up, 0.25).addScaledVector(this.motion, -since),
+                spot.copy(this.mouth).addScaledVector(up, 0.1).addScaledVector(this.motion, -late),
                 0.12,
               ),
               velocity: this.scatter(
                 jet
                   .copy(this.motion)
-                  .multiplyScalar(0.5)
-                  .addScaledVector(up, (5 + 9 * throttle) * (0.8 + 0.4 * this.rng())),
-                0.6,
+                  .multiplyScalar(0.45)
+                  // Alternate beats lift a little higher. At speed the puffs of a beat keep near
+                  // one line, so they overlap even where the size cap holds them small, close
+                  // to the lens. A slow beat has time to climb into a column of its own.
+                  .addScaledVector(
+                    up,
+                    (4 + 5 * throttle) *
+                      (((beat - j) % 2 === 0 ? 0.88 : 0.78) +
+                        0.26 * this.rng() -
+                        0.5 * column * (1 - k / each)),
+                  ),
+                0.45 + 0.5 * column,
               ),
-              age: since + 0.03 * k,
+              age: late,
               life: life * (0.85 + 0.15 * this.rng()),
-              alpha: 0.2 + 0.3 * throttle,
-              soot: 0.22 + 0.5 * throttle,
-              heat: night * (0.3 + 0.7 * throttle),
+              alpha: 0.5 + 0.3 * throttle,
+              // Steam and coal smoke leave together, unevenly mixed.
+              soot: clamp(0.25 + 0.4 * throttle + 0.35 * (this.rng() - 0.5)),
+              heat: night * (0.2 + 0.4 * throttle),
               scale: 1,
             })
+          }
         }
       }
       // The blower keeps a thin wisp at the stack while the engine stands or drifts.
@@ -612,23 +639,25 @@ class Steam {
         }
       }
     }
-    // The cylinder cocks blow as the engine starts off, a jet from one side on each beat
-    // and a hiss between, until it has some speed.
-    const open = working ? smooth(3.4, 1.4, speed) : 0
+    // The cylinder cocks blow as the engine starts off, a jet from one side on each beat and
+    // a hiss between, for its first couple of driver turns from a stand.
+    if (speed < 0.05) this.rolled = 0
+    else this.rolled += speed * dt
+    const open = working ? smooth(COCKS_OPEN[1], COCKS_OPEN[0], this.rolled) * smooth(8, 5, speed) : 0
     if (open > 0.05) {
-      for (let j = 0; j < passed; j++) this.cock((beat - j) % 2 === 0, 3, 6.5, 0.5 * open, night)
-      this.dribble += dt * 4 * open
+      for (let j = 0; j < passed; j++) this.cock((beat - j) % 2 === 0, 5, 7, 0.75 * open, night)
+      this.dribble += dt * 12 * open
       while (this.dribble >= 1) {
         this.dribble--
         this.hiss++
-        this.cock(this.hiss % 2 === 0, 1, 3, 0.26 * open, night)
+        this.cock(this.hiss % 2 === 0, 1, 4, 0.55 * open, night)
       }
     }
     // The whistle blows for as long as the press lasts.
     if (this.blowing > 0 && this.pipe) {
       this.blowing -= dt
-      const life = this.whistle.fit(11, 1.15)
-      this.hissing += dt * 11
+      const life = this.whistle.fit(9, 1.6)
+      this.hissing += dt * 9
       while (this.hissing >= 1) {
         this.hissing--
         this.whistle.emit({
@@ -637,13 +666,13 @@ class Steam {
             jet
               .copy(this.motion)
               .multiplyScalar(0.6)
-              .addScaledVector(up, 3.2)
+              .addScaledVector(up, 4.5)
               .addScaledVector(ahead, 0.6),
             0.45,
           ),
           age: 0,
           life,
-          alpha: 0.5,
+          alpha: 0.65,
           soot: 0,
           heat: 0.3 * night,
           scale: 1,
@@ -657,7 +686,7 @@ class Steam {
     const outlet = right ? this.cockR : this.cockL
     if (!outlet) return
     const out = right ? 1 : -1
-    const life = this.cocks.fit(12, 1.3)
+    const life = this.cocks.fit(20, 1.3)
     for (let k = 0; k < count; k++) {
       this.cocks.emit({
         at: outlet.getWorldPosition(spot).addScaledVector(side, 0.1 * out),
