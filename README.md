@@ -241,7 +241,7 @@ npm run dev                                           # http://127.0.0.1:5173/
 | `node scripts/release.mjs` | Package the verified `dist/` as a private ZIP |
 | **Publish Trestle** in Actions | Publish one reviewed `main` commit to the public site, by hand |
 
-Every pull request runs the **Railway checks**: `npm run verify` and the Playwright tests in Chromium, split into four shards, and the `@smoke` tests in Playwright WebKit, all side by side. The required `verify` check passes only when all of them pass. Pull requests use auto-merge and land once the checks pass on a branch that is up to date with `main`. Native Safari on a real Mac is a separate check. [Contributing](AGENTS.md) explains branches, evidence and the release rules.
+Every pull request runs the **Railway checks**: `npm run verify` and the Playwright tests in Chromium, split into four shards, and the `@smoke` tests in Playwright WebKit, split into two shards, all side by side. The required `verify` check passes only when all of them pass. Pull requests use auto-merge and land once the checks pass on a branch that is up to date with `main`. Native Safari on a real Mac is a separate check. [Contributing](AGENTS.md) explains branches, evidence and the release rules.
 
 ## Documentation
 
