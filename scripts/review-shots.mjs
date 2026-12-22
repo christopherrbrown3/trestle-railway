@@ -52,10 +52,10 @@ const LAYOUT_CAMERAS = [
 const LAURELGAP_CAMERAS = [
   { camera: 'overview', rig: 'overview' },
   { camera: 'gorge', eye: [-37.9, 12, 180], look: [-37.9, 23, 110], fov: 38 },
-  { camera: 'underdeck', eye: [-27, 5.1, 124], look: [-60, 25, 106], fov: 46 },
+  { camera: 'underdeck', eye: [-27, 4.9, 124], look: [-60, 25, 106], fov: 46 },
   { camera: 'tunnel', eye: [-256.5, 26.9, -48], look: [-255, 31.2, -69.3], fov: 42 },
   { camera: 'cut', eye: [-99.5, 22.3, -153.2], look: [-125.5, 23.8, -138.2], fov: 40 },
-  { camera: 'town', eye: [195.9, 36.7, -16.9], look: [149.1, 22.7, -90.1], fov: 40 },
+  { camera: 'town', eye: [195.9, 36.7, -16.9], look: [148.7, 22.7, -91.2], fov: 40 },
   { camera: 'depot', eye: [41, 21.4, -141], look: [41, 21.3, -157], fov: 42 },
   { camera: 'cab', rig: 'cab' },
   { camera: 'trackside', eye: [-192.5, 29.1, 111.8], look: [-120, 29.2, 110], fov: 38 },
@@ -290,6 +290,14 @@ const build = async ({ world: which, kind, bridge: style }) => {
   await game.replace(layout, true)
   // The simulation is paused in the layout's opening state, so trains stand where they open.
   game.paused = true
+  // Keep drawing until every car that picks detail levels has grafted its full level, so no shot
+  // catches packed stock still loading (T13). Cars without levels are ready as they stand.
+  const cars = () => (game.table?.fleet ?? []).flatMap((stock) => stock.cars)
+  for (let i = 0; i < 2000; i++) {
+    if (cars().every((car) => !car.levelled || car.levels().includes('full'))) break
+    game.draw(1 / 60)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  }
   return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length }
 }
 
