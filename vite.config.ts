@@ -30,19 +30,54 @@ function stamp(info: BuildInfo): Plugin {
   }
 }
 
+/**
+ * KTX2Loader names three's own copy of the BasisU transcoder with `new URL(…, import.meta.url)`,
+ * which the build would bundle a second time. The app runs the copy in public/basis/ instead
+ * (src/stock/decoders.ts), so point those two constants there.
+ */
+function sameOriginBasis(): Plugin {
+  const loader = /three[\\/]examples[\\/]jsm[\\/]loaders[\\/]KTX2Loader\.js$/
+  const own = /new URL\( '\.\.\/libs\/basis\/(basis_transcoder\.(?:js|wasm))', import\.meta\.url \)/g
+  return {
+    name: 'trestle-basis',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!loader.test(id)) return
+      let found = 0
+      const next = code.replace(own, (_, file) => {
+        found++
+        return `new URL( './basis/${file}', document.baseURI )`
+      })
+      if (found !== 2) throw new Error('KTX2Loader no longer names its transcoder as expected')
+      return next
+    },
+  }
+}
+
+/** The decoders load only when a layout first shows packed stock, so keep them out of three's chunk. */
+const decoders =
+  /three[\\/]examples[\\/]jsm[\\/](?:libs|math|utils[\\/]WorkerPool|loaders[\\/]KTX2Loader)/
+
 export default defineConfig(() => {
   const info = readBuildInfo()
   return {
     base: './',
     define: { __TRESTLE_BUILD__: JSON.stringify(info) },
-    plugins: [stamp(info)],
+    plugins: [stamp(info), sameOriginBasis()],
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: 800,
       // A change to the controls need not invalidate the renderer on a return visit.
       rolldownOptions: {
         output: {
-          codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] },
+          codeSplitting: {
+            groups: [
+              {
+                name: 'three',
+                test: (id: string) => /node_modules[\\/]three[\\/]/.test(id) && !decoders.test(id),
+              },
+            ],
+          },
         },
       },
     },
