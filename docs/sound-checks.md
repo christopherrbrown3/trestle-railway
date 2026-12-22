@@ -58,24 +58,24 @@ as seen without an agreement claim.
 The steam (`northern`) and American diesel (`widecab`) voices, driven with a frame every 16 ms
 and the travel following the speed, as the railway drives them. Beats are rises through the
 middle of the loudness envelope, so the roar, the engines at rest and the horns read whatever
-their modulation gives and are recorded as seen. Hz is the loudest bin above 150 Hz for the
-whistle and bells and above 200 Hz for the multi-chime horn, so they read over the engine
-underneath. Measured on 22 December 2026 with Playwright 1.66 WebKit 27.2 and headless Chrome
+their modulation gives and are recorded as seen. At throttle 0 the rises are the rod knocks.
+Hz is the loudest bin above 150 Hz for the whistle and bells and above 200 Hz for the
+multi-chime horn, so they read over the engine underneath. Measured on 22 December 2026 with Playwright 1.66 WebKit 27.2 and headless Chrome
 159.0.8154.113 on an Apple M2 MacBook Air (Mac14,2), run one after the other.
 
 | step | expected | webkit amplitude | webkit hz | webkit beats | chrome amplitude | chrome hz | chrome beats |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| steam 2 m/s, full throttle, 4.2 s | 6.0 beats | 0.0282 | 58.6 | 6 | 0.0283 | 58.6 | 6 |
-| steam 8 m/s, full throttle, 3 s | 17.2 beats | 0.0606 | 58.6 | 18 | 0.0598 | 58.6 | 18 |
-| steam 8 m/s, throttle 0 | quieter than working | 0.0411 | 58.6 | 1 | 0.0405 | 58.6 | 1 |
-| steam 20 m/s, the roar | louder than drifting | 0.1007 | 468.8 | 16 | 0.1020 | 375.0 | 17 |
-| steam at rest | audible | 0.0119 | 269.5 | 3 | 0.0120 | 269.5 | 3 |
-| whistle | 262, 311 or 392 Hz | 0.0731 | 257.8 | 3 | 0.0739 | 257.8 | 6 |
-| steam bell | 740 Hz | 0.0271 | 738.3 | 2 | 0.0268 | 738.3 | 2 |
-| diesel idle | 24 Hz | 0.0463 | 23.4 | 14 | 0.0466 | 23.4 | 14 |
-| diesel notch 8 | 52 Hz, louder | 0.0976 | 46.9 | 4 | 0.0982 | 46.9 | 8 |
-| multi-chime horn | its chord | 0.0846 | 550.8 | 12 | 0.0827 | 550.8 | 11 |
-| diesel bell, 1.8 s | 880 Hz, 3 strikes | 0.0771 | 878.9 | 3 | 0.0768 | 878.9 | 3 |
+| steam 2 m/s, full throttle, 4.2 s | 6.0 beats | 0.0280 | 58.6 | 6 | 0.0281 | 58.6 | 6 |
+| steam 8 m/s, full throttle, 3 s | 17.2 beats | 0.0600 | 58.6 | 18 | 0.0594 | 58.6 | 17 |
+| steam 8 m/s, throttle 0, 2 s | 2.9 rod knocks, quieter | 0.0422 | 46.9 | 3 | 0.0417 | 58.6 | 3 |
+| steam 20 m/s, the roar | louder than drifting | 0.1015 | 316.4 | 15 | 0.1011 | 316.4 | 16 |
+| steam at rest | audible | 0.0120 | 234.4 | 3 | 0.0120 | 269.5 | 4 |
+| whistle | 262, 311 or 392 Hz | 0.0734 | 257.8 | 5 | 0.0738 | 257.8 | 4 |
+| steam bell | 740 Hz | 0.0267 | 738.3 | 2 | 0.0265 | 738.3 | 2 |
+| diesel idle | 24 Hz | 0.0466 | 23.4 | 14 | 0.0464 | 23.4 | 14 |
+| diesel notch 8 | 52 Hz, louder | 0.0985 | 46.9 | 6 | 0.0958 | 46.9 | 7 |
+| multi-chime horn | its chord | 0.0844 | 550.8 | 11 | 0.0852 | 550.8 | 12 |
+| diesel bell, 1.8 s | 880 Hz, 3 strikes | 0.0769 | 878.9 | 3 | 0.0769 | 878.9 | 3 |
 
 Notch 8 reads 46.9 Hz because 52 Hz falls between the 46.9 and 58.6 Hz bins. The horn's loudest
 bin is its top chime, 554 Hz. The unit tests in `test/sound.test.ts` check the exact numbers of

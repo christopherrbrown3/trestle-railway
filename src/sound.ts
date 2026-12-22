@@ -391,9 +391,10 @@ class Steam extends Engine {
     if (!kit.room(3)) return
     const env = kit.gain(this.bus, 0)
     env.gain.setValueAtTime(0.0001, when)
-    env.gain.exponentialRampToValueAtTime(0.5 + 0.5 * smooth(0, 10, speed), when + 0.003)
+    // A narrow clank of steel on brass, loud enough to carry over the rails and the drift.
+    env.gain.exponentialRampToValueAtTime(1.6 + 1.6 * smooth(0, 10, speed), when + 0.003)
     env.gain.exponentialRampToValueAtTime(0.0001, when + 0.05)
-    const clank = kit.play(kit.filter(env, 'bandpass', 720, 6))
+    const clank = kit.play(kit.filter(env, 'bandpass', 720, 3))
     clank.start(when, kit.rng() * 2.5, 0.06)
     kit.close(clank)
   }

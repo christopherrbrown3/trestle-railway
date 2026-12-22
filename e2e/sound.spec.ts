@@ -1,7 +1,4 @@
-import { NodeIO } from '@gltf-transform/core'
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import type { Page } from '@playwright/test'
-import { MeshoptDecoder } from 'meshoptimizer'
 import { encodeLayout } from '../src/library/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -11,35 +8,6 @@ import { expect, frames, test } from './fixture.ts'
 // and the Bell pedal, on key N, shows only for an engine that carries a bell.
 
 test.setTimeout(240_000)
-
-// Until T13 lands the decoders, the packed expansion stock is served decoded, as in
-// running-gear.spec.ts.
-const io = MeshoptDecoder.ready.then(() =>
-  new NodeIO()
-    .registerExtensions(ALL_EXTENSIONS)
-    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder }),
-)
-const decoded = new Map<string, Promise<Buffer>>()
-async function unpack(bytes: Buffer) {
-  const reader = await io
-  const document = await reader.readBinary(new Uint8Array(bytes))
-  const root = document.getRoot()
-  for (const extension of root.listExtensionsUsed())
-    if (['EXT_meshopt_compression', 'KHR_texture_basisu'].includes(extension.extensionName))
-      extension.dispose()
-  for (const texture of root.listTextures()) texture.dispose()
-  return Buffer.from(await reader.writeBinary(document))
-}
-async function servePacked(page: Page) {
-  await page.route('**/stock/*.glb', async (route) => {
-    const url = route.request().url()
-    const response = await route.fetch()
-    const bytes = await response.body()
-    if (!bytes.includes('EXT_meshopt_compression')) return route.fulfill({ response })
-    if (!decoded.has(url)) decoded.set(url, unpack(bytes))
-    return route.fulfill({ response, body: await (decoded.get(url) as Promise<Buffer>) })
-  })
-}
 
 async function importBoard(page: Page, layout: Layout) {
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
@@ -65,7 +33,6 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   page,
   errors,
 }) => {
-  await servePacked(page)
   const bell = page.locator('[data-action=bell]')
   const horn = page.locator('[data-action=horn]')
   const sound = page.getByRole('button', { name: 'Sound', exact: true })
