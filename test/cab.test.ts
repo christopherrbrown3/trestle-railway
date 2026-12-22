@@ -6,6 +6,7 @@ import {
   AIR,
   AmericanCab,
   ashpanGlow,
+  ashpanSpill,
   BOILER,
   dial,
   Flicker,
@@ -165,6 +166,7 @@ test('the firebox glows with the throttle and against the night, and each engine
   assert.ok(fireGlow(1, 1) > fireGlow(0, 1))
   assert.ok(fireGlow(0, 0) > 0, 'a banked fire still glows')
   assert.ok(ashpanGlow(1, 1) > 0.6 && ashpanGlow(1, 0) < 0.1)
+  assert.ok(ashpanSpill(1, 1) > 100 * ashpanSpill(1, 0.175))
   const source = await stockFile('northern.glb')
   const a = new VehicleModel('northern', source)
   const b = new VehicleModel('northern', source)
@@ -213,6 +215,9 @@ test('the firebox glows with the throttle and against the night, and each engine
   a.setInterior(0)
   hold(a, run({ throttle: 1, speed: 5 }), 0.2)
   assert.ok(!halo.visible)
+  // At golden hour, 17 % of the way to night, the sunlit ties show no firelight.
+  a.setInterior(0.175)
+  hold(a, run({ throttle: 1, speed: 5 }), 0.2)
   assert.equal(a.body.getObjectByName('AshpanPool'), undefined)
   // The diesel has no fire, and the stand-ins without one carry no cab glow.
   const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))

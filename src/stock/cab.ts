@@ -63,13 +63,17 @@ export function fireGlow(throttle: number, night: number, flicker = 1) {
   return fire * (0.9 + 3.6 * clamp(night)) * flicker
 }
 
-/** How many times brighter the ashpan's light makes the ties under it, at its strongest. */
-const POOL = 42
-
 /** The ashpan glow under the cab, as the opacity of its halo. Faint by day, plain at night. */
 export function ashpanGlow(throttle: number, night: number, flicker = 1) {
   return clamp((0.04 + 0.82 * clamp(night)) * (0.45 + 0.55 * clamp(throttle)) * flicker)
 }
+
+/**
+ * How many times brighter the ashpan's light makes the ties under it. The pool multiplies
+ * ground that daylight already lights, so it dies away much faster than the dark does: none
+ * at golden hour, and all of it at night or in a tunnel.
+ */
+export const ashpanSpill = (glow: number, night: number) => 42 * glow * clamp(night) ** 3
 
 /**
  * The panel lamps on the dials and the lamp in the cab roof. The runtime's even glow suits
@@ -324,11 +328,11 @@ export class AmericanCab {
     if (!this.halo || !this.pool) return
     const glow = ashpanGlow(power, this.night, flicker)
     this.halo.material.opacity = glow
-    this.pool.material.color.setRGB(1, 0.36, 0.09).multiplyScalar(POOL * glow)
     // By day the ashpan's light is lost in the sun, so it costs nothing.
-    const lit = glow > 0.05
-    this.halo.visible = lit
-    if (!lit) this.pool.removeFromParent()
+    this.halo.visible = glow > 0.05
+    const spill = ashpanSpill(glow, this.night)
+    this.pool.material.color.setRGB(1, 0.36, 0.09).multiplyScalar(spill)
+    if (spill < 0.3) this.pool.removeFromParent()
     else if (!this.pool.parent) this.halo.parent?.add(this.pool)
   }
 
