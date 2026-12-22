@@ -1246,8 +1246,7 @@ export function woodland(field: Field, pieces: Placement[], maps: Maps, leaves: 
     const front = new Map<Item, number>()
     for (const item of candidates) {
       const gap = item.center.distanceTo(last) - item.size * 0.5
-      if (gap < 40 && frustum.intersectsSphere(bounds.set(item.center, item.size * 0.55)))
-        front.set(item, gap)
+      if (gap < 40 && frustum.containsPoint(item.center)) front.set(item, gap)
     }
     candidates.sort((a, b) => {
       const ga = front.get(a),
