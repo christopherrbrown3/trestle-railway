@@ -55,7 +55,7 @@ const LAURELGAP_CAMERAS = [
   { camera: 'underdeck', eye: [-27, 4.9, 124], look: [-60, 25, 106], fov: 46 },
   { camera: 'tunnel', eye: [-256.5, 26.9, -48], look: [-255, 31.2, -69.3], fov: 42 },
   { camera: 'cut', eye: [-99.5, 22.3, -153.2], look: [-125.5, 23.8, -138.2], fov: 40 },
-  { camera: 'town', eye: [195.9, 36.7, -16.9], look: [148.7, 22.7, -91.2], fov: 40 },
+  { camera: 'town', eye: [195.9, 36.7, -16.9], look: [149.5, 22.7, -89.5], fov: 40 },
   { camera: 'depot', eye: [41, 21.4, -141], look: [41, 21.3, -157], fov: 42 },
   { camera: 'cab', rig: 'cab' },
   { camera: 'trackside', eye: [-192.5, 29.1, 111.8], look: [-120, 29.2, 110], fov: 38 },

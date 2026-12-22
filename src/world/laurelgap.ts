@@ -325,8 +325,8 @@ const PASSENGER = Alignment.loop([
 /** The coal loop inside it, clockwise from the end of its bend above the hollow. */
 const COAL = Alignment.loop([
   [100, 72, 300],
-  [-215, 72, 60],
-  [-215, -125, 137],
+  [-185, 72, 60],
+  [-215, -125, 100],
   [-50.71, -125, 70],
   [-13.71, -145, 70],
   [128.75, -145, 70],
@@ -409,9 +409,9 @@ function railway(): Network {
     { from: BRANCH_AT, id: 'tipple-switch' },
     { from: SPANS.narrows[0], id: 'narrows', structure: 'bridge', style: 'steel' },
     { from: SPANS.narrows[1], id: 'river-bank' },
-    { from: at(COAL, -155, 72), id: 'coal-bend' },
-    { from: at(COAL, -215, 12), id: 'mill-girder', structure: 'bridge', style: 'steel' },
-    { from: at(COAL, -215, 12) + 24, id: 'town-curve' },
+    { from: at(COAL, -133.5, 72), id: 'coal-bend' },
+    { from: at(COAL, -192.75, 21.1), id: 'mill-girder', structure: 'bridge', style: 'steel' },
+    { from: at(COAL, -192.75, 21.1) + 24, id: 'town-curve' },
     { from: SPANS.coalDepot[0], id: 'depot-coal' },
     { from: SPANS.coalDepot[1], id: 'coal-yard' },
     { from: COAL.starts[COAL.starts.length - 6], id: 'tipple-bend' },
@@ -542,8 +542,9 @@ const RELIEF: readonly (readonly [number, number, number])[] = [
 const RIVER: readonly (readonly [number, number, number])[] = [
   [-306, -10, 9],
   [-255, -1, 7],
-  [-214, -2, 7],
-  [-182, 16, 9],
+  [-222, 11, 7],
+  [-194, 8, 8],
+  [-168, 18, 9],
   [-150, 37, 10],
   [-100, 45, 11],
   [-55, 47, 11],
@@ -654,6 +655,11 @@ let bed: Bed | undefined
  * may rise no steeper than a cut face above it and fall no steeper than a fill below it. Natural
  * slopes inside the cones are left alone. Bridges leave their gorge, and tunnels keep a ridge.
  */
+/** Inside the river's channel, with a metre of bank either side. */
+function inRiver(x: number, z: number) {
+  const river = reach(RIVER, x, z)
+  return river.d < river.w + 1
+}
 function formation(): Bed {
   if (bed) return bed
   const nx = 301,
@@ -685,6 +691,9 @@ function formation(): Bed {
       }
     }
   }
+  // Nor does one fill the river's channel, so the water runs on from bridge to bridge.
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) if (inRiver(-300 + 2 * i, -210 + 2 * j)) bridged[j * nx + i] = 1
   for (const track of network.tracks) {
     const length = graph.length(track.id)
     const n = Math.ceil(length)
