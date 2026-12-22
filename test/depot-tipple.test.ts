@@ -127,6 +127,43 @@ for (const gauge of ['standard', 'metre'] as const) {
   })
 }
 
+test('a hand-rotated depot lands where its preview showed', () => {
+  const { layout, graph, field } = site('standard')
+  // The player turns the depot by hand until it faces the line, then drops it
+  // beyond the docked site. The editor previews the piece with the same rule
+  // the commit uses: automatic facing only while the player has set no yaw,
+  // so a hand-rotated depot stays where it was dropped in both.
+  const yaw = faceTrack(graph, 0, 20, 26) ?? 0
+  const preview = {
+    id: 'preview',
+    kind: 'depot' as const,
+    x: 0,
+    z: 20,
+    yaw,
+    scale: 1,
+    lift: restingLift(layout, 'depot', 0, 20, field),
+    seed: 1,
+  }
+  assert.equal(siteProblem(layout, field, preview, false), undefined)
+  const depot = placePiece(layout, field, graph, { kind: 'depot', x: 0, z: 20, yaw })
+  near(preview.x, depot.x)
+  near(preview.z, depot.z)
+  near(preview.yaw, depot.yaw, 0.001)
+  near(preview.lift, depot.lift)
+})
+
+test('a depot rests on its paving only within the reach that can dock it', () => {
+  const { layout, graph, field } = site('standard')
+  // Beside the line the depot docks to its platform and rests on the paving.
+  const docked = placePiece(layout, field, graph, { kind: 'depot', x: 0, z: 7 })
+  assert.equal(docked.lift, 0.91)
+  assert.equal(restingLift(layout, 'depot', 0, 7, field), 0.91)
+  // Far beyond the docking reach it can never dock, so it rests on the ground.
+  const far = placePiece(layout, field, graph, { kind: 'depot', x: 0, z: 40 })
+  assert.equal(far.lift, 0)
+  assert.equal(restingLift(layout, 'depot', 0, 40, field), 0)
+})
+
 test('a tipple requires room for the complete loading road on level track', () => {
   const { layout, field, graph } = site('standard')
   assert.throws(() => placePiece(layout, field, graph, { kind: 'tipple', x: 90, z: 2 }), /room/)
