@@ -432,7 +432,11 @@ export class Railway {
       const first = sign < 0 && target.tail ? target.tail : pose
       const front = first === pose ? t : frame(first.position, first.tangent)
       const cover = smooth(2, 6, this.field.at(front.origin.x, front.origin.z) - front.origin.y)
-      this.lamp.position.copy(at(front, 0, 2.48, sign * (STOCK[first.vehicle].length * 0.5 + 0.08)))
+      // The beam leaves the nose, or the tail when running backward. An origin that sits off
+      // the length centre, as the Northern's does, puts the nose at length/2 − offset and the
+      // tail at −length/2 − offset.
+      const { length, offset = 0 } = STOCK[first.vehicle]
+      this.lamp.position.copy(at(front, 0, 2.48, sign * (length * 0.5 - sign * offset + 0.08)))
       this.lamp.target.position.copy(at(front, 0, 0.5, sign * 25))
       this.lamp.intensity = train.lights ? 25 + max(cover, this.sky.night) * 177 : 0
       this.deskLight.position
