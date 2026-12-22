@@ -199,8 +199,11 @@ class Table {
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
       }
-      if (train.vehicles[0] === 'diesel')
-        this.weather.engine(cars[0].body, dt, train.speed, powerSetting(train))
+      // Every engine on the train smokes or steams from its own markers, the stack on the
+      // same beats the drivers turn through (T8).
+      const run = { speed: train.speed, throttle: powerSetting(train), travel: stock.distance }
+      for (const car of cars)
+        if (STOCK[car.kind].role === 'locomotive') this.weather.engine(car, dt, run)
       if (train.id === id)
         subject = {
           train,
@@ -366,6 +369,11 @@ export class Railway {
     if (!this.train && view !== 'overview' && view !== 'macro') return
     this.rig.set(view, this.field)
   }
+  /** One press of the whistle: steam from the whistle of each steam engine on the driven train. */
+  whistle() {
+    const stock = this.table?.fleet.find((item) => item.train.id === this.active)
+    for (const car of stock?.cars ?? []) this.table.weather.whistle(car)
+  }
   project(point: Vector3) {
     const p = point.clone().project(this.camera)
     return {
@@ -482,9 +490,10 @@ export class Railway {
         : 0
     this.table.weather.frame(
       this.seconds,
-      this.sky.night,
+      this.sky,
       this.film.renderer.domElement.height,
       this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
+      this.film.quality,
     )
     const lake = this.table.earth.waterMat
     if (lake) {

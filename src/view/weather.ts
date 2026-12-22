@@ -1,12 +1,19 @@
 import {
   BufferGeometry,
+  Color,
   Float32BufferAttribute,
   Group,
   type Object3D,
   Points,
   ShaderMaterial,
+  UniformsLib,
+  UniformsUtils,
+  type Vector3,
 } from 'three'
-import { clamp, min, random } from '../world/math.ts'
+import { STOCK, type Vehicle } from '../rail/types.ts'
+import { BEATS_PER_TURN, beatPhase, DRIVER_RADIUS } from '../stock/beat.ts'
+import { clamp, min, random, smooth } from '../world/math.ts'
+import type { Quality } from './camera-film.ts'
 import { v } from './parts.ts'
 
 /** Fall in world coordinates and wrap a distant shell around the moving lens.
@@ -59,83 +66,685 @@ function flurry() {
   })
   return new Points(geo, mat)
 }
-/** Tiny dissipating pulses advect from the exhaust outlet on the actual diesel body. */
-function plume() {
-  const n = 54
-  const geo = new BufferGeometry()
-  const pos = new Float32BufferAttribute(new Float32Array(n * 3), 3)
-  const age = new Float32BufferAttribute(new Float32Array(n).fill(4), 1)
-  geo.setAttribute('position', pos)
-  geo.setAttribute('age', age)
-  const mat = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { pixels: { value: 1 }, night: { value: 0 }, load: { value: 0 } },
-    vertexShader: `
- attribute float age;
- uniform float pixels,load;
- varying float opacity;
- void main(){
-  vec4 eye=modelViewMatrix*vec4(position,1.);
-  float z=max(1.,-eye.z);
-  float seed=fract(float(gl_VertexID)*.6180339);
-  gl_Position=projectionMatrix*eye;
-  gl_PointSize=clamp(pixels*projectionMatrix[1][1]*(.17+age*(.66+.55*seed))/z,1.,130.);
-  opacity=(1.-smoothstep(.12,1.92,age))*(.066+.13*load)*smoothstep(1.4,4.,z);
- }
- `,
-    fragmentShader: `
- uniform float night;
- varying float opacity;
- void main(){
-  float f=max(0.,1.-2.*length(gl_PointCoord-.5));
-  float a=opacity*f*f*(3.-2.*f);
-  if(a<.002)discard;
-  gl_FragColor=vec4(mix(vec3(.51,.48,.44),vec3(.095,.109,.14),night),a);
+
+/** Particles each steam engine's emitters hold at full quality. Economy halves them (plan 2.7.4). */
+export const STEAM_CAPS = { stack: 96, cocks: 32, whistle: 16 } as const
+/** A diesel keeps the 54 particles of No. 241's plume at every quality. */
+export const DIESEL_CAP = 54
+/** The most smoke and steam particles the whole scene holds at once. */
+export const SCENE_CAP = 400
+/** The widest a particle ever draws, in device pixels. */
+export const POINT_CAP = 96
+/** No. 241's exhaust outlet in its body's coordinates, for a diesel with no `Exhaust` marker. */
+export const FALLBACK_OUTLET: readonly [number, number, number] = [-0.406, 3.62, 0]
+/** How long one press of the whistle blows, as the sound does (plan 4.4). */
+export const WHISTLE_SECONDS = 1.4
+
+/** The light smoke and steam are seen in: the sky's sun, its hemisphere fill and the dark. */
+export type Lighting = {
+  night: number
+  /** Toward the sun. */
+  direction: Vector3
+  sun: { color: Color; intensity: number }
+  bounce: { color: Color; groundColor: Color; intensity: number }
+}
+/** How an engine works this frame. `travel` is the signed distance its wheels have rolled. */
+export type Working = { speed: number; throttle: number; travel: number }
+/** An engine as the weather sees it: its body, which carries the markers, and its kind. */
+export type Engine = { body: Object3D; kind: Vehicle }
+
+/** How the particles of one emitter swell, fade, rise and drift once they leave it. */
+type Style = {
+  /** Diameter in metres at age t: start + swell (1 − e^(−t/tau)) + creep t. */
+  start: number
+  swell: number
+  tau: number
+  creep: number
+  /** Fade in over this many seconds, and out over this share of each particle's life. */
+  fadeIn: number
+  fadeOut: readonly [number, number]
+  /** How fast a particle's own motion settles into the wind, per second. */
+  drag: number
+  /** Buoyant rise in m/s², dying away over `liftTau` seconds. */
+  lift: number
+  liftTau: number
+  /** Side-to-side wandering, in m/s. */
+  swirl: number
+  /** How fast the night glow of a particle dies away, in seconds. */
+  cool: number
+  /** Linear albedo of clean steam and of coal smoke, and the colour of the glow at night. */
+  steam: number
+  smoke: readonly [number, number, number]
+  glow: readonly [number, number, number]
+}
+
+const STACK: Style = {
+  start: 0.55,
+  swell: 2.7,
+  tau: 1.5,
+  creep: 0.24,
+  fadeIn: 0.14,
+  fadeOut: [0.3, 1],
+  drag: 2.4,
+  lift: 1.1,
+  liftTau: 2.2,
+  swirl: 0.35,
+  cool: 0.55,
+  steam: 0.86,
+  smoke: [0.33, 0.3, 0.28],
+  glow: [1.6, 0.66, 0.22],
+}
+const COCKS: Style = {
+  start: 0.22,
+  swell: 1.5,
+  tau: 0.55,
+  creep: 0.26,
+  fadeIn: 0.05,
+  fadeOut: [0.25, 1],
+  drag: 3.1,
+  lift: 0.8,
+  liftTau: 1,
+  swirl: 0.25,
+  cool: 0.8,
+  steam: 0.9,
+  smoke: [0.9, 0.9, 0.9],
+  glow: [1.2, 0.95, 0.66],
+}
+const WHISTLE: Style = {
+  start: 0.12,
+  swell: 0.95,
+  tau: 0.45,
+  creep: 0.16,
+  fadeIn: 0.04,
+  fadeOut: [0.3, 1],
+  drag: 2.8,
+  lift: 1.1,
+  liftTau: 1,
+  swirl: 0.2,
+  cool: 0.7,
+  steam: 0.92,
+  smoke: [0.92, 0.92, 0.92],
+  glow: [1.1, 0.85, 0.6],
+}
+/** No. 241's plume as it was: thin, quick and drifting, from its one outlet. */
+const EXHAUST: Style = {
+  start: 0.34,
+  swell: 0,
+  tau: 1,
+  creep: 1.32,
+  fadeIn: 0,
+  fadeOut: [0.05, 0.8],
+  drag: 0,
+  lift: 0,
+  liftTau: 1,
+  swirl: 0.36,
+  cool: 1,
+  steam: 0.5,
+  smoke: [0.53, 0.5, 0.46],
+  glow: [0, 0, 0],
+}
+
+const vertexShader = /* glsl */ `
+attribute vec4 look;
+attribute float seed;
+uniform float pixels;
+uniform vec3 sunward;
+varying vec4 vLook;
+varying float vSeed;
+varying vec3 vSun;
+varying float vScatter;
+#include <fog_pars_vertex>
+void main(){
+  vLook=look;
+  vSeed=seed;
+  if(look.y<=0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=0.;return;}
+  vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+  float z=max(.3,-mvPosition.z);
+  float px=pixels*projectionMatrix[1][1]*.5*look.x/z;
+  gl_Position=projectionMatrix*mvPosition;
+  gl_PointSize=clamp(px,1.,${POINT_CAP.toFixed(1)});
+  // A puff drawn smaller than it is stays as faint as its true coverage: below a pixel,
+  // at the size cap, and right at the lens.
+  vLook.y*=min(1.,px)*min(1.,sqrt(${POINT_CAP.toFixed(1)}/px))*smoothstep(.6,2.4,z);
+  vSun=normalize((viewMatrix*vec4(sunward,0.)).xyz);
+  // Steam scatters forward: a puff between the eye and the sun glows (Henyey-Greenstein).
+  float mu=dot(vSun,normalize(mvPosition.xyz));
+  vScatter=.84/pow(1.16-.8*mu,1.5);
+  #include <fog_vertex>
+}`
+
+const fragmentShader = /* glsl */ `
+uniform vec3 steam,smoke,glow,sunlight,skylight,groundlight;
+varying vec4 vLook;
+varying float vSeed;
+varying vec3 vSun;
+varying float vScatter;
+#include <fog_pars_fragment>
+void main(){
+  vec2 p=gl_PointCoord*2.-1.;
+  p.y=-p.y;
+  float s=vSeed*6.2832;
+  float a=atan(p.y,p.x);
+  // A billowed rim and a curdled middle, so no puff reads as a ball or a square.
+  float edge=.8+.11*sin(3.*a+s)+.07*sin(5.*a-2.*s)+.04*sin(9.*a+3.*s);
+  float d=length(p)/edge;
+  if(d>=1.)discard;
+  float f=1.-d;
+  float cover=f*f*(3.-2.*f);
+  float curl=.78+.22*sin(5.3*p.x+7.*s)*sin(4.7*p.y-5.*s);
+  float alpha=vLook.y*cover*curl;
+  if(alpha<.003)discard;
+  // Light it as a soft sphere: wrapped sun on its sunward side, sun through its thin rim,
+  // sky above and ground below, and the fire or lamps on it at night.
+  vec3 n=vec3(p,sqrt(max(0.,1.-d*d)));
+  float wrap=clamp((dot(n,vSun)+.6)/1.6,0.,1.);
+  vec3 albedo=mix(steam,smoke,vLook.z);
+  vec3 sun=sunlight*(.75*wrap+vScatter*(.3+.7*(1.-cover))*(1.-.6*vLook.z));
+  vec3 sky=mix(groundlight,skylight,.5+.5*n.y);
+  gl_FragColor=vec4(albedo*(sun+1.35*sky)*.3183+glow*vLook.w,alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
- }
- `,
-  })
-  const cloud = new Points(geo, mat)
-  cloud.frustumCulled = false
-  let cursor = 0,
-    phase = 0
-  const origin = v()
-  return {
-    cloud,
-    step(body: Object3D, dt: number, speed: number, throttle: number) {
-      const k = clamp(Math.abs(speed) / 14)
-      mat.uniforms.load.value = clamp(0.4 * throttle + 0.6 * k)
-      for (let i = 0; i < n; i++) {
-        const t = age.getX(i) + dt
-        if (t > 2.4) continue
-        age.setX(i, t)
-        pos.setXYZ(
-          i,
-          pos.getX(i) + dt * (0.55 + 0.28 * Math.sin(t * 4 + i)),
-          pos.getY(i) + dt * (1.04 + 0.5 * k + 0.28 * Math.sin(i)),
-          pos.getZ(i) + dt * 0.45 * Math.cos(i + t * 3),
-        )
-      }
-      phase += dt * (9 + 14 * k)
-      if (phase >= 1) {
-        body.localToWorld(origin.set(-0.406, 3.62, 0))
-        while (phase >= 1) {
-          age.setX(cursor, 0)
-          pos.setXYZ(cursor, origin.x, origin.y + 0.037 * phase, origin.z)
-          cursor = (cursor + 1) % n
-          phase--
-        }
-      }
-      pos.needsUpdate = age.needsUpdate = true
-    },
+  #include <fog_fragment>
+}`
+
+/** What one new particle carries out of its emitter. */
+type Puff = {
+  at: Vector3
+  velocity: Vector3
+  /** Seconds since it left, for a puff that left part way through the frame. */
+  age: number
+  life: number
+  alpha: number
+  /** 0 for clean steam, 1 for coal smoke. */
+  soot: number
+  /** How brightly the fire or lamps light it, at night. */
+  heat: number
+  /** Its size against the style's. */
+  scale: number
+}
+
+/**
+ * One emitter: a ring of particles simulated on the CPU and drawn as a single `Points` call
+ * with a procedural disc and no texture (plan 2.7.4). The scene budget sets how many of its
+ * slots it may use, and the draw range follows.
+ */
+class Cloud {
+  readonly points: Points<BufferGeometry, ShaderMaterial>
+  /** Slots this emitter allocates: its cap at full quality. */
+  readonly slots: number
+  /** Slots it may use now, after the quality and the scene budget. */
+  active: number
+  /** Multiplies every particle's opacity, for an emitter that thins as a whole. */
+  strength = 1
+  private cursor = 0
+  private live = 0
+  private readonly velocity: Float32Array
+  private readonly age: Float32Array
+  private readonly life: Float32Array
+  private readonly alpha: Float32Array
+  private readonly soot: Float32Array
+  private readonly heat: Float32Array
+  private readonly scale: Float32Array
+  private readonly position: Float32BufferAttribute
+  private readonly look: Float32BufferAttribute
+  private readonly seed: Float32BufferAttribute
+  private readonly style: Style
+  private readonly rng: () => number
+  private readonly wind = v()
+  private clock = 0
+
+  constructor(name: string, slots: number, style: Style, rng: () => number) {
+    this.slots = this.active = slots
+    this.style = style
+    this.rng = rng
+    this.velocity = new Float32Array(3 * slots)
+    this.age = new Float32Array(slots).fill(Number.POSITIVE_INFINITY)
+    this.life = new Float32Array(slots).fill(1)
+    this.alpha = new Float32Array(slots)
+    this.soot = new Float32Array(slots)
+    this.heat = new Float32Array(slots)
+    this.scale = new Float32Array(slots).fill(1)
+    this.position = new Float32BufferAttribute(new Float32Array(3 * slots), 3)
+    this.look = new Float32BufferAttribute(new Float32Array(4 * slots), 4)
+    this.seed = new Float32BufferAttribute(new Float32Array(slots), 1)
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', this.position)
+    geometry.setAttribute('look', this.look)
+    geometry.setAttribute('seed', this.seed)
+    const material = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: true,
+      uniforms: UniformsUtils.merge([
+        UniformsLib.fog,
+        {
+          pixels: { value: 1 },
+          sunward: { value: v(0, 1, 0) },
+          steam: { value: new Color().setScalar(style.steam) },
+          smoke: { value: new Color(...style.smoke) },
+          glow: { value: new Color(...style.glow) },
+          sunlight: { value: new Color(3, 3, 3) },
+          skylight: { value: new Color(1, 1, 1) },
+          groundlight: { value: new Color(0.5, 0.5, 0.5) },
+        },
+      ]),
+      vertexShader,
+      fragmentShader,
+    })
+    this.points = new Points(geometry, material)
+    this.points.name = name
+    this.points.frustumCulled = false
+    this.points.visible = false
+    geometry.setDrawRange(0, slots)
+  }
+
+  /** Particles alive now. */
+  get count() {
+    return this.live
+  }
+
+  /** The longest life a particle may have at `rate` a second, so the ring never cuts one short. */
+  fit(rate: number, life: number) {
+    return rate > 0 ? min(life, (0.92 * this.active) / rate) : life
+  }
+
+  /** Use at most `slots` slots. Particles beyond them stop drawing at once. */
+  limit(slots: number) {
+    const next = Math.max(0, min(this.slots, Math.floor(slots)))
+    if (next === this.active) return
+    this.active = next
+    this.cursor %= Math.max(1, next)
+    for (let i = next; i < this.slots; i++) this.age[i] = Number.POSITIVE_INFINITY
+    this.points.geometry.setDrawRange(0, next)
+  }
+
+  emit(puff: Puff) {
+    if (this.active === 0) return
+    const i = this.cursor
+    this.cursor = (i + 1) % this.active
+    this.position.setXYZ(i, puff.at.x, puff.at.y, puff.at.z)
+    this.velocity[3 * i] = puff.velocity.x
+    this.velocity[3 * i + 1] = puff.velocity.y
+    this.velocity[3 * i + 2] = puff.velocity.z
+    this.age[i] = 0
+    this.life[i] = puff.life
+    this.alpha[i] = puff.alpha
+    this.soot[i] = puff.soot
+    this.heat[i] = puff.heat
+    this.scale[i] = puff.scale * (0.8 + 0.45 * this.rng())
+    this.seed.setX(i, this.rng())
+    this.seed.needsUpdate = true
+    // A puff that left part way through the frame has already travelled for that long.
+    if (puff.age > 0) this.advance(i, puff.age, this.wind, this.clock)
+    if (this.paint(i)) {
+      this.live++
+      this.points.visible = true
+    }
+    this.position.needsUpdate = true
+    this.look.needsUpdate = true
+  }
+
+  /** Move every particle on by `dt` in `wind`, and write what the GPU draws. */
+  step(dt: number, wind: Vector3) {
+    this.wind.copy(wind)
+    this.clock += dt
+    this.live = 0
+    for (let i = 0; i < this.active; i++) {
+      if (dt > 0 && this.age[i] < this.life[i]) this.advance(i, dt, wind, this.clock)
+      if (this.paint(i)) this.live++
+    }
+    this.position.needsUpdate = true
+    this.look.needsUpdate = true
+    this.points.visible = this.live > 0
+  }
+
+  /** Write what the GPU draws for slot `i`: its size, opacity, soot and glow. False if dead. */
+  private paint(i: number) {
+    const t = this.age[i]
+    const life = this.life[i]
+    if (!(t < life)) {
+      this.look.setXYZW(i, 0, 0, 0, 0)
+      return false
+    }
+    const { style } = this
+    const size =
+      this.scale[i] * (style.start + style.swell * (1 - Math.exp(-t / style.tau)) + style.creep * t)
+    const fade =
+      (style.fadeIn > 0 ? smooth(0, style.fadeIn, t) : 1) *
+      (1 - smooth(style.fadeOut[0] * life, style.fadeOut[1] * life, t))
+    this.look.setXYZW(
+      i,
+      size,
+      this.strength * this.alpha[i] * fade,
+      this.soot[i],
+      this.heat[i] * Math.exp(-t / style.cool),
+    )
+    return true
+  }
+
+  private advance(i: number, dt: number, wind: Vector3, clock: number) {
+    const { style, velocity: u } = this
+    const t = this.age[i]
+    const settle = 1 - Math.exp(-style.drag * dt)
+    const rise =
+      style.lift *
+      style.liftTau *
+      (Math.exp(-t / style.liftTau) - Math.exp(-(t + dt) / style.liftTau))
+    u[3 * i] += (wind.x - u[3 * i]) * settle
+    u[3 * i + 1] += (wind.y - u[3 * i + 1]) * settle + rise
+    u[3 * i + 2] += (wind.z - u[3 * i + 2]) * settle
+    const wander = this.seed.getX(i) * 40
+    this.position.setXYZ(
+      i,
+      this.position.getX(i) + dt * (u[3 * i] + style.swirl * 0.8 * Math.sin(4 * clock + wander)),
+      this.position.getY(i) + dt * u[3 * i + 1],
+      this.position.getZ(i) + dt * (u[3 * i + 2] + style.swirl * Math.cos(3 * clock + wander)),
+    )
+    this.age[i] = t + dt
+  }
+
+  /** Follow the scene's light. */
+  light(light: Lighting, pixels: number) {
+    const u = this.points.material.uniforms
+    u.pixels.value = pixels
+    u.sunward.value.copy(light.direction)
+    u.sunlight.value.copy(light.sun.color).multiplyScalar(light.sun.intensity)
+    u.skylight.value.copy(light.bounce.color).multiplyScalar(light.bounce.intensity)
+    u.groundlight.value.copy(light.bounce.groundColor).multiplyScalar(light.bounce.intensity)
+  }
+
+  dispose() {
+    this.points.geometry.dispose()
+    this.points.material.dispose()
   }
 }
+
+const ahead = v()
+const up = v()
+const side = v()
+const spot = v()
+const vent = v()
+const jet = v()
+
+/** The body's axes in the world: toward the nose, up and to the right. */
+function axes(body: Object3D) {
+  body.updateWorldMatrix(true, false)
+  ahead.setFromMatrixColumn(body.matrixWorld, 0).normalize()
+  up.setFromMatrixColumn(body.matrixWorld, 1).normalize()
+  side.setFromMatrixColumn(body.matrixWorld, 2).normalize()
+}
+
+/** Beats a second at `speed`, from the same travel and driver radius the wheels use. */
+export function beatRate(speed: number, radius = DRIVER_RADIUS) {
+  return (Math.abs(speed) * BEATS_PER_TURN) / (2 * Math.PI * radius)
+}
+
+/**
+ * A steam engine's smoke and steam: the stack puffing on the exhaust beats, the cylinder
+ * cocks blowing as it starts off, and the whistle. Each comes from its marker on the body,
+ * which every detail level shares, so the emitters follow whichever level is drawn.
+ */
+class Steam {
+  readonly stack: Cloud
+  readonly cocks: Cloud
+  readonly whistle: Cloud
+  private readonly chimney?: Object3D
+  private readonly cockR?: Object3D
+  private readonly cockL?: Object3D
+  private readonly pipe?: Object3D
+  private readonly rng: () => number
+  private beat?: number
+  /** The stack mouth in the world now and a frame ago, and the engine's motion between. */
+  private readonly mouth = v()
+  private readonly last = v()
+  private readonly motion = v()
+  private known = false
+  private blowing = 0
+  private wisp = 0
+  private dribble = 0
+  private hiss = 0
+  private hissing = 0
+
+  constructor(body: Object3D, rng: () => number) {
+    this.rng = rng
+    this.chimney = body.getObjectByName('Stack')
+    this.cockR = body.getObjectByName('CockR')
+    this.cockL = body.getObjectByName('CockL')
+    this.pipe = body.getObjectByName('Whistle')
+    this.stack = new Cloud('stack', STEAM_CAPS.stack, STACK, rng)
+    this.cocks = new Cloud('cocks', STEAM_CAPS.cocks, COCKS, rng)
+    this.whistle = new Cloud('whistle', STEAM_CAPS.whistle, WHISTLE, rng)
+  }
+
+  get clouds() {
+    return [this.stack, this.cocks, this.whistle]
+  }
+
+  /** One press of the whistle. */
+  blow() {
+    this.blowing = WHISTLE_SECONDS
+  }
+
+  /** A little scatter added to `target`, in metres or m/s. */
+  private scatter(target: Vector3, amount: number) {
+    return target.set(
+      target.x + (this.rng() - 0.5) * 2 * amount,
+      target.y + (this.rng() - 0.5) * 2 * amount,
+      target.z + (this.rng() - 0.5) * 2 * amount,
+    )
+  }
+
+  step(body: Object3D, dt: number, run: Working, night: number, wind: Vector3) {
+    for (const cloud of this.clouds) cloud.step(dt, wind)
+    const phase = beatPhase(run.travel)
+    const beat = Math.floor(phase)
+    const passed = this.beat === undefined ? 0 : min(4, Math.abs(beat - this.beat))
+    this.beat = beat
+    axes(body)
+    // The engine's own motion, from where its stack was a frame ago.
+    if (this.chimney) this.chimney.getWorldPosition(this.mouth)
+    else body.getWorldPosition(this.mouth)
+    if (this.known && dt > 0)
+      this.motion.subVectors(this.mouth, this.last).divideScalar(dt).clampLength(0, 40)
+    this.last.copy(this.mouth)
+    this.known = true
+    if (dt <= 0) return
+    const speed = Math.abs(run.speed)
+    const throttle = clamp(run.throttle)
+    const working = throttle > 0.02
+    const rate = beatRate(run.speed)
+    if (this.chimney) {
+      // Exhaust: a puff on every beat while steam is admitted. Slow beats are big ones.
+      if (working && passed > 0) {
+        const life = this.stack.fit(rate, 4.6)
+        const each = clamp(
+          Math.floor((0.92 * this.stack.active) / (life * Math.max(rate, 0.1))),
+          1,
+          4,
+        )
+        for (let j = 0; j < passed; j++) {
+          const boundary = run.speed >= 0 ? beat - j : beat + 1 + j
+          const since = min(dt, Math.abs(phase - boundary) / Math.max(rate, 1e-3))
+          for (let k = 0; k < each; k++)
+            this.stack.emit({
+              at: this.scatter(
+                spot.copy(this.mouth).addScaledVector(up, 0.25).addScaledVector(this.motion, -since),
+                0.12,
+              ),
+              velocity: this.scatter(
+                jet
+                  .copy(this.motion)
+                  .multiplyScalar(0.5)
+                  .addScaledVector(up, (5 + 9 * throttle) * (0.8 + 0.4 * this.rng())),
+                0.6,
+              ),
+              age: since + 0.03 * k,
+              life: life * (0.85 + 0.15 * this.rng()),
+              alpha: 0.2 + 0.3 * throttle,
+              soot: 0.22 + 0.5 * throttle,
+              heat: night * (0.3 + 0.7 * throttle),
+              scale: 1,
+            })
+        }
+      }
+      // The blower keeps a thin wisp at the stack while the engine stands or drifts.
+      if (!working || speed < 0.3) {
+        this.wisp += dt * 2.2
+        const life = this.stack.fit(2.2, 3.6)
+        while (this.wisp >= 1) {
+          this.wisp--
+          this.stack.emit({
+            at: spot.copy(this.mouth).addScaledVector(up, 0.2),
+            velocity: this.scatter(
+              jet
+                .copy(this.motion)
+                .multiplyScalar(0.3)
+                .addScaledVector(up, 1.3 + 0.4 * this.rng()),
+              0.2,
+            ),
+            age: 0,
+            life,
+            alpha: 0.085,
+            soot: 0.12,
+            heat: 0.12 * night,
+            scale: 0.55,
+          })
+        }
+      }
+    }
+    // The cylinder cocks blow as the engine starts off, a jet from one side on each beat
+    // and a hiss between, until it has some speed.
+    const open = working ? smooth(3.4, 1.4, speed) : 0
+    if (open > 0.05) {
+      for (let j = 0; j < passed; j++) this.cock((beat - j) % 2 === 0, 3, 6.5, 0.5 * open, night)
+      this.dribble += dt * 4 * open
+      while (this.dribble >= 1) {
+        this.dribble--
+        this.hiss++
+        this.cock(this.hiss % 2 === 0, 1, 3, 0.26 * open, night)
+      }
+    }
+    // The whistle blows for as long as the press lasts.
+    if (this.blowing > 0 && this.pipe) {
+      this.blowing -= dt
+      const life = this.whistle.fit(11, 1.15)
+      this.hissing += dt * 11
+      while (this.hissing >= 1) {
+        this.hissing--
+        this.whistle.emit({
+          at: this.pipe.getWorldPosition(spot).addScaledVector(up, 0.08),
+          velocity: this.scatter(
+            jet
+              .copy(this.motion)
+              .multiplyScalar(0.6)
+              .addScaledVector(up, 3.2)
+              .addScaledVector(ahead, 0.6),
+            0.45,
+          ),
+          age: 0,
+          life,
+          alpha: 0.5,
+          soot: 0,
+          heat: 0.3 * night,
+          scale: 1,
+        })
+      }
+    }
+  }
+
+  /** A burst from one cylinder cock, out to its side and forward. */
+  private cock(right: boolean, count: number, speed: number, alpha: number, night: number) {
+    const outlet = right ? this.cockR : this.cockL
+    if (!outlet) return
+    const out = right ? 1 : -1
+    const life = this.cocks.fit(12, 1.3)
+    for (let k = 0; k < count; k++) {
+      this.cocks.emit({
+        at: outlet.getWorldPosition(spot).addScaledVector(side, 0.1 * out),
+        velocity: this.scatter(
+          jet
+            .copy(this.motion)
+            .multiplyScalar(0.7)
+            .addScaledVector(side, out * speed * (0.8 + 0.4 * this.rng()))
+            .addScaledVector(ahead, 1.6)
+            .addScaledVector(up, -0.4),
+          0.5,
+        ),
+        age: 0.02 * k,
+        life: life * (0.8 + 0.2 * this.rng()),
+        alpha,
+        soot: 0,
+        heat: 0.35 * night,
+        scale: 1,
+      })
+    }
+  }
+}
+
+/**
+ * A diesel's plume: tiny dissipating pulses from its `Exhaust` marker, or from No. 241's
+ * fixed outlet on a body that has none.
+ */
+class Diesel {
+  readonly cloud: Cloud
+  private readonly outlet?: Object3D
+  private readonly rng: () => number
+  private phase = 0
+  private count = 0
+
+  constructor(body: Object3D, rng: () => number) {
+    this.rng = rng
+    this.outlet = body.getObjectByName('Exhaust')
+    this.cloud = new Cloud('exhaust', DIESEL_CAP, EXHAUST, rng)
+  }
+
+  get clouds() {
+    return [this.cloud]
+  }
+
+  step(body: Object3D, dt: number, run: Working, _night: number, wind: Vector3) {
+    const k = clamp(Math.abs(run.speed) / 14)
+    this.cloud.strength = 0.066 + 0.13 * clamp(0.4 * run.throttle + 0.6 * k)
+    this.cloud.step(dt, wind)
+    this.phase += dt * (9 + 14 * k)
+    if (this.phase < 1) return
+    if (this.outlet) this.outlet.getWorldPosition(vent)
+    else {
+      body.updateWorldMatrix(true, false)
+      body.localToWorld(vent.set(...FALLBACK_OUTLET))
+    }
+    axes(body)
+    const life = this.cloud.fit(9 + 14 * k, 2.4)
+    while (this.phase >= 1) {
+      this.count++
+      this.cloud.emit({
+        at: spot.copy(vent).addScaledVector(up, 0.037 * this.phase),
+        velocity: jet.set(0.55, 1.04 + 0.5 * k + 0.28 * Math.sin(this.count), 0),
+        age: 0,
+        life,
+        alpha: 1,
+        soot: 1,
+        heat: 0,
+        scale: 1 + 0.4 * (this.rng() - 0.5),
+      })
+      this.phase--
+    }
+  }
+}
+
+type Exhaust = Steam | Diesel
+
 export class Weather {
   readonly root = new Group()
   private snow?: ReturnType<typeof flurry>
-  private smoke = new Map<Object3D, ReturnType<typeof plume>>()
+  private readonly engines = new Map<Object3D, Exhaust | undefined>()
+  /** Every emitter, in the order it appeared, which is the order the budget serves them. */
+  private readonly clouds: Cloud[] = []
+  private readonly rng = random(917)
+  /** A light breeze across the board, in m/s. */
+  private readonly wind = v(0.5, 0, 0.22)
+  private quality: Quality = 'auto'
+  private night = 0
   constructor(winter: boolean) {
     if (winter) {
       this.snow = flurry()
@@ -143,28 +752,85 @@ export class Weather {
       this.root.add(this.snow)
     }
   }
-  engine(body: Object3D, dt: number, speed: number, throttle: number) {
-    let item = this.smoke.get(body)
-    if (!item) {
-      item = plume()
-      this.smoke.set(body, item)
-      this.root.add(item.cloud)
-    }
-    item.step(body, min(0.15, dt), speed, throttle)
+
+  /** Smoke and steam for one engine this frame, from the markers on its body. */
+  engine(car: Engine, dt: number, run: Working) {
+    this.exhaust(car)?.step(car.body, min(0.15, dt), run, this.night, this.wind)
   }
-  frame(seconds: number, night: number, pixels: number, density: number) {
+
+  /** One press of the whistle on an engine that has one. */
+  whistle(car: Engine) {
+    const item = this.exhaust(car)
+    if (item instanceof Steam) item.blow()
+  }
+
+  /** Particles alive now, and the most the emitters may hold at this quality. */
+  get particles() {
+    let live = 0,
+      allowed = 0
+    for (const cloud of this.clouds) {
+      live += cloud.count
+      allowed += cloud.active
+    }
+    return { live, allowed }
+  }
+
+  private exhaust(car: Engine) {
+    if (this.engines.has(car.body)) return this.engines.get(car.body)
+    const voice = STOCK[car.kind].voice
+    const item =
+      voice === 'steam'
+        ? new Steam(car.body, this.rng)
+        : voice === 'diesel' || voice === 'chime'
+          ? new Diesel(car.body, this.rng)
+          : undefined
+    this.engines.set(car.body, item)
+    if (item) {
+      for (const cloud of item.clouds) {
+        this.clouds.push(cloud)
+        this.root.add(cloud.points)
+      }
+      this.allot()
+    }
+    return item
+  }
+
+  /**
+   * Hand out the scene's particles. Economy halves a steam engine's emitters, a diesel keeps
+   * its 54, and once the scene holds 400 the emitters that appeared last get what is left.
+   */
+  private allot() {
+    let left = SCENE_CAP
+    for (const cloud of this.clouds) {
+      const cap =
+        this.quality === 'economy' && cloud.slots !== DIESEL_CAP ? cloud.slots / 2 : cloud.slots
+      const slots = min(cap, left)
+      cloud.limit(slots)
+      left -= slots
+    }
+  }
+
+  frame(
+    seconds: number,
+    light: Lighting,
+    pixels: number,
+    density: number,
+    quality: Quality = 'auto',
+  ) {
+    this.night = light.night
+    if (quality !== this.quality) {
+      this.quality = quality
+      this.allot()
+    }
     if (this.snow) {
       this.snow.visible = density > 0.02
       const u = this.snow.material.uniforms
       u.seconds.value = seconds
       u.density.value = density
       u.pixels.value = pixels
-      u.night.value = night
+      u.night.value = light.night
     }
-    for (const { cloud } of this.smoke.values()) {
-      cloud.material.uniforms.night.value = night
-      cloud.material.uniforms.pixels.value = pixels
-    }
+    for (const cloud of this.clouds) cloud.light(light, pixels)
   }
   dispose() {
     this.root.removeFromParent()
@@ -174,6 +840,7 @@ export class Weather {
         layer.material.dispose()
       }
     }
-    this.smoke.clear()
+    this.engines.clear()
+    this.clouds.length = 0
   }
 }

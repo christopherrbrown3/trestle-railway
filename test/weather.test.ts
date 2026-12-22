@@ -1,48 +1,321 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Group, Points } from 'three'
-import { Weather } from '../src/view/weather.ts'
+import {
+  type BufferAttribute,
+  type BufferGeometry,
+  Color,
+  Group,
+  type Object3D,
+  Points,
+  type ShaderMaterial,
+  Vector3,
+} from 'three'
+import type { Vehicle } from '../src/rail/types.ts'
+import { BEATS_PER_TURN, beatPhase, DRIVER_RADIUS } from '../src/stock/beat.ts'
+import {
+  beatRate,
+  DIESEL_CAP,
+  FALLBACK_OUTLET,
+  type Lighting,
+  POINT_CAP,
+  SCENE_CAP,
+  STEAM_CAPS,
+  Weather,
+  WHISTLE_SECONDS,
+} from '../src/view/weather.ts'
+import { stockFile } from './fixtures/glb.ts'
+import { standin } from './fixtures/rig.ts'
+
+/** The sky's light at a time of day, as `Sky` exposes it. */
+function light(night = 0): Lighting {
+  return {
+    night,
+    direction: new Vector3(0.6, 0.3, 0.4).normalize(),
+    sun: { color: new Color(1, 0.8, 0.6), intensity: 3 * (1 - night) + 0.2 },
+    bounce: { color: new Color(0.6, 0.7, 0.9), groundColor: new Color(0.4, 0.3, 0.2), intensity: 1 },
+  }
+}
+
+type Cloud = Points<BufferGeometry, ShaderMaterial>
+function layer(weather: Weather, name: string, index = 0): Cloud {
+  const found = weather.root.children.filter(
+    (item): item is Cloud => item instanceof Points && item.name === name,
+  )[index]
+  assert.ok(found, `no ${name} emitter`)
+  return found
+}
+/** Particles an emitter has sent out so far: each one bumps its seed buffer. */
+const emitted = (cloud: Cloud) => (cloud.geometry.getAttribute('seed') as BufferAttribute).version
+/** Particles an emitter draws now: their slots, positions and opacities. */
+function live(cloud: Cloud) {
+  const look = cloud.geometry.getAttribute('look')
+  const pos = cloud.geometry.getAttribute('position')
+  const out: { slot: number; at: Vector3; size: number; alpha: number; soot: number }[] = []
+  for (let i = 0; i < cloud.geometry.drawRange.count && i < look.count; i++)
+    if (look.getX(i) > 0)
+      out.push({
+        slot: i,
+        at: new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)),
+        size: look.getX(i),
+        alpha: look.getY(i),
+        soot: look.getZ(i),
+      })
+  return out
+}
+
+/** A posed engine: its root turned and moved, so markers sit somewhere other than at rest. */
+async function engine(kind: Vehicle, file?: string) {
+  const root = file ? (await stockFile(file)).clone() : standin(kind)
+  const holder = new Group()
+  holder.add(root)
+  holder.position.set(120, 31, -44)
+  holder.rotation.y = 0.7
+  holder.updateMatrixWorld(true)
+  const body = root.getObjectByName('Body') as Object3D
+  return { car: { body, kind }, body, holder }
+}
+const marker = (body: Object3D, name: string) =>
+  (body.getObjectByName(name) as Object3D).getWorldPosition(new Vector3())
+const upOf = (body: Object3D) => new Vector3().setFromMatrixColumn(body.matrixWorld, 1).normalize()
+const sideOf = (body: Object3D) => new Vector3().setFromMatrixColumn(body.matrixWorld, 2).normalize()
 
 test('flakes are seasonal and can disappear in a tunnel, in Build or with reduced motion', () => {
   const summer = new Weather(false)
   assert.equal(summer.root.children.length, 0)
   const winter = new Weather(true)
-  const layer = winter.root.children[0]
-  assert.ok(layer instanceof Points)
-  winter.frame(12, 0.7, 850, 0)
-  assert.equal(layer.visible, false)
-  winter.frame(15, 0.9, 1170, 0.8)
-  assert.equal(layer.visible, true)
-  assert.equal(layer.material.uniforms.pixels.value, 1170)
-  assert.equal(layer.material.uniforms.density.value, 0.8)
-  assert.equal(layer.material.uniforms.seconds.value, 15)
+  const flakes = winter.root.children[0]
+  assert.ok(flakes instanceof Points)
+  winter.frame(12, light(0.7), 850, 0)
+  assert.equal(flakes.visible, false)
+  winter.frame(15, light(0.9), 1170, 0.8)
+  assert.equal(flakes.visible, true)
+  assert.equal(flakes.material.uniforms.pixels.value, 1170)
+  assert.equal(flakes.material.uniforms.density.value, 0.8)
+  assert.equal(flakes.material.uniforms.seconds.value, 15)
+  assert.equal(flakes.material.uniforms.night.value, 0.9)
   winter.dispose()
   summer.dispose()
 })
 
-test('diesels shed exhaust at the moving stack and release bounded buffers on replacement', () => {
+test('No. 241 keeps its fixed outlet and releases bounded buffers on replacement', () => {
   const weather = new Weather(false)
-  const engine = new Group()
-  engine.position.set(40, 5, -6)
-  weather.engine(engine, 0.14, 0, 0)
-  const layer = weather.root.children[0]
-  assert.ok(layer instanceof Points)
-  const pos = layer.geometry.getAttribute('position')
-  assert.ok(Math.abs(pos.getX(0) - 39.594) < 0.01)
+  const body = new Group()
+  body.position.set(40, 5, -6)
+  const diesel = { body, kind: 'diesel' as const }
+  weather.engine(diesel, 0.14, { speed: 0, throttle: 0, travel: 0 })
+  const cloud = layer(weather, 'exhaust')
+  const pos = cloud.geometry.getAttribute('position')
+  // The diesel has no Exhaust marker, so the plume leaves No. 241's own outlet.
+  assert.ok(Math.abs(pos.getX(0) - (40 + FALLBACK_OUTLET[0])) < 0.01)
+  assert.ok(Math.abs(pos.getY(0) - (5 + FALLBACK_OUTLET[1])) < 0.05)
+  assert.ok(Math.abs(pos.getZ(0) - (-6 + FALLBACK_OUTLET[2])) < 0.01)
   const initial = pos.getY(0)
-  engine.position.x += 12
-  weather.engine(engine, 0.14, 12, 0.9)
+  body.position.x += 12
+  weather.engine(diesel, 0.14, { speed: 12, throttle: 0.9, travel: 12 })
   assert.ok(pos.getY(0) > initial)
   assert.ok(pos.getX(1) - pos.getX(0) > 11)
-  for (let i = 0; i < 160; i++) weather.engine(engine, 0.1, 15, 1)
+  for (let i = 0; i < 160; i++)
+    weather.engine(diesel, 0.1, { speed: 15, throttle: 1, travel: 12 + i })
   assert.equal(weather.root.children.length, 1)
-  assert.equal(pos.count, 54)
+  assert.equal(pos.count, DIESEL_CAP)
+  assert.ok(live(cloud).length <= DIESEL_CAP)
   const owner = new Group()
   owner.add(weather.root)
   let disposed = 0
-  layer.geometry.addEventListener('dispose', () => disposed++)
-  layer.material.addEventListener('dispose', () => disposed++)
+  cloud.geometry.addEventListener('dispose', () => disposed++)
+  cloud.material.addEventListener('dispose', () => disposed++)
   weather.dispose()
   assert.equal(disposed, 2)
   assert.equal(owner.children.length, 0)
+})
+
+test('the wide cab exhausts from its own Exhaust marker', async () => {
+  const weather = new Weather(false)
+  const { car, body } = await engine('widecab', 'widecab.glb')
+  weather.engine(car, 0.14, { speed: 0, throttle: 0, travel: 0 })
+  const [first] = live(layer(weather, 'exhaust'))
+  const outlet = marker(body, 'Exhaust')
+  assert.ok(first.at.distanceTo(outlet) < 0.06, `${first.at.toArray()} vs ${outlet.toArray()}`)
+  weather.dispose()
+})
+
+test('electric engines and cars make no smoke', async () => {
+  const weather = new Weather(false)
+  for (const kind of ['electric', 'coach', 'daycoach', 'northerntender'] as const)
+    weather.engine({ body: standin(kind), kind }, 0.1, { speed: 5, throttle: 1, travel: 3 })
+  assert.equal(weather.root.children.length, 0)
+  assert.deepEqual(weather.particles, { live: 0, allowed: 0 })
+})
+
+test('a steam engine steams from its Stack, cylinder cock and Whistle markers', async () => {
+  const weather = new Weather(false)
+  const { car, body } = await engine('northern', 'northern.glb')
+  // Standing with the throttle shut, the blower keeps a wisp at the stack mouth.
+  const until = (name: string, run: { speed: number; throttle: number; travel: number }) => {
+    for (let i = 0; i < 40; i++) {
+      weather.engine(car, 0.1, run)
+      const cloud = weather.root.children.find((item) => item.name === name)
+      if (cloud instanceof Points && live(cloud).length) return live(cloud)
+    }
+    assert.fail(`${name} never emitted`)
+  }
+  const [wisp] = until('stack', { speed: 0, throttle: 0, travel: 0 })
+  const stack = marker(body, 'Stack')
+  assert.ok(wisp.at.distanceTo(stack.clone().addScaledVector(upOf(body), 0.2)) < 1e-4)
+  assert.ok(wisp.soot < 0.2, 'a standing engine shows clean steam')
+  // Starting off, the cylinder cocks blow out to the sides of the cylinders.
+  const cocks = layer(weather, 'cocks')
+  assert.equal(live(cocks).length, 0)
+  const blown = until('cocks', { speed: 0.4, throttle: 0.5, travel: 0.12 })
+  const outlets = ['CockR', 'CockL'].map((name, i) =>
+    marker(body, name).addScaledVector(sideOf(body), i === 0 ? 0.1 : -0.1),
+  )
+  for (const puff of blown) assert.ok(Math.min(...outlets.map((at) => at.distanceTo(puff.at))) < 1e-4)
+  // Each press of the whistle blows steam from its mouth for as long as the sound lasts.
+  const whistle = layer(weather, 'whistle')
+  assert.equal(live(whistle).length, 0)
+  weather.whistle(car)
+  weather.engine(car, 0.1, { speed: 0.4, throttle: 0.5, travel: 0.16 })
+  const [first] = live(whistle)
+  assert.ok(first.at.distanceTo(marker(body, 'Whistle').addScaledVector(upOf(body), 0.08)) < 1e-4)
+  let last = 0
+  for (let t = 0.1; t < 3; t += 0.05) {
+    const seeded = emitted(whistle)
+    weather.engine(car, 0.05, { speed: 0.4, throttle: 0.5, travel: 0.16 })
+    if (emitted(whistle) > seeded) last = t + 0.05
+  }
+  assert.ok(Math.abs(last - WHISTLE_SECONDS) < 0.15, `blew for ${last} s`)
+  weather.dispose()
+})
+
+test('the stack puffs four times for each turn of the drivers, on the beat the sound uses', async () => {
+  assert.equal(BEATS_PER_TURN, 4)
+  assert.equal(DRIVER_RADIUS, 0.889)
+  // Beats fall where the wheels have turned a quarter, from the same travel and radius.
+  assert.equal(Math.floor(beatPhase((2 * Math.PI * DRIVER_RADIUS) / 4 + 1e-9)), 1)
+  assert.ok(Math.abs(beatRate(20) - 20 / ((2 * Math.PI * DRIVER_RADIUS) / 4)) < 1e-9)
+  for (const speed of [2, 8, 20, -6]) {
+    const weather = new Weather(false)
+    const { car } = await engine('northern')
+    const dt = 1 / 60
+    const turn = 2 * Math.PI * DRIVER_RADIUS
+    let travel = 0.01 * Math.sign(speed)
+    weather.engine(car, 0, { speed, throttle: 0.6, travel })
+    const stack = layer(weather, 'stack')
+    let puffs = 0
+    while (Math.abs(travel) < 3 * turn + 0.01) {
+      const seeded = emitted(stack)
+      travel += speed * dt
+      weather.engine(car, dt, { speed, throttle: 0.6, travel })
+      if (emitted(stack) > seeded) puffs++
+    }
+    assert.equal(puffs, 12, `${puffs} puffs in three turns at ${speed} m/s`)
+    // A closed throttle admits no steam, so the beats bring no puffs: in a second of
+    // drifting only the blower's wisp leaves the stack, twice or so.
+    const drifting = emitted(stack)
+    for (let i = 0; i < 60; i++) {
+      travel += speed * dt
+      weather.engine(car, dt, { speed, throttle: 0, travel })
+    }
+    assert.ok(emitted(stack) - drifting <= 3, `${emitted(stack) - drifting} left drifting`)
+    weather.dispose()
+  }
+})
+
+test('the stack works harder and darker with the throttle open, and glows from the fire at night', async () => {
+  const puffs = async (throttle: number, night: number) => {
+    const weather = new Weather(false)
+    weather.frame(0, light(night), 1000, 0)
+    const { car } = await engine('northern')
+    let travel = 0.01
+    weather.engine(car, 0, { speed: 6, throttle, travel })
+    for (let i = 0; i < 40; i++) {
+      travel += 6 / 60
+      weather.engine(car, 1 / 60, { speed: 6, throttle, travel })
+    }
+    const cloud = layer(weather, 'stack')
+    const look = cloud.geometry.getAttribute('look')
+    const found = live(cloud)
+    const heat = Math.max(...found.map((p) => look.getW(p.slot)))
+    const soot = Math.max(...found.map((p) => p.soot))
+    weather.dispose()
+    return { heat, soot }
+  }
+  const light0 = await puffs(0.2, 0)
+  const hard = await puffs(1, 0)
+  const night = await puffs(1, 1)
+  assert.ok(hard.soot > light0.soot)
+  assert.equal(hard.heat, 0)
+  assert.ok(night.heat > 0.3)
+})
+
+test('particle caps: 96, 32 and 16 for steam, halved in Economy, 54 for a diesel, 400 in all', async () => {
+  const weather = new Weather(false)
+  const { car } = await engine('northern')
+  weather.engine(car, 0, { speed: 0, throttle: 0, travel: 0 })
+  const caps = () =>
+    ['stack', 'cocks', 'whistle'].map((name) => layer(weather, name).geometry.drawRange.count)
+  for (const quality of ['auto', 'fine', 'studio'] as const) {
+    weather.frame(0, light(), 1000, 0, quality)
+    assert.deepEqual(caps(), [STEAM_CAPS.stack, STEAM_CAPS.cocks, STEAM_CAPS.whistle])
+  }
+  weather.frame(0, light(), 1000, 0, 'economy')
+  assert.deepEqual(caps(), [48, 16, 8])
+  const diesel = { body: standin('widecab'), kind: 'widecab' as const }
+  weather.engine(diesel, 0, { speed: 0, throttle: 0, travel: 0 })
+  assert.equal(layer(weather, 'exhaust').geometry.drawRange.count, DIESEL_CAP)
+  assert.equal(weather.particles.allowed, 72 + DIESEL_CAP)
+  // Working flat out in Economy, no emitter ever holds more than it is allowed.
+  let travel = 0
+  for (let i = 0; i < 600; i++) {
+    travel += 20 / 60
+    weather.engine(car, 1 / 60, { speed: 20, throttle: 1, travel })
+    weather.engine(diesel, 1 / 60, { speed: 18, throttle: 1, travel })
+    if (i === 30) weather.whistle(car)
+    for (const name of ['stack', 'cocks', 'whistle', 'exhaust']) {
+      const cloud = layer(weather, name)
+      assert.ok(live(cloud).length <= cloud.geometry.drawRange.count)
+    }
+  }
+  assert.ok(live(layer(weather, 'stack')).length > 30, 'the plume fills its budget at speed')
+  weather.frame(0, light(), 1000, 0, 'studio')
+  // Double heading and more: the scene never holds more than 400.
+  for (let i = 0; i < 3; i++) {
+    const more = { body: standin('northern'), kind: 'northern' as const }
+    weather.engine(more, 0, { speed: 0, throttle: 0, travel: 0 })
+  }
+  assert.equal(weather.particles.allowed, SCENE_CAP)
+  let held = 0
+  for (const item of weather.root.children)
+    if (item instanceof Points) held += item.geometry.drawRange.count
+  assert.equal(held, SCENE_CAP)
+  weather.dispose()
+})
+
+test('each emitter is one Points draw call with a procedural disc no larger than 96 px', async () => {
+  const weather = new Weather(false)
+  const { car } = await engine('northern')
+  for (let i = 0; i < 5; i++) weather.engine(car, 0.15, { speed: 0, throttle: 0, travel: 0 })
+  const clouds = weather.root.children.filter((item) => item instanceof Points) as Cloud[]
+  assert.equal(clouds.length, 3)
+  for (const cloud of clouds) {
+    const { uniforms, vertexShader, fragmentShader, depthWrite, transparent } = cloud.material
+    assert.equal(POINT_CAP, 96)
+    assert.match(vertexShader, /gl_PointSize=clamp\(px,1\.,96\.0\)/)
+    assert.doesNotMatch(fragmentShader, /texture|sampler/)
+    assert.ok(!Object.values(uniforms).some((u) => u.value?.isTexture))
+    assert.equal(depthWrite, false)
+    assert.equal(transparent, true)
+  }
+  // An emitter with nothing alive draws nothing.
+  assert.equal(layer(weather, 'stack').visible, true)
+  assert.equal(layer(weather, 'whistle').visible, false)
+  // The smoke takes the sky's light.
+  weather.frame(0, light(0), 1234, 0)
+  const u = layer(weather, 'stack').material.uniforms
+  assert.equal(u.pixels.value, 1234)
+  assert.ok(u.sunlight.value.r > 2)
+  weather.frame(0, light(1), 1234, 0)
+  assert.ok(u.sunlight.value.r < 0.3)
+  weather.dispose()
 })
