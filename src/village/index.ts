@@ -127,7 +127,8 @@ export function createVillage(
   const blocks = new Map<string, VillagePlacement[]>()
   const tipples: VillagePlacement[] = []
   for (const p of placements) {
-    // Until T13 supplies the shared decoder-ready loader, batch the stand-in as usual.
+    // With the shared decoder-ready loader, tipples show B6's model; without one, as in the
+    // Node tests, they batch the procedural stand-in like every other piece.
     if (loader && p.kind === 'tipple') {
       tipples.push(p)
       continue
