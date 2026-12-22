@@ -1,5 +1,7 @@
 import { LIMITS } from '../library/layout.ts'
 import { type Shelf, type ShelfEntry, ShelfError } from '../library/shelf.ts'
+import { offered, preview } from '../preview.ts'
+import { GAUGES, type Gauge } from '../rail/types.ts'
 import type { Kind, Layout } from '../world/types.ts'
 import { objects } from '../world/types.ts'
 
@@ -283,4 +285,22 @@ export function saveMakingRoom(
     if (!previews.clear()) throw error
     return { id: shelf.save(layout, id), freed: true }
   }
+}
+
+/**
+ * The gauges a blank board can start with. A build offers a gauge once its row is ready, or all of
+ * them in preview, so opening standard gauge is a flag flip in `GAUGES` and nothing here changes.
+ * A single gauge means there is nothing to choose, and the dialog shows no choice.
+ */
+export function blankGauges(all: boolean = preview): Gauge[] {
+  return offered(Object.keys(GAUGES) as Gauge[], (g) => GAUGES[g].ready, all)
+}
+
+/** The sentence under the blank board's picture for a chosen gauge. */
+export function blankText(choices: readonly Gauge[], gauge: Gauge = 'metre') {
+  const base = 'An empty meadow, 320 × 224 m, ready for track. Opens in Build.'
+  if (choices.length < 2) return base
+  const { label, gauge: width, catenary } = GAUGES[gauge]
+  const wire = catenary.includes('plain') ? 'with overhead wire' : 'no overhead wire'
+  return `${base} ${label}: ${width.toFixed(3)} m between the rails, ${wire}.`
 }

@@ -172,6 +172,10 @@ export class Film {
     })
     this.output.add(new Mesh(this.screen, this.material))
   }
+  /** Auto's adaptive resolution scale, which the stock level picker reads (plan 2.7.2). */
+  get adaptive() {
+    return this.auto.scale
+  }
   setQuality(level: Quality) {
     this.quality = level
     this.auto = new AutoResolution()

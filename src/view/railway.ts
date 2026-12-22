@@ -21,6 +21,8 @@ import {
 } from '../rail/index.ts'
 import { AudioDesk, voiceOf } from '../sound.ts'
 import { loadVehicle, type VehicleModel } from '../stock/index.ts'
+import { LevelPicker, phoneLike } from '../stock/levels.ts'
+import { gltf, useRenderer } from '../stock/loader.ts'
 import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
 import { Field, plantValley, surfaceY } from '../world/field.ts'
 import { clamp, max, mix, smooth } from '../world/math.ts'
@@ -147,7 +149,8 @@ class Table {
     if (previous?.addresses === this.addresses) {
       this.village = previous.village
     } else {
-      this.village = createVillage(buildings, winter)
+      // Tipples load B6's model through the shared decoder-ready loader; nothing else uses it.
+      this.village = createVillage(buildings, winter, gltf)
       this.root.add(this.village.root)
     }
   }
@@ -246,6 +249,7 @@ export class Railway {
   private lamp = new SpotLight(0xffdc9d, 0, 59, 0.36, 0.65, 1.55)
   private deskLight = new PointLight(0xffcc90, 0, 1.82, 1.8)
   private ray = new Raycaster()
+  private levels = new LevelPicker()
   private loadId = 0
   private seconds = 0
   private previous = 0
@@ -266,6 +270,8 @@ export class Railway {
   constructor(film: Film, maps: Maps) {
     this.film = film
     this.maps = maps
+    // Packed stock transcodes its KTX2 maps to the formats this renderer supports.
+    useRenderer(film.renderer)
     this.sky = new Sky(this.scene, maps, film.renderer)
     this.scene.add(this.overlays, this.lamp, this.lamp.target, this.deskLight)
     document.addEventListener('visibilitychange', () => {
@@ -423,6 +429,25 @@ export class Railway {
     this.seconds += dt
     const target = this.table.step(this.running ? dt : 0, this.seconds, this.sky, this.active)
     this.rig.update(dt, this.field, this.graph, target)
+    // After the poses and the camera, each car picks its detail level for this picture.
+    const { fleet } = this.table
+    this.levels.update(
+      fleet.flatMap((stock) => stock.cars),
+      {
+        camera: this.camera,
+        height: this.film.renderer.domElement.height,
+        quality: this.film.quality,
+        adaptive: this.film.adaptive,
+        phone: phoneLike(),
+        view: this.rig.inCab ? 'cab' : this.rig.view,
+        cab: this.rig.inCab
+          ? fleet.find((stock) => stock.train.id === this.active)?.cars[0]
+          : undefined,
+        dt,
+        table: this.table,
+        pictures: this.film.renderer.info.render.frame,
+      },
+    )
     this.sky.frame(this.rig.subject, this.rig.radius)
     if (target) {
       const { train, pose } = target

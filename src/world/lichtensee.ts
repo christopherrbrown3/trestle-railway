@@ -1,4 +1,4 @@
-import type { Network, Point, RailNode, Structure, Track } from '../rail/types.ts'
+import type { Gauge, Network, Point, RailNode, Structure, Track } from '../rail/types.ts'
 import { PI, random } from './math.ts'
 import type { Kind, Layout, Placement } from './types.ts'
 
@@ -292,9 +292,13 @@ export function lichtensee(): Layout {
     ],
   }
 }
-export function emptyLayout(name = 'My railway'): Layout {
+/**
+ * A blank board. Metre gauge leaves the field out, so the board is a format 1 layout exactly as
+ * before. Standard gauge writes it, which makes the board format 2.
+ */
+export function emptyLayout(name = 'My railway', gauge: Gauge = 'metre'): Layout {
   return {
-    version: 1,
+    version: gauge === 'metre' ? 1 : 2,
     land: 'plain',
     seed: 73,
     width: 320,
@@ -304,5 +308,6 @@ export function emptyLayout(name = 'My railway'): Layout {
     pieces: [],
     strokes: [],
     trains: [],
+    ...(gauge === 'metre' ? {} : { gauge }),
   }
 }

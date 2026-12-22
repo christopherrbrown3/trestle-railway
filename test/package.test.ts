@@ -272,6 +272,9 @@ test('runtime notices are verbatim copies of the installed licenses', () => {
     ['lucide.txt', 'lucide/LICENSE'],
     ['manrope.txt', '@fontsource-variable/manrope/LICENSE'],
     ['oswald.txt', '@fontsource-variable/oswald/LICENSE'],
+    // The decoders three vendors, whose headers the build strips (plan 2.7.5).
+    ['meshoptimizer.txt', 'meshoptimizer/LICENSE.md'],
+    ['ktx-parse.txt', 'ktx-parse/LICENSE'],
   ]
   for (const [notice, license] of copies)
     assert.ok(
@@ -283,9 +286,14 @@ test('runtime notices are verbatim copies of the installed licenses', () => {
   const core = vite.slice(0, vite.indexOf('\n# Licenses of bundled dependencies'))
   assert.match(core, /^# Vite core license\n[\s\S]*MIT License[\s\S]*SOFTWARE\.\n$/)
   assert.equal(readFileSync(join(notices, 'vite.txt'), 'utf8'), core)
+  // zstddec ships only inside three, so its notice is the upstream LICENSE recorded in
+  // docs/assets.md, which carries the Zstandard BSD licence of the WebAssembly it embeds.
+  const zstd = readFileSync(join(notices, 'zstddec.txt'), 'utf8')
+  assert.match(zstd, /^The MIT License \(MIT\)\n\nCopyright \(c\) 2020 Don McCurdy\n/)
+  assert.match(zstd, /BSD License\n\nFor Zstandard software/)
   assert.deepEqual(
     readdirSync(notices).sort(),
-    [...copies.map(([notice]) => notice), 'vite.txt'].sort(),
+    [...copies.map(([notice]) => notice), 'vite.txt', 'zstddec.txt'].sort(),
   )
 })
 
