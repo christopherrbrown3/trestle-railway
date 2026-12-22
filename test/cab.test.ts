@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Mesh, type MeshStandardMaterial, type Object3D, Sprite } from 'three'
+import { Mesh, type MeshStandardMaterial, type Object3D, Sprite, Vector3 } from 'three'
 import type { Train } from '../src/rail/types.ts'
 import {
   AIR,
@@ -10,8 +10,10 @@ import {
   dial,
   Flicker,
   fireGlow,
+  liningGlow,
   MPH,
   NOTCHES,
+  panelGlow,
   SCALES,
   THROWS,
 } from '../src/stock/cab.ts'
@@ -202,6 +204,16 @@ test('the firebox glows with the throttle and against the night, and each engine
   a.setInterior(1)
   hold(a, run({ throttle: 1, speed: 5 }), 0.2)
   assert.ok(halo.material.opacity > 4 * dayHalo)
+  // Its pool of light lies on the ties, not on a gauge of its own, and by day neither draws.
+  const pool = a.body.getObjectByName('AshpanPool')
+  assert.ok(pool instanceof Mesh)
+  a.root.updateMatrixWorld(true)
+  near(pool.getWorldPosition(new Vector3()).y, 0.03, 1e-6)
+  assert.ok(halo.visible)
+  a.setInterior(0)
+  hold(a, run({ throttle: 1, speed: 5 }), 0.2)
+  assert.ok(!halo.visible)
+  assert.equal(a.body.getObjectByName('AshpanPool'), undefined)
   // The diesel has no fire, and the stand-ins without one carry no cab glow.
   const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
   assert.equal(widecab.body.getObjectByName('AshpanGlow'), undefined)
@@ -209,4 +221,36 @@ test('the firebox glows with the throttle and against the night, and each engine
   hold(blank, run({ throttle: 1 }), 0.1)
   for (const car of [a, b, widecab, blank]) car.dispose()
   assert.equal(halo.parent, null)
+  assert.equal(pool.parent, null)
+})
+
+test('the American dials and lining glow through their own colours, and the Swiss panel does not', async () => {
+  const finishes = (car: VehicleModel, name: string) => {
+    const found = new Set<MeshStandardMaterial>()
+    car.root.traverse((item) => {
+      if (item instanceof Mesh && item.material.name === name) found.add(item.material)
+    })
+    return [...found]
+  }
+  for (const kind of ['northern', 'widecab'] as const) {
+    const car = new VehicleModel(kind, await stockFile(`${kind}.glb`))
+    car.setInterior(0)
+    const dials = finishes(car, 'Instruments')
+    assert.ok(dials.length > 0)
+    for (const dial of dials) near(dial.emissiveIntensity, panelGlow(0))
+    car.setInterior(1)
+    for (const dial of dials) {
+      near(dial.emissiveIntensity, panelGlow(1))
+      // A black dial under cream figures stays black only if the paint colours its glow.
+      const shader = { fragmentShader: '#include <emissivemap_fragment>' }
+      dial.onBeforeCompile(shader as never, undefined as never)
+      assert.match(shader.fragmentShader, /totalEmissiveRadiance\*=vColor\.rgb/)
+    }
+    for (const lining of finishes(car, 'Interior')) near(lining.emissiveIntensity, liningGlow(1))
+    car.dispose()
+  }
+  const swiss = new VehicleModel('electric', await stockFile('electric.glb'))
+  swiss.setInterior(1)
+  for (const dial of finishes(swiss, 'Instruments')) near(dial.emissiveIntensity, 0.43)
+  swiss.dispose()
 })

@@ -1,9 +1,15 @@
 import {
   AdditiveBlending,
+  CustomBlending,
   DataTexture,
+  DstColorFactor,
   LinearFilter,
+  Mesh,
+  MeshBasicMaterial,
   type MeshStandardMaterial,
   type Object3D,
+  OneFactor,
+  PlaneGeometry,
   Quaternion,
   Sprite,
   SpriteMaterial,
@@ -57,10 +63,20 @@ export function fireGlow(throttle: number, night: number, flicker = 1) {
   return fire * (0.9 + 3.6 * clamp(night)) * flicker
 }
 
+/** How many times brighter the ashpan's light makes the ties under it, at its strongest. */
+const POOL = 42
+
 /** The ashpan glow under the cab, as the opacity of its halo. Faint by day, plain at night. */
 export function ashpanGlow(throttle: number, night: number, flicker = 1) {
   return clamp((0.04 + 0.82 * clamp(night)) * (0.45 + 0.55 * clamp(throttle)) * flicker)
 }
+
+/**
+ * The panel lamps on the dials and the lamp in the cab roof. The runtime's even glow suits
+ * the Swiss panel; these light the painted figures (see `through`), so they run brighter.
+ */
+export const panelGlow = (night: number) => 0.3 + 0.75 * clamp(night)
+export const liningGlow = (night: number) => 1.8 * clamp(night)
 
 /**
  * A fire's flicker: a factor about 1 whose frequency wanders between 6 and 9 Hz and whose
@@ -88,6 +104,28 @@ export class Flicker {
   get hertz() {
     return 7.5 + 1.5 * Math.sin(this.wander)
   }
+}
+
+/**
+ * Light a finish through its own colours. The runtime glows the dials and the cab lining
+ * evenly, which washes white figures into their black dials and flattens the cab at night.
+ * This multiplies the glow by the painted colour, so the figures and needles light up and the
+ * dial stays black, as on the prototype's lit gauges.
+ */
+function through(material: MeshStandardMaterial) {
+  if (material.userData.through) return
+  material.userData.through = true
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+#if defined(USE_COLOR)||defined(USE_COLOR_ALPHA)
+ totalEmissiveRadiance*=vColor.rgb;
+#endif`,
+    )
+  }
+  material.customProgramCacheKey = () => 'cab-glow'
+  material.needsUpdate = true
 }
 
 /** A soft round glow drawn once, for the ashpan's halo. */
@@ -151,6 +189,7 @@ export class AmericanCab {
   private readonly paints: (finish: string) => MeshStandardMaterial[]
   private readonly flicker: Flicker
   private readonly halo?: Sprite
+  private readonly pool?: Mesh<PlaneGeometry, MeshBasicMaterial>
   private night = 0
   private boiler: number = BOILER.rest
   private brake?: number
@@ -158,8 +197,6 @@ export class AmericanCab {
   private valve = 0
   private speed = 0
   private surge = 0
-  /** The fire's flicker factor this frame, which the cab's lamp may follow. */
-  glow = 0
 
   static fits(body: Object3D) {
     return !!body.getObjectByName('Speedometer') && !body.getObjectByName('ToggleP_Alloy')
@@ -200,15 +237,45 @@ export class AmericanCab {
         }),
       )
       this.halo.name = 'AshpanGlow'
-      this.halo.scale.set(2.3, 1.15, 1)
+      // The ashpan lights the ties and the frames below it: hang the halo down between the
+      // wheels, where the boiler and cab do not hide it.
+      this.halo.scale.set(3, 1.5, 1)
+      this.halo.position.y = -0.6
       ashpan.add(this.halo)
+      // The pool of firelight on the ties. It multiplies what is already drawn there, so the
+      // ballast and ties show through it lit, and no light joins the scene.
+      this.pool = new Mesh(
+        new PlaneGeometry(7, 5.6).rotateX(-Math.PI / 2),
+        new MeshBasicMaterial({
+          map: this.halo.material.map,
+          color: 0xff7a2c,
+          transparent: true,
+          premultipliedAlpha: true,
+          blending: CustomBlending,
+          blendSrc: DstColorFactor,
+          blendDst: OneFactor,
+          depthWrite: false,
+          toneMapped: false,
+          fog: false,
+        }),
+      )
+      this.pool.name = 'AshpanPool'
+      this.pool.position.y = 0.03 - ashpan.position.y
     }
     this.update({ direction: 1, speed: 0, throttle: 0, brake: false, lights: false }, 0)
   }
 
-  /** How dark it is around the cab: night, or a tunnel. */
+  /** How dark it is around the cab: night, or a tunnel. Lights the dials and the lining. */
   setNight(level: number) {
     this.night = clamp(level)
+    for (const dials of this.paints('Instruments')) {
+      through(dials)
+      dials.emissiveIntensity = panelGlow(this.night)
+    }
+    for (const lining of this.paints('Interior')) {
+      through(lining)
+      lining.emissiveIntensity = liningGlow(this.night)
+    }
   }
 
   /** The needle on one gauge, as a fraction of its scale. For tests and the review. */
@@ -250,15 +317,25 @@ export class AmericanCab {
 
     if (!this.steam) return
     const flicker = this.flicker.step(dt)
-    this.glow = flicker
     for (const fire of this.paints('Firebox')) {
       fire.emissive.setHex(0xff6a1e)
       fire.emissiveIntensity = fireGlow(power, this.night, flicker)
     }
-    if (this.halo) this.halo.material.opacity = ashpanGlow(power, this.night, flicker)
+    if (!this.halo || !this.pool) return
+    const glow = ashpanGlow(power, this.night, flicker)
+    this.halo.material.opacity = glow
+    this.pool.material.color.setRGB(1, 0.36, 0.09).multiplyScalar(POOL * glow)
+    // By day the ashpan's light is lost in the sun, so it costs nothing.
+    const lit = glow > 0.05
+    this.halo.visible = lit
+    if (!lit) this.pool.removeFromParent()
+    else if (!this.pool.parent) this.halo.parent?.add(this.pool)
   }
 
   dispose() {
+    this.pool?.geometry.dispose()
+    this.pool?.material.dispose()
+    this.pool?.removeFromParent()
     this.halo?.material.map?.dispose()
     this.halo?.material.dispose()
     this.halo?.removeFromParent()

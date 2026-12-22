@@ -714,7 +714,6 @@ export class VehicleModel {
   /** Daylight to evening illumination, independent of the headlight switch. */
   setInterior(level: number) {
     const amount = Math.max(0, Math.min(level, 1))
-    this.cab?.setNight(amount)
     for (const bulbs of this.paints('CeilingLights')) {
       bulbs.emissive.setHex(0xffcf84)
       bulbs.emissiveIntensity = 2.5 * amount
@@ -727,6 +726,8 @@ export class VehicleModel {
       interior.emissive.setHex(0xffbd76)
       interior.emissiveIntensity = 1.85 * amount
     }
+    // The American cabs light their dials and lining through their own colours.
+    this.cab?.setNight(amount)
   }
 
   dispose() {
