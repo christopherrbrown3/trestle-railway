@@ -569,10 +569,10 @@ class Steam {
     if (this.chimney) {
       // Exhaust: a puff on every beat while steam is admitted. Slow beats are big ones.
       if (working && passed > 0) {
-        // Enough puffs to a beat to fill the emitter over about three seconds, so the plume
+        // Enough puffs to a beat to fill the emitter in under three seconds, so the plume
         // is one billowing body near the engine rather than a string of beads behind it. In
         // Economy it holds half the puffs, so the plume is shorter and stays as close.
-        const span = 0.8 + this.stack.active / 40
+        const span = 1.4 + this.stack.active / 80
         const each = clamp(Math.round((0.9 * this.stack.active) / (span * rate)), 1, 6)
         const life = this.stack.fit(rate * each, 4.5)
         // Slow beats are separate chuffs. Quick ones run together, so a beat's particles
