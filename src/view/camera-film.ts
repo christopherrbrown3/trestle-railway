@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  Color,
   DepthTexture,
   HalfFloatType,
   LinearFilter,
@@ -16,6 +17,7 @@ import {
   WebGLRenderTarget,
 } from 'three'
 import { clamp } from '../world/math.ts'
+import type { Lamplight } from './lamplight.ts'
 
 export const qualityLevels = ['auto', 'economy', 'fine', 'studio'] as const
 export type Quality = (typeof qualityLevels)[number]
@@ -68,10 +70,15 @@ export class Film {
   private screen = new PlaneGeometry(2, 2)
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
+  private page: Mesh<PlaneGeometry, ShaderMaterial>
+  /** The same print with lamplight laid over it, made the first time the lamps come up. */
+  private lamplit?: ShaderMaterial
   private hdr: boolean
   private allowedSamples = 0
   private auto = new AutoResolution()
   quality: Quality = 'auto'
+  /** The lamps and windows that light the picture by night, on land that has them. */
+  lamps?: Lamplight
   width = 0
   height = 0
   calls = 0
@@ -120,6 +127,23 @@ export class Film {
       uniform vec2 clip,pixel;
       uniform sampler2D photo,depths;
       uniform float focus,blur,darken,filmGrain;
+      #ifdef LAMPS
+      uniform sampler2D pools;
+      uniform vec3 shade;
+      uniform float dark;
+      // What a surface shows by night is the shade it stands in times its own colour, so
+      // dividing by the shade gives the colour the lamplight falls on. Whatever is far brighter
+      // than the shade could make it is a lamp or a lit window itself, and catches nothing.
+      vec3 photograph(vec2 xy){
+        vec3 c=texture2D(photo,xy).rgb;
+        vec4 lit=texture2D(pools,xy);
+        vec3 own=c/shade;
+        float glows=smoothstep(4.,9.,max(own.r,max(own.g,own.b)));
+        return c+min(own,.8)*lit.rgb*(1.-glows)+vec3(1.,.6,.29)*lit.a;
+      }
+      #else
+      #define photograph(xy) texture2D(photo,xy).rgb
+      #endif
       float distanceFromEye(vec2 xy){
         float d=texture2D(depths,xy).r;
         return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
@@ -132,7 +156,18 @@ export class Film {
         float seed=hash(gl_FragCoord.xy);
         vec2 rad=vec2(cos(seed*6.28),sin(seed*6.28));
         mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
-        vec3 base=texture2D(photo,st).rgb;
+        #ifdef LAMPS
+        // A star is a point, so open sky keeps its focus. Sky between leaves blurs with them.
+        if(z>clip.y*.96 && radius>.36){
+          float open=1.;
+          for(int i=0;i<4;i++){
+            rad=turn*rad;
+            open*=step(clip.y*.9,distanceFromEye(st+rad*pixel*radius));
+          }
+          radius*=1.-open;
+        }
+        #endif
+        vec3 base=photograph(st);
         vec3 c=base;
         float weight=1.;
         if(radius>.36){
@@ -141,7 +176,7 @@ export class Film {
             vec2 xy=st+rad*pixel*radius*sqrt((float(i)+.5)/16.);
             float zz=distanceFromEye(xy);
             float w=zz<z*.945 && zz>focus*.90 ? .04:1.;
-            vec3 sampleColor=texture2D(photo,xy).rgb;
+            vec3 sampleColor=photograph(xy);
             w*=1.+.25*min(3.,sampleColor.g);
             c+=sampleColor*w;
             weight+=w;
@@ -163,6 +198,12 @@ export class Film {
         c*=1.-.105*shade*darken;
         vec2 lens=st-.5;
         c*=1.035-.49*dot(lens,lens);
+        #ifdef LAMPS
+        // In deep shadow the eye and the plate both lose colour before they lose form, so the
+        // autumn leaves turn grey outside the pools of lamplight.
+        float grey=dot(c,vec3(.2126,.7152,.0722));
+        c=mix(grey*vec3(.93,.99,1.09),c,mix(1.,.3+.7*smoothstep(.012,.15,grey),dark));
+        #endif
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -170,7 +211,8 @@ export class Film {
         gl_FragColor.rgb+=(seed-.5)*(.008*filmGrain);
       }`,
     })
-    this.output.add(new Mesh(this.screen, this.material))
+    this.page = new Mesh(this.screen, this.material)
+    this.output.add(this.page)
   }
   /** Auto's adaptive resolution scale, which the stock level picker reads (plan 2.7.2). */
   get adaptive() {
@@ -227,7 +269,16 @@ export class Film {
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {
+      const { lamps } = this
+      if (lamps?.power) {
+        const { uniforms } = this.lit
+        uniforms.pools.value = lamps.draw(r, camera, this.target)
+        uniforms.shade.value = lamps.shade
+        uniforms.dark.value = lamps.power
+      }
+      this.page.material = lamps?.power ? this.lit : this.material
       r.setRenderTarget(null)
+      // The lamplit print shares every other setting with the plain one.
       const u = this.material.uniforms
       u.focus.value = focus
       u.blur.value = aperture * clamp(this.target.height / 950, 0.6, 2)
@@ -237,9 +288,27 @@ export class Film {
     this.calls = r.info.render.calls
     this.triangles = r.info.render.triangles
   }
+  private get lit() {
+    const { uniforms, vertexShader, fragmentShader } = this.material
+    this.lamplit ??= new ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      defines: { LAMPS: '' },
+      uniforms: {
+        ...uniforms,
+        pools: { value: null },
+        shade: { value: new Color() },
+        dark: { value: 0 },
+      },
+      vertexShader,
+      fragmentShader,
+    })
+    return this.lamplit
+  }
   dispose() {
     this.target?.dispose()
     this.material.dispose()
+    this.lamplit?.dispose()
     this.screen.dispose()
     this.renderer.dispose()
   }

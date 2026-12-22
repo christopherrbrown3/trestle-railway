@@ -64,7 +64,9 @@ const palette = [
  * light rakes the trestle and throws long shadows. A warm key over cool, blue-violet fill
  * carries the hour, rather than an orange cast. `zenith`, `horizon` (toward the sun), `away`
  * (the haze opposite it) and `glow` paint the backdrop. `ridge` dims the four ridge colours.
- * Night follows O. Winston Link: no moonlight flood, so the lamps and windows carry it.
+ * Night follows O. Winston Link: no moonlight flood, so the lamps and windows carry it
+ * (src/view/lamplight.ts). What fills the shadows is grey rather than blue and only just parts
+ * the forest, the steel and the river from black.
  */
 const autumn = [
   {
@@ -124,38 +126,38 @@ const autumn = [
   {
     at: 1.45,
     rise: 0.4,
-    sun: 0x8c9ac0,
-    sunlight: 0.42,
-    sky: 0x3a4466,
-    ground: 0x241c16,
-    fill: 0.42,
-    haze: 0x1c2230,
+    sun: 0xaeb4c4,
+    sunlight: 0.6,
+    sky: 0x9ea3b2,
+    ground: 0x5a4f46,
+    fill: 0.36,
+    haze: 0x1d222b,
     water: 0x4a5266,
-    zenith: 0x0d1426,
-    horizon: 0x2a2c3c,
-    away: 0x1a2032,
+    zenith: 0x0c1220,
+    horizon: 0x33343f,
+    away: 0x20252f,
     glow: 0x140a04,
-    ridge: 0.2,
-    ibl: 0.07,
-    exposure: 1.02,
+    ridge: 0.09,
+    ibl: 0.17,
+    exposure: 1.12,
   },
   {
     at: 2,
     rise: 0.93,
-    sun: 0x9aaacc,
-    sunlight: 0.2,
-    sky: 0x2c3550,
-    ground: 0x18140f,
-    fill: 0.36,
-    haze: 0x0c1018,
-    water: 0x252c3c,
-    zenith: 0x04070e,
-    horizon: 0x0f1420,
-    away: 0x0b0f1a,
+    sun: 0xb6bcc8,
+    sunlight: 0.54,
+    sky: 0x9a9fa8,
+    ground: 0x554c44,
+    fill: 0.24,
+    haze: 0x12161c,
+    water: 0x2a303c,
+    zenith: 0x05070c,
+    horizon: 0x20242d,
+    away: 0x161a22,
     glow: 0x000000,
-    ridge: 0.07,
-    ibl: 0.045,
-    exposure: 0.96,
+    ridge: 0.022,
+    ibl: 0.17,
+    exposure: 1.4,
   },
 ] as const
 type Autumn = (typeof autumn)[number]
@@ -220,6 +222,11 @@ const GRADIENT = /* glsl */ `
     float fog=(1.-smoothstep(crest-.05,crest,y));
     return mix(c,mix(tone,mist,fog*.3),inside);
   }
+  // A ridge never outshines the sky behind it, or it would glow once the sun has gone.
+  vec3 below(vec3 tone,vec3 rim,float share){
+    const vec3 LIGHT=vec3(.2126,.7152,.0722);
+    return tone*min(1.,share*dot(rim,LIGHT)/max(1e-4,dot(tone,LIGHT)));
+  }
   vec3 heavens(vec3 d,float u,float aa){
     vec2 flat2=normalize(d.xz+vec2(1e-5));
     float toward=.5+.5*dot(flat2,normalize(sun.xz+vec2(1e-5)));
@@ -228,13 +235,13 @@ const GRADIENT = /* glsl */ `
     float halo=max(0.,dot(d,sun));
     c+=glow*(.55*pow(halo,8.)+1.2*pow(halo,90.));
     vec4 crest=texture2D(ridges,vec2(u,.5))*${((TOP * PI) / 180).toFixed(6)};
-    c=layer(c,d.y,crest.w,ridgeD,rim,aa);
-    c=layer(c,d.y,crest.z,ridgeC,rim,aa);
-    c=layer(c,d.y,crest.y,ridgeB,rim,aa);
-    c=layer(c,d.y,crest.x,ridgeA,rim,aa);
+    c=layer(c,d.y,crest.w,below(ridgeD,rim,.92),rim,aa);
+    c=layer(c,d.y,crest.z,below(ridgeC,rim,.76),rim,aa);
+    c=layer(c,d.y,crest.y,below(ridgeB,rim,.6),rim,aa);
+    c=layer(c,d.y,crest.x,below(ridgeA,rim,.44),rim,aa);
     // The nearest ridge is forest in shadow. It deepens toward its foot instead of fading
     // into a wall of haze below the horizon.
-    c=mix(c,ridgeA*.5,1.-smoothstep(-.06,crest.x,d.y));
+    c=mix(c,below(ridgeA,rim,.44)*.5,1.-smoothstep(-.06,crest.x,d.y));
     return c;
   }`
 
@@ -265,23 +272,44 @@ function ridgedSky(ridges: Texture) {
       ridgeD: { value: new Color() },
       stars: { value: 0 },
       room: { value: 0 },
+      hall: { value: 1 },
     },
     vertexShader: DOME,
     fragmentShader: `
     #include <common>
     varying vec3 dir;
-    uniform float stars,room;
+    uniform float stars,room,hall;
     ${GRADIENT}
-    float sparkle(vec2 uv){return fract(sin(dot(uv,vec2(42.8,87.6)))*756.2);}
+    vec2 scatter(vec2 p){
+      vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.xx+q.yz)*q.zy);
+    }
+    // At most one star to a cell of sky, anywhere inside it, and most of them faint. Cells keep
+    // their size up to the zenith, and a star is a point about a pixel wide on any screen.
+    float starlight(vec3 d,float pixel){
+      const float CELLS=54.;
+      float y=asin(clamp(d.y,-1.,1.))*CELLS;
+      float level=floor(y);
+      float ring=floor(6.2832*CELLS*cos((level+.5)/CELLS))+1.;
+      float x=(atan(d.z,d.x)/6.2832+.5)*ring;
+      vec2 cell=vec2(floor(x),level);
+      vec2 at=scatter(cell+3.1),kind=scatter(cell+71.7);
+      vec2 off=(vec2(x,y)-cell-mix(vec2(.12),vec2(.88),at))/(CELLS*pixel);
+      return step(kind.y,.42)*(.03+1.1*pow(kind.x,8.))*exp(-1.15*dot(off,off));
+    }
     void main(){
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
      vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4));
      if(stars>0.){
-       vec2 cell=uv*vec2(1600.,800.);
-       c+=smoothstep(.997,.999,sparkle(floor(cell)))*(1.-smoothstep(.07,.5,length(fract(cell)-.5)))*stars*smoothstep(.1,.45,d.y);
+       vec4 crest=texture2D(ridges,vec2(uv.x,.5))*${((TOP * PI) / 180).toFixed(6)};
+       float skyline=max(max(crest.x,crest.y),max(crest.z,crest.w));
+       float pixel=max(length(dFdx(d)),length(dFdy(d)));
+       c+=vec3(.93,.95,1.)*starlight(d,pixel)*stars*smoothstep(skyline,skyline+.12,d.y);
      }
-     vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x);
+     // The museum hall round the table darkens with the hour, so the lamps on the table show.
+     vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x)*hall;
      float table=max(smoothstep(.0,.14,-d.y)*room,smoothstep(.035,.165,-d.y));
      c=mix(c,backdrop,table);
      gl_FragColor=vec4(c,1.);
@@ -364,6 +392,9 @@ export function ridgePanorama(crests = ridgeline(), width = 512) {
   return tex
 }
 
+/** What the sky picture sends to a wall, averaged over every bearing, for each colour. */
+const PANORAMA = new Color(0.183, 0.211, 0.289)
+
 export class Sky {
   readonly sun = new DirectionalLight()
   readonly bounce = new HemisphereLight()
@@ -372,6 +403,10 @@ export class Sky {
   readonly mist = new Fog(0xffffff, 40, 800)
   readonly direction = v()
   readonly waterLight = new Color()
+  /** What a white wall sends back from the fill alone, on Appalachian land. */
+  readonly shade = new Color()
+  /** The exposure of this hour on Appalachian land, before the view has its say. */
+  private exposure = 1
   private back: Mesh<SphereGeometry, ShaderMaterial>
   private alps: ShaderMaterial
   private ridged?: ShaderMaterial
@@ -526,7 +561,15 @@ export class Sky {
     this.haze.color.copy(c('haze'))
     this.mist.color.copy(this.haze.color)
     this.scene.environmentIntensity = p(a.ibl, b.ibl)
-    this.renderer.toneMappingExposure = p(a.exposure, b.exposure)
+    this.exposure = p(a.exposure, b.exposure)
+    this.renderer.toneMappingExposure = this.exposure
+    this.shade
+      .copy(this.bounce.color)
+      .add(this.bounce.groundColor)
+      .multiplyScalar(this.bounce.intensity / (2 * PI))
+    this.shade.r += PANORAMA.r * this.scene.environmentIntensity
+    this.shade.g += PANORAMA.g * this.scene.environmentIntensity
+    this.shade.b += PANORAMA.b * this.scene.environmentIntensity
     const u = this.back.material.uniforms
     u.sun.value.copy(this.direction)
     u.zenith.value.copy(c('zenith'))
@@ -537,6 +580,7 @@ export class Sky {
     for (const [i, name] of ['ridgeA', 'ridgeB', 'ridgeC', 'ridgeD'].entries())
       u[name].value.setHex(RIDGES[i]).multiplyScalar(ridge)
     u.stars.value = max(time - 1, 0)
+    u.hall.value = mix(1, 0.07, smooth(0.9, 1.7, time))
   }
   /** The sun's elevation in degrees above the horizon. */
   get elevation() {
@@ -566,8 +610,13 @@ export class Sky {
     this.haze.density = mix(0.00203, 0.00019, smooth(90, 365, radius))
     // The mist starts just this side of the subject, so the near edge of the board stays clear
     // even when all of it is in view and the far side has cooled toward the ridges.
+    // After dark it closes in, so the woods behind the subject fall back into the night.
+    const wide = smooth(90, 420, radius)
     this.mist.near = radius * 0.64
-    this.mist.far = this.mist.near + mix(720, 1050, smooth(90, 420, radius))
+    this.mist.far = this.mist.near + mix(mix(720, 1050, wide), mix(230, 900, wide), this.night)
+    // The whole board by night is a longer exposure: its lamps are only points from up there.
+    if (this.land === 'appalachian')
+      this.renderer.toneMappingExposure = this.exposure * mix(1, 1.6, this.night * wide)
     this.back.material.uniforms.room.value = smooth(135, 240, radius)
   }
   dispose() {

@@ -31,6 +31,7 @@ import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
 import { structures } from './engineering.ts'
 import { forest, grass } from './forest.ts'
+import { Lamplight } from './lamplight.ts'
 import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { continuing, opening, powerSetting } from './operating.ts'
@@ -250,6 +251,8 @@ export class Railway {
   private deskLight = new PointLight(0xffcc90, 0, 1.82, 1.8)
   private ray = new Raycaster()
   private levels = new LevelPicker()
+  /** Lamps and windows light Appalachian land after dark. Other lands never make this. */
+  private lamps?: Lamplight
   private loadId = 0
   private seconds = 0
   private previous = 0
@@ -329,6 +332,10 @@ export class Railway {
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
       this.sky.setLand(layout.land)
+      if (layout.land === 'appalachian') {
+        this.lamps ??= new Lamplight()
+        this.lamps.gather(candidate.village.root)
+      }
       const state = reset
         ? opening(layout)
         : continuing({ paused: this.paused, time: this.time, active: this.active }, layout)
@@ -512,6 +519,14 @@ export class Railway {
       const quality = this.building ? 'economy' : this.film.quality
       lake.uniforms.resolution.value = quality === 'studio' ? 896 : quality === 'fine' ? 512 : 0
     }
+    const lamps = this.layout.land === 'appalachian' ? this.lamps : undefined
+    this.film.lamps = lamps
+    if (lamps) {
+      lamps.dim(this.sky.night, this.sky.shade)
+      lamps.cars = fleet.flatMap(({ cars, train }) =>
+        cars.map(({ kind, body }) => ({ kind, body, driven: train.id === this.active })),
+      )
+    }
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
@@ -528,6 +543,7 @@ export class Railway {
     cancelAnimationFrame(this.frameId)
     this.table?.dispose()
     this.sky.dispose()
+    this.lamps?.dispose()
     for (const texture of Object.values(this.maps)) texture.dispose()
     this.film.dispose()
   }
