@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
+import { AmericanCab } from './cab.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
 export { type Warp, warpZ }
@@ -222,6 +223,8 @@ export class VehicleModel {
   private readonly release: () => void
   private readonly powered: boolean
   private readonly panel?: CabPanel
+  /** The American cabs: miles an hour, psi, and on a steam engine its fire (T8). */
+  private readonly cab?: AmericanCab
   private disposed = false
 
   constructor(kind: Vehicle, source: Group, release: () => void = () => {}) {
@@ -232,7 +235,9 @@ export class VehicleModel {
     this.root = source.clone()
     this.body = requireNode(this.root, 'Body')
     this.eye = requireNode(this.body, 'Eye')
-    this.needle = this.body.getObjectByName('Speedometer_Instruments')
+    // The Swiss km/h needle is the mesh; an American cab turns its gauge pivots itself.
+    const american = this.powered && AmericanCab.fits(this.body)
+    this.needle = american ? undefined : this.body.getObjectByName('Speedometer_Instruments')
     this.passengers = this.body.children.filter((node) => node.name.startsWith('Passengers'))
     this.front = requireNode(this.root, 'FrontBogie')
     this.rear = requireNode(this.root, 'RearBogie')
@@ -267,6 +272,11 @@ export class VehicleModel {
     })
     // Only the Swiss cabs carry the jewelled panel. T8 drives the American cabs.
     if (this.body.getObjectByName('ToggleP_Alloy')) this.panel = new CabPanel(this.body)
+    else if (american)
+      this.cab = new AmericanCab(this.body, row.voice === 'steam', (finish) => {
+        const paint = this.finishes.get(finish)
+        return paint ? [paint] : []
+      })
     // A headlamp halo sits on each lamp marker the model has; L and R are optional.
     for (const end of ['Front', 'Rear']) {
       const lights = ['L', 'R', 'T'].flatMap((suffix) => {
@@ -330,7 +340,10 @@ export class VehicleModel {
         geometry.userData.warpReach = REACH
       }
     }
-    if (['Enamel', 'Interior', 'Instruments'].includes(finish) || finish.endsWith('Lights')) {
+    if (
+      ['Enamel', 'Interior', 'Instruments', 'Firebox'].includes(finish) ||
+      finish.endsWith('Lights')
+    ) {
       const own = this.finishes.get(finish) ?? material.clone()
       item.material = own
       this.finishes.set(finish, own)
@@ -414,6 +427,7 @@ export class VehicleModel {
 
   setControls(train: Controls, dt: number) {
     this.panel?.update(train, dt)
+    this.cab?.update(train, dt)
   }
 
   /** Select a stable seating arrangement by carriage index. */
@@ -444,6 +458,7 @@ export class VehicleModel {
   /** Daylight to evening illumination, independent of the headlight switch. */
   setInterior(level: number) {
     const amount = Math.max(0, Math.min(level, 1))
+    this.cab?.setNight(amount)
     const bulbs = this.finishes.get('CeilingLights')
     if (bulbs) {
       bulbs.emissive.setHex(0xffcf84)
@@ -466,6 +481,7 @@ export class VehicleModel {
     this.disposed = true
     this.root.removeFromParent()
     this.panel?.dispose()
+    this.cab?.dispose()
     this.glow?.map?.dispose()
     this.glow?.dispose()
     for (const material of this.finishes.values()) material.dispose()

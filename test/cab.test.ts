@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Mesh, type MeshStandardMaterial, type Object3D, Sprite } from 'three'
+import type { Train } from '../src/rail/types.ts'
+import {
+  AIR,
+  AmericanCab,
+  ashpanGlow,
+  BOILER,
+  dial,
+  Flicker,
+  fireGlow,
+  MPH,
+  NOTCHES,
+  SCALES,
+  THROWS,
+} from '../src/stock/cab.ts'
+import { VehicleModel } from '../src/stock/index.ts'
+import { stockFile } from './fixtures/glb.ts'
+import { standin } from './fixtures/rig.ts'
+
+type Controls = Pick<Train, 'direction' | 'speed' | 'throttle' | 'brake' | 'lights'>
+const run = (over: Partial<Controls> = {}): Controls => ({
+  direction: 1,
+  speed: 0,
+  throttle: 0,
+  brake: false,
+  lights: true,
+  ...over,
+})
+
+/** Drive a car's controls for `seconds` at 60 frames a second. */
+function hold(car: VehicleModel, controls: Controls, seconds = 6) {
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    car.setSpeed(controls.speed)
+    car.setControls(controls, 1 / 60)
+  }
+}
+
+/** A fitting's turn about its own z from the rest pose the file gives it. */
+function turned(rest: Object3D, now: Object3D) {
+  const q = rest.quaternion.clone().invert().multiply(now.quaternion)
+  // A turn about z alone leaves x and y of the quaternion at zero.
+  assert.ok(Math.hypot(q.x, q.y) < 1e-6, `${now.name} turned off its own z`)
+  return 2 * Math.atan2(q.z, q.w)
+}
+const near = (a: number, b: number, tolerance = 1e-3) =>
+  assert.ok(Math.abs(a - b) < tolerance, `${a} is not ${b}`)
+
+function fires(car: VehicleModel) {
+  const found = new Set<MeshStandardMaterial>()
+  car.root.traverse((item) => {
+    if (item instanceof Mesh && item.material.name === 'Firebox') found.add(item.material)
+  })
+  return [...found]
+}
+
+test('the needles read miles an hour and psi on the American cabs, and km/h on the Swiss', async () => {
+  // The needle sits at half past seven at zero and at half past four at full scale.
+  near(dial(0), 0.75 * Math.PI)
+  near(dial(1), -0.75 * Math.PI)
+  near(dial(0.5), 0)
+  near(MPH, 2.2369363)
+  const source = await stockFile('northern.glb')
+  const rest = source.getObjectByName('Body') as Object3D
+  const engine = new VehicleModel('northern', source)
+  // 22 m/s is 49.2 mph on the 0–100 dial.
+  hold(engine, run({ speed: 22, throttle: 0.6 }))
+  const at = (name: string) => [
+    rest.getObjectByName(name) as Object3D,
+    engine.body.getObjectByName(name) as Object3D,
+  ]
+  const [speedRest, speedNow] = at('Speedometer')
+  near(turned(speedRest, speedNow), dial((22 * MPH) / SCALES.Speedometer))
+  // The boiler holds just under its red line at 300 and sags a little under hard work.
+  const [boilerRest, boilerNow] = at('BoilerGauge')
+  const working = (0.75 - turned(boilerRest, boilerNow) / Math.PI) / 1.5
+  assert.ok(working * SCALES.BoilerGauge < BOILER.rest && working * SCALES.BoilerGauge > 270)
+  hold(engine, run(), 30)
+  const resting = (0.75 - turned(boilerRest, boilerNow) / Math.PI) / 1.5
+  near(resting * SCALES.BoilerGauge, BOILER.rest, 0.5)
+  assert.ok(resting * SCALES.BoilerGauge < 300)
+  near(turned(speedRest, speedNow), dial(0))
+  // A full service application fills the brake cylinder to 50 psi and draws the reservoir.
+  hold(engine, run({ brake: true }))
+  const [brakeRest, brakeNow] = at('BrakeGauge')
+  near(turned(brakeRest, brakeNow), dial(AIR.service / SCALES.BrakeGauge))
+  const [airRest, airNow] = at('AirGauge')
+  near(turned(airRest, airNow), dial((AIR.reservoir - AIR.drop) / SCALES.AirGauge))
+  hold(engine, run())
+  near(turned(brakeRest, brakeNow), dial(0))
+  near(turned(airRest, airNow), dial(AIR.reservoir / SCALES.AirGauge))
+  // The wide cab reads miles an hour as well.
+  const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
+  hold(widecab, run({ speed: 13.4, throttle: 0.5 }))
+  const wideRest = (await stockFile('widecab.glb')).getObjectByName('Speedometer') as Object3D
+  near(
+    turned(wideRest, widecab.body.getObjectByName('Speedometer') as Object3D),
+    dial((13.4 * MPH) / 100),
+  )
+  // The Swiss cabs keep their 0–90 km/h dial: 12.5 m/s is 45 km/h, straight up.
+  for (const kind of ['electric', 'diesel'] as const) {
+    const swiss = new VehicleModel(kind, await stockFile(`${kind}.glb`))
+    hold(swiss, run({ speed: 12.5, throttle: 0.5 }), 0.1)
+    near((swiss.body.getObjectByName('Speedometer_Instruments') as Object3D).rotation.z, 0)
+    assert.equal(AmericanCab.fits(swiss.body), false)
+    swiss.dispose()
+  }
+  engine.dispose()
+  widecab.dispose()
+})
+
+test('the levers and the water glass follow the controls', async () => {
+  const source = await stockFile('northern.glb')
+  const rest = source.getObjectByName('Body') as Object3D
+  const engine = new VehicleModel('northern', source)
+  const lever = (name: string) =>
+    turned(rest.getObjectByName(name) as Object3D, engine.body.getObjectByName(name) as Object3D)
+  hold(engine, run({ throttle: 1, speed: 4 }))
+  near(lever('Throttle'), THROWS.throttle)
+  near(lever('Reverser'), -THROWS.reverser)
+  near(lever('BrakeValve'), 0)
+  hold(engine, run({ direction: -1, brake: true }))
+  near(lever('Throttle'), 0)
+  near(lever('Reverser'), THROWS.reverser)
+  near(lever('BrakeValve'), THROWS.brake)
+  const glass = engine.body.getObjectByName('WaterGlass') as Object3D
+  assert.ok(glass.scale.y > 0.2 && glass.scale.y < 0.9)
+  // The diesel throttle moves in eight notches.
+  const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
+  const wideRest = (await stockFile('widecab.glb')).getObjectByName('Throttle') as Object3D
+  hold(widecab, run({ throttle: 0.3, speed: 4 }))
+  near(
+    turned(wideRest, widecab.body.getObjectByName('Throttle') as Object3D),
+    (THROWS.throttle * Math.round(0.3 * NOTCHES)) / NOTCHES,
+  )
+  engine.dispose()
+  widecab.dispose()
+})
+
+test('the fire flickers between 6 and 9 Hz', () => {
+  const flicker = new Flicker(0.4)
+  const dt = 1 / 2000
+  let crossings = 0
+  let previous = flicker.step(dt) - 1
+  let low = Number.POSITIVE_INFINITY
+  let high = 0
+  for (let t = 0; t < 40; t += dt) {
+    const now = flicker.step(dt) - 1
+    if (previous < 0 && now >= 0) crossings++
+    previous = now
+    low = Math.min(low, flicker.hertz)
+    high = Math.max(high, flicker.hertz)
+  }
+  assert.ok(low >= 6 && high <= 9, `${low}–${high} Hz`)
+  const mean = crossings / 40
+  assert.ok(mean > 6.5 && mean < 8.5, `${mean} Hz on average`)
+})
+
+test('the firebox glows with the throttle and against the night, and each engine has its own', async () => {
+  assert.ok(fireGlow(1, 0) > fireGlow(0, 0))
+  assert.ok(fireGlow(0, 1) > fireGlow(1, 0))
+  assert.ok(fireGlow(1, 1) > fireGlow(0, 1))
+  assert.ok(fireGlow(0, 0) > 0, 'a banked fire still glows')
+  assert.ok(ashpanGlow(1, 1) > 0.6 && ashpanGlow(1, 0) < 0.1)
+  const source = await stockFile('northern.glb')
+  const a = new VehicleModel('northern', source)
+  const b = new VehicleModel('northern', source)
+  const [fireA] = fires(a)
+  const [fireB] = fires(b)
+  assert.ok(fireA && fireB && fireA !== fireB, 'each engine clones its Firebox finish')
+  /** The mean glow over a second, which averages the flicker out. */
+  const mean = (car: VehicleModel, throttle: number, night: number) => {
+    const [fire] = fires(car)
+    car.setInterior(night)
+    let sum = 0
+    for (let i = 0; i < 120; i++) {
+      car.setControls(run({ throttle, speed: 5 }), 1 / 120)
+      sum += fire.emissiveIntensity
+    }
+    return sum / 120
+  }
+  const day = mean(a, 0, 0)
+  const working = mean(a, 1, 0)
+  const night = mean(a, 0, 1)
+  const hard = mean(a, 1, 1)
+  assert.ok(working > day * 1.8, `${working} against ${day}`)
+  assert.ok(night > day * 3, `${night} against ${day}`)
+  assert.ok(hard > night && hard > working)
+  near(mean(b, 0.5, 0.5), fireGlow(0.5, 0.5), 0.08)
+  // An applied brake shuts off steam, and the fire settles back.
+  a.setInterior(1)
+  hold(a, run({ throttle: 1, brake: true }), 1)
+  assert.ok(fires(a)[0].emissiveIntensity < hard * 0.75)
+  // The ashpan glow hangs at its marker and lights up at night.
+  const halo = a.body.getObjectByName('AshpanGlow')
+  assert.ok(halo instanceof Sprite)
+  assert.equal(halo.parent?.name, 'FireboxGlow')
+  a.setInterior(0)
+  hold(a, run({ throttle: 1, speed: 5 }), 0.2)
+  const dayHalo = halo.material.opacity
+  a.setInterior(1)
+  hold(a, run({ throttle: 1, speed: 5 }), 0.2)
+  assert.ok(halo.material.opacity > 4 * dayHalo)
+  // The diesel has no fire, and the stand-ins without one carry no cab glow.
+  const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
+  assert.equal(widecab.body.getObjectByName('AshpanGlow'), undefined)
+  const blank = new VehicleModel('northern', standin('northern'))
+  hold(blank, run({ throttle: 1 }), 0.1)
+  for (const car of [a, b, widecab, blank]) car.dispose()
+  assert.equal(halo.parent, null)
+})
