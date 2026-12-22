@@ -1,5 +1,13 @@
 // Check a production build in an ordinary Safari tab, without Remote Automation.
 // A temporary loopback origin adds a driver to the HTML only. Bundles are served unchanged.
+//
+// Usage: node scripts/check-safari.mjs [build folder] [--webkit]
+//
+// It also compares Laurel Gap with Wintertal (plan section 5.2): frame rate, and draw calls and
+// triangles at the five cameras, at the window's size and Auto quality. Until the gallery lists
+// Laurel Gap the check imports src/world/laurelgap.ts from this checkout, which only a build
+// that shows unready work accepts (vite build --mode q1). A production build refuses it, and the
+// report then says Laurel Gap was skipped.
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -20,6 +28,27 @@ function baseline() {
 }
 
 async function probe() {
+  // Count draw calls and triangles as three's renderer.info does. This runs before the game's
+  // script makes its context.
+  const draws = { calls: 0, triangles: 0 }
+  const gl2 = window.WebGL2RenderingContext.prototype
+  for (const [name, read] of [
+    ['drawArrays', (a) => [a[0], a[2], 1]],
+    ['drawElements', (a) => [a[0], a[1], 1]],
+    ['drawArraysInstanced', (a) => [a[0], a[2], a[3]]],
+    ['drawElementsInstanced', (a) => [a[0], a[1], a[4]]],
+    ['drawRangeElements', (a) => [a[0], a[3], 1]],
+  ]) {
+    const draw = gl2[name]
+    gl2[name] = function (...a) {
+      const [mode, n, instances] = read(a)
+      draws.calls++
+      // 4 is TRIANGLES, 5 a strip and 6 a fan.
+      if (mode === 4) draws.triangles += (n / 3) * instances
+      else if (mode === 5 || mode === 6) draws.triangles += (n - 2) * instances
+      return draw.apply(this, a)
+    }
+  }
   const $ = (query) => document.querySelector(query)
   const start = performance.now()
   const name = `Lake loop ${location.pathname.slice(1, 8)}`
@@ -71,6 +100,75 @@ async function probe() {
       p95Ms: intervals[142],
       longestMs: intervals.at(-1),
     }
+  }
+  /** The median draw calls and triangles of fifteen pictures, shadow and lens passes included. */
+  const drawCost = async () => {
+    await frame()
+    let { calls, triangles } = draws
+    const c = []
+    const t = []
+    for (let i = 0; i < 15; i++) {
+      await frame()
+      c.push(draws.calls - calls)
+      t.push(draws.triangles - triangles)
+      ;({ calls, triangles } = draws)
+    }
+    const mid = (list) => list.sort((a, b) => a - b)[7]
+    return { calls: mid(c), triangles: Math.round(mid(t)) }
+  }
+  /** Wait until detail files have loaded: nothing new fetched for five seconds. */
+  const settle = async () => {
+    let seen = -1
+    for (let i = 0; i < 18; i++) {
+      const now = performance.getEntriesByType('resource').length
+      if (now === seen) return
+      seen = now
+      await after(5000)
+    }
+  }
+  /** Each camera's draw cost, and three frame-rate windows where the plan sets a limit. */
+  const survey = async (label) => {
+    if ($('#desk').classList.contains('paused')) await control('pause')
+    const out = {}
+    for (const [i, view] of ['follow', 'cab', 'trackside', 'overview', 'macro'].entries()) {
+      await control('cameras')
+      await control(`view-${i}`)
+      await after(1500)
+      if (i === 0) await settle()
+      await after(3500)
+      out[view] = await drawCost()
+      if (view === 'follow' || view === 'overview') {
+        out[view].windows = [await stats(), await stats(), await stats()]
+        const median = (list) => list.sort((a, b) => a - b)[1]
+        out[view].medianFps = Number(
+          (1000 / median(out[view].windows.map((w) => w.medianMs))).toFixed(1),
+        )
+        out[view].p95Ms = median(out[view].windows.map((w) => w.p95Ms))
+      }
+      await log(`${label} ${view}: ${JSON.stringify({ ...out[view], windows: undefined })}`)
+      await capture(`${label}-${view}`)
+    }
+    return out
+  }
+  /** Open Laurel Gap from its card, or from its file where the gallery does not list it yet. */
+  const openLaurelGap = async () => {
+    await control('layouts')
+    await until(() => $('[data-collection=browse]'), 'gallery')
+    const card = $('[data-choice=builtin][data-id=laurelgap]')
+    if (card) card.click()
+    else {
+      const files = new DataTransfer()
+      const json = await (await fetch(`${location.pathname}/laurelgap.json`)).text()
+      files.items.add(new File([json], 'laurel-gap.json', { type: 'application/json' }))
+      const input = $('body > input[type=file]')
+      input.files = files.files
+      input.dispatchEvent(new Event('change'))
+    }
+    const refused = () => document.body.textContent.includes('could not be imported')
+    await until(() => refused() || $('#world').textContent === 'Laurel Gap', 'Laurel Gap')
+    if (refused()) return false
+    await until(() => !$('#modal').open, 'Laurel Gap open')
+    return true
   }
   const capture = async (key) => {
     await frame()
@@ -219,6 +317,21 @@ async function probe() {
     if ($('#desk').classList.contains('paused')) await control('pause')
     result.winter = await stats()
     await capture('winter')
+    result.q1 = { wintertal: await survey('wintertal') }
+    if (await openLaurelGap()) {
+      result.q1.laurelgap = await survey('laurelgap')
+      // Both trains move; the second one takes the controller for its own cameras.
+      await control('dispatch')
+      await control('train-1')
+      result.q1.coal = await survey('coal')
+    } else {
+      result.q1.laurelgap = 'skipped: this build does not show Laurel Gap'
+      $('#modal').close()
+    }
+    await control('layouts')
+    await press('[data-id=wintertal]')
+    await until(() => $('#world').textContent === 'Wintertal' && !$('#modal').open, 'Wintertal')
+    if ($('#desk').classList.contains('paused')) await control('pause')
     await control('cameras')
     await control('view-1')
     await control('time')
@@ -263,6 +376,9 @@ const dir = `output/${emulated ? 'webkit-rehearsal' : 'native-safari'}`
 await mkdir(dir, { recursive: true })
 const html = await readFile(join(root, 'index.html'), 'utf8')
 const server = await createTrestleServer(root)
+const { laurelgap } = await import('../src/world/laurelgap.ts')
+const { encodeLayout } = await import('../src/library/layout.ts')
+const laurel = encodeLayout(laurelgap())
 const path = `/${randomUUID()}`
 const [serve] = server.listeners('request')
 server.removeListener('request', serve)
@@ -283,6 +399,10 @@ server.on('request', async (req, res) => {
       `<!doctype html><title>Trestle · Browser check</title><script>(${baseline.toString()})()</script><p>Checking the browser before Trestle loads…</p>`,
     )
   }
+  if (req.url === `${path}/laurelgap.json` && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    return res.end(laurel)
+  }
   if (req.url === path && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' })
     return res.end(html.replace('<head>', `<head><script>(${probe.toString()})()</script>`))
@@ -297,7 +417,8 @@ server.on('request', async (req, res) => {
   if (
     !/^(before|after|done|error|log|photos|plates|viaduct|running|driver|circuit|reopened|winter|night)$/.test(
       key,
-    )
+    ) &&
+    !/^(wintertal|laurelgap|coal)-(follow|cab|trackside|overview|macro)$/.test(key)
   )
     return refuse()
   try {
@@ -327,7 +448,8 @@ server.on('request', async (req, res) => {
 server.listen(0, HOST)
 await once(server, 'listening')
 url = new URL(`http://${HOST}:${server.address().port}${path}?baseline`)
-const timer = setTimeout(() => reject(Error('No complete report from browser')), 180000)
+// The Laurel Gap comparison takes about three minutes of its own.
+const timer = setTimeout(() => reject(Error('No complete report from browser')), 600000)
 let browser
 try {
   console.log(url.href)

@@ -4,21 +4,35 @@
 // live WebGL objects. The browser-test build (vite --mode e2e) also exposes the railway, so
 // against that build the soak checks every train's track position, motion and lap times.
 //
-// Usage: node scripts/stress.mjs <chromium|chrome|webkit> <desktop|tablet|phone|tall> [options]
+// Usage: node scripts/stress.mjs <chromium|chrome|webkit> <desktop|laptop|tablet|phone|tall> [options]
 //   chromium  Playwright's Chromium (headless)
 //   chrome    the installed Google Chrome with Metal ANGLE on macOS (headless)
 //   webkit    Playwright WebKit (headless)
-// Profiles: desktop 1920×1080, tablet 820×1180 touch, phone 390×844 touch, tall 540×1096 touch.
+// Profiles: desktop 1920×1080, laptop 1680×871 at 2× (the plan's M2 size), tablet 820×1180 touch,
+// phone 390×844 at 3× touch, tall 540×1096 touch.
 // Options:
 //   --url <address>       default https://trestle.christopherbrown.ai/
-//   --phases <list>       any of load,retest,operate,build,library,save,stale,churn,run
-//                         (default all but run)
+//   --phases <list>       any of load,retest,operate,build,library,save,stale,churn,run,q1
+//                         (default all but run and q1)
+//   --laurelgap           add Laurel Gap to the library, stale, churn and run phases
+//   --quality <level>     auto, economy, fine or studio for the run and q1 phases, picked in
+//                         Picture settings (default: the build's own, which is economy for a
+//                         browser-test build and auto otherwise)
 //   --minutes <n>         minutes per starting layout for the run phase (default 10)
 //   --cycles <n>          layout switches in the churn phase (default 24)
 //   --camera <1-5>        hold one camera through the run phase, so frame rates compare over
 //                         time (default: cycle through all five)
 //   --label <name>        output folder under output/stress/ (default engine-profile)
 //   --headed              show the browser window instead of running headless
+//
+// q1 is the plan's section 5.2 comparison of Laurel Gap with Wintertal in one run: frame rate,
+// draw calls and triangles at the five cameras, live WebGL objects, and a churn between the two
+// for object counts and the JavaScript heap. A failed limit is a failed check.
+//
+// Laurel Gap opens from its gallery card once a build lists it. Until then the script imports
+// src/world/laurelgap.ts from this checkout as a layout file, which only a build that shows
+// unready work accepts: vite build --mode q1 for one at the player's own quality, or
+// --mode e2e for the run phase. Production builds refuse it.
 // Writes report.json, log.txt and captures to output/stress/<label>/ and exits non-zero when a
 // check fails. Nothing leaves the browser profile, which is discarded at the end.
 import { execFileSync } from 'node:child_process'
@@ -36,6 +50,7 @@ const option = (name, fallback) => {
 const [engine, profileName] = args
 const profiles = {
   desktop: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 },
+  laptop: { viewport: { width: 1680, height: 871 }, deviceScaleFactor: 2 },
   tablet: {
     viewport: { width: 820, height: 1180 },
     deviceScaleFactor: 2,
@@ -56,7 +71,7 @@ const profiles = {
 }
 if (!['chromium', 'chrome', 'webkit'].includes(engine) || !profiles[profileName]) {
   console.error(
-    'Usage: node scripts/stress.mjs <chromium|chrome|webkit> <desktop|tablet|phone|tall> [--url U] [--phases a,b] [--minutes N] [--cycles N] [--label L]',
+    'Usage: node scripts/stress.mjs <chromium|chrome|webkit> <desktop|laptop|tablet|phone|tall> [--url U] [--phases a,b] [--minutes N] [--cycles N] [--label L] [--laurelgap] [--quality Q]',
   )
   process.exit(2)
 }
@@ -71,6 +86,25 @@ const cycles = Number(option('cycles', '24'))
 const camera = option('camera', '')
 const label = option('label', `${engine}-${profileName}`)
 const headless = !args.includes('--headed')
+const quality = option('quality', '')
+const withLaurel = args.includes('--laurelgap') || phases.includes('q1')
+/** The layouts the switching phases rotate through. */
+const tables = [
+  ['wintertal', 'Wintertal'],
+  ['lichtensee', 'Lichtensee'],
+  ...(withLaurel ? [['laurelgap', 'Laurel Gap']] : []),
+]
+/** Laurel Gap as an exported layout file, for a build whose gallery does not list it yet. */
+async function laurelFile() {
+  const { laurelgap } = await import('../src/world/laurelgap.ts')
+  const { encodeLayout } = await import('../src/library/layout.ts')
+  return {
+    name: 'laurel-gap.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(encodeLayout(laurelgap())),
+  }
+}
+const laurel = withLaurel ? await laurelFile() : undefined
 const out = join(root, 'output', 'stress', label)
 mkdirSync(out, { recursive: true })
 
@@ -81,6 +115,7 @@ const report = {
   url,
   headless,
   phases,
+  quality: option('quality', 'default'),
   checks: [],
   samples: [],
   laps: {},
@@ -118,7 +153,31 @@ function instrument() {
     VertexArray: 'vertexArrays',
     Query: 'queries',
   }
-  const state = { live, contexts: 0, lost: 0, restored: 0, renderer: '' }
+  // Running totals of draw calls and triangles, counted as three's renderer.info counts them.
+  const draws = { calls: 0, triangles: 0 }
+  const state = { live, draws, contexts: 0, lost: 0, restored: 0, renderer: '' }
+  const gl2 = window.WebGL2RenderingContext?.prototype
+  const count = (mode, n, instances) => {
+    draws.calls++
+    // 4 is TRIANGLES, 5 a strip and 6 a fan.
+    if (mode === 4) draws.triangles += (n / 3) * instances
+    else if (mode === 5 || mode === 6) draws.triangles += (n - 2) * instances
+  }
+  for (const [name, read] of gl2
+    ? [
+        ['drawArrays', (a) => [a[0], a[2], 1]],
+        ['drawElements', (a) => [a[0], a[1], 1]],
+        ['drawArraysInstanced', (a) => [a[0], a[2], a[3]]],
+        ['drawElementsInstanced', (a) => [a[0], a[1], a[4]]],
+        ['drawRangeElements', (a) => [a[0], a[3], 1]],
+      ]
+    : []) {
+    const draw = gl2[name]
+    gl2[name] = function (...a) {
+      count(...read(a))
+      return draw.apply(this, a)
+    }
+  }
   for (const proto of [window.WebGL2RenderingContext?.prototype].filter(Boolean)) {
     for (const [kind, key] of Object.entries(pairs)) {
       live[key] = 0
@@ -211,7 +270,7 @@ const modal = page.locator('#modal[open]')
 const probeBuild = async () => page.evaluate(() => Boolean(window.trestle))
 
 /** Frame intervals from requestAnimationFrame, plus heap and live WebGL objects. */
-async function sample(tag) {
+async function sample(tag, { collect = false } = {}) {
   const frames = await page.evaluate(async () => {
     const tick = () => new Promise(requestAnimationFrame)
     for (let i = 0; i < 10; i++) await tick()
@@ -226,6 +285,7 @@ async function sample(tag) {
     const mean = gaps.reduce((s, n) => s + n, 0) / gaps.length
     return {
       fps: Number((1000 / mean).toFixed(1)),
+      medianFps: Number((1000 / gaps[Math.floor(gaps.length / 2)]).toFixed(1)),
       p95Ms: Number(gaps[Math.floor(gaps.length * 0.95)].toFixed(1)),
       worstMs: Number(gaps.at(-1).toFixed(1)),
     }
@@ -233,6 +293,8 @@ async function sample(tag) {
   const gl = await page.evaluate(() => ({ ...window.__stress.live, lost: window.__stress.lost }))
   let heapMB
   if (cdp) {
+    // Without this a heap reading says as much about the collector's timing as about the game.
+    if (collect) await cdp.send('HeapProfiler.collectGarbage')
     const { metrics } = await cdp.send('Performance.getMetrics')
     const used = metrics.find((m) => m.name === 'JSHeapUsedSize')?.value
     heapMB = used ? Number((used / 2 ** 20).toFixed(1)) : undefined
@@ -287,6 +349,76 @@ async function openCard(selector, name) {
   const run = page.getByRole('button', { name: 'Run trains' })
   if (await run.isVisible().catch(() => false)) await tap(run)
 }
+
+/** Open Laurel Gap from its card, or import it where the gallery does not list it yet. */
+async function openLaurelGap() {
+  await tap(page.getByRole('button', { name: 'Layouts', exact: true }))
+  await modal.waitFor()
+  const card = page.locator('[data-choice=builtin][data-id="laurelgap"]')
+  const listed = await card.count()
+  if (listed) await tap(card)
+  else await page.locator('body > input[type=file]').setInputFiles(laurel)
+  const discard = page.locator('[data-collection=guard] [data-choice=discard]')
+  await discard.waitFor({ timeout: 2500 }).then(
+    () => tap(discard),
+    () => {},
+  )
+  await page.locator('#world').filter({ hasText: 'Laurel Gap' }).waitFor({ timeout: 90000 })
+  await modal.waitFor({ state: 'hidden', timeout: 90000 })
+  const run = page.getByRole('button', { name: 'Run trains' })
+  if (await run.isVisible().catch(() => false)) await tap(run)
+}
+const openLayout = (id, name) =>
+  id === 'laurelgap' ? openLaurelGap() : openCard(`[data-choice=builtin][data-id="${id}"]`, name)
+
+/** Choose a graphics quality in Picture settings, as a player does. */
+async function setQuality(level) {
+  await tap(page.getByRole('button', { name: 'Menu', exact: true }))
+  await tap(page.locator('#popover [data-action=settings]'))
+  await tap(page.locator(`[data-action=level-${level}]`))
+  await tap(page.locator('[data-action=close]').last())
+  await page.locator(`[data-action=level-${level}]`).waitFor({ state: 'hidden' })
+}
+
+/** Put a train on the controller, by its place in the layout's list. */
+async function drive(index) {
+  await tap(page.locator('[data-action=dispatch]'))
+  await tap(page.locator(`#popover [data-action="train-${index}"]`))
+}
+
+/** Wait until detail files have loaded: live objects unchanged for five seconds in a row. */
+async function settle() {
+  const read = () => page.evaluate(() => JSON.stringify(window.__stress.live))
+  let last = await read()
+  let same = 0
+  for (let i = 0; i < 90 && same < 5; i++) {
+    await after(1000)
+    const now = await read()
+    same = now === last ? same + 1 : 0
+    last = now
+  }
+  return JSON.parse(last)
+}
+
+/** The median draw calls and triangles of fifteen pictures, shadow and lens passes included. */
+const drawCost = () =>
+  page.evaluate(async () => {
+    const tick = () => new Promise(requestAnimationFrame)
+    await tick()
+    const { draws } = window.__stress
+    let { calls, triangles } = draws
+    const c = []
+    const t = []
+    for (let i = 0; i < 15; i++) {
+      await tick()
+      c.push(draws.calls - calls)
+      t.push(draws.triangles - triangles)
+      ;({ calls, triangles } = draws)
+    }
+    const mid = (list) => list.sort((a, b) => a - b)[7]
+    const canvas = document.querySelector('#railway')
+    return { calls: mid(c), triangles: Math.round(mid(t)), pixels: [canvas.width, canvas.height] }
+  })
 
 /** Decode a PNG in a scratch page and return its mean luminance and dark share. */
 async function brightness(buffer) {
@@ -626,11 +758,8 @@ try {
   // ---------------------------------------------------------------- library and save
   if (phases.includes('library') || phases.includes('save')) {
     report.phase = 'library'
-    for (const [id, name] of [
-      ['wintertal', 'Wintertal'],
-      ['lichtensee', 'Lichtensee'],
-    ]) {
-      await openCard(`[data-choice=builtin][data-id="${id}"]`, name)
+    for (const [id, name] of tables) {
+      await openLayout(id, name)
       await page.waitForFunction(
         () => Number(document.querySelector('#speed').textContent) > 0,
         null,
@@ -703,10 +832,6 @@ try {
   // has gone? Each switch compares a burst of captures with the settled old and new tables.
   if (phases.includes('stale')) {
     report.phase = 'stale'
-    const layouts = [
-      ['wintertal', 'Wintertal'],
-      ['lichtensee', 'Lichtensee'],
-    ]
     await openCard('[data-choice=builtin][data-id="lichtensee"]', 'Lichtensee')
     // Hide the controls so only the railway is compared.
     await page.keyboard.press('h')
@@ -714,7 +839,7 @@ try {
     const switches = Math.max(4, Math.min(cycles, 8))
     const stale = []
     for (let i = 0; i < switches; i++) {
-      const [id, name] = layouts[i % 2]
+      const [id, name] = tables[i % tables.length]
       const before = await thumb(await page.screenshot({ type: 'jpeg', quality: 60 }), 'jpeg')
       await page.keyboard.press('h')
       await tap(page.getByRole('button', { name: 'Layouts', exact: true }))
@@ -729,7 +854,11 @@ try {
         cdp.on('Page.screencastFrame', onFrame)
         await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, everyNthFrame: 1 })
       }
-      await tap(page.locator(`[data-choice=builtin][data-id="${id}"]`))
+      const card = page.locator(`[data-choice=builtin][data-id="${id}"]`)
+      // An imported layout has no card; its file goes to the dialog that is already open.
+      if (id === 'laurelgap' && !(await card.count()))
+        await page.locator('body > input[type=file]').setInputFiles(laurel)
+      else await tap(card)
       const burst = []
       const t0 = Date.now()
       let closedAt = 0
@@ -790,14 +919,10 @@ try {
   // ---------------------------------------------------------------- churn
   if (phases.includes('churn')) {
     report.phase = 'churn'
-    const layouts = [
-      ['wintertal', 'Wintertal'],
-      ['lichtensee', 'Lichtensee'],
-    ]
     // The first visit to each layout and camera builds lasting resources (the cab, the
     // trackside and close-up rigs), so measure growth from a warmed-up table.
-    for (const [id, name] of [...layouts, ...layouts]) {
-      await openCard(`[data-choice=builtin][data-id="${id}"]`, name)
+    for (const [id, name] of [...tables, ...tables]) {
+      await openLayout(id, name)
       for (const key of ['2', '3', '4', '5', '1']) {
         await page.keyboard.press(key)
         await after(500)
@@ -806,8 +931,8 @@ try {
     await after(4000)
     const base = await sample('churn-start')
     for (let i = 0; i < cycles; i++) {
-      const [id, name] = layouts[i % 2]
-      await openCard(`[data-choice=builtin][data-id="${id}"]`, name)
+      const [id, name] = tables[i % tables.length]
+      await openLayout(id, name)
       for (const key of ['2', '3', '4', '5', '1']) {
         await page.keyboard.press(key)
         await after(500)
@@ -841,14 +966,23 @@ try {
   if (phases.includes('run')) {
     report.phase = 'run'
     const probe = await probeBuild()
-    for (const [id, name] of [
-      ['lichtensee', 'Lichtensee'],
-      ['wintertal', 'Wintertal'],
-    ]) {
-      await openCard(`[data-choice=builtin][data-id="${id}"]`, name)
+    if (quality) await setQuality(quality)
+    // Each starting layout runs once. Laurel Gap runs once behind each of its two trains.
+    const runs = tables.flatMap(([id, name]) =>
+      id === 'laurelgap'
+        ? [
+            [id, name, 0, 'laurelgap-passenger'],
+            [id, name, 1, 'laurelgap-coal'],
+          ]
+        : [[id, name, undefined, id]],
+    )
+    for (const [id, name, train, key] of runs) {
+      await openLayout(id, name)
+      if (train !== undefined) await drive(train)
       const t0 = Date.now()
-      let still = 0
-      let lastPos
+      const stills = new Map()
+      let stalled = false
+      let standing = 0
       const laps = []
       const views = camera ? [camera] : ['1', '2', '3', '4', '5']
       let n = 0
@@ -858,7 +992,7 @@ try {
         const kmh = Number(await page.locator('#speed').textContent())
         const text = await lostText()
         if (text) {
-          ok(false, `${name}: graphics lost during the run`, { text })
+          ok(false, `${key}: graphics lost during the run`, { text })
           break
         }
         if (probe) {
@@ -867,6 +1001,8 @@ try {
             const ids = new Set(g.layout.network.tracks.map((t) => t.id))
             return {
               clock: g.clock,
+              now: performance.now(),
+              active: g.active,
               trains: g.layout.trains.map((t) => ({
                 id: t.id,
                 track: t.cursor.track,
@@ -878,52 +1014,199 @@ try {
               })),
             }
           })
-          for (const t of state.trains)
-            if (!t.onTrack) ok(false, `${name}: ${t.id} left the network`, t)
-          const active = state.trains[0]
-          const pos = `${active.track}:${active.s.toFixed(1)}`
-          if (pos === lastPos && active.throttle > 0) still++
-          else still = 0
-          if (lastPos && active.track === laps.at(-1)?.track && pos !== lastPos) {
-            /* same track, still moving */
+          // Every train under power has to move, not only the one on the controller.
+          for (const t of state.trains) {
+            if (!t.onTrack) ok(false, `${key}: ${t.id} left the network`, t)
+            const pos = `${t.track}:${t.s.toFixed(1)}`
+            const was = stills.get(t.id)
+            const count = was?.pos === pos && t.throttle > 0 ? was.count + 1 : 0
+            stills.set(t.id, { pos, count })
+            if (count >= 4) stalled = true
           }
+          const active = state.trains.find((t) => t.id === state.active) ?? state.trains[0]
           if (!laps.length || laps.at(-1).track !== active.track)
             laps.push({ track: active.track, clock: Number(state.clock.toFixed(1)) })
-          lastPos = pos
           report.samples.push({
             t: Math.round((Date.now() - started) / 1000),
-            tag: `run-${id}`,
+            tag: `run-${key}`,
             kmh,
             clock: state.clock,
+            now: state.now,
             trains: state.trains,
           })
         } else {
-          still = kmh === 0 ? still + 1 : 0
-          report.samples.push({ t: Math.round((Date.now() - started) / 1000), tag: `run-${id}`, kmh })
+          standing = kmh === 0 ? standing + 1 : 0
+          if (standing >= 4) stalled = true
+          report.samples.push({
+            t: Math.round((Date.now() - started) / 1000),
+            tag: `run-${key}`,
+            kmh,
+          })
         }
-        if (still >= 4) {
-          ok(false, `${name}: the train stood still for a minute under power`)
-          await shot(`run-${id}-stall`)
+        if (stalled) {
+          ok(false, `${key}: a train stood still for a minute under power`)
+          await shot(`run-${key}-stall`)
           break
         }
-        if (n % 8 === 0) await sample(`run-${id}-${Math.round((Date.now() - t0) / 60000)}min`)
+        if (n % 8 === 0) await sample(`run-${key}-${Math.round((Date.now() - t0) / 60000)}min`)
       }
-      report.laps[id] = laps
+      report.laps[key] = laps
       // Sim time against wall time shows a slowdown that frame rate alone would hide.
       if (probe) {
-        const runSamples = report.samples.filter(
-          (s) => s.tag === `run-${id}` && s.clock !== undefined,
-        )
-        const sim = runSamples.at(-1).clock - runSamples[0].clock
-        const wall = runSamples.at(-1).t - runSamples[0].t || 1
-        ok(sim / wall > 0.9, `${name}: simulation keeps pace with the clock`, {
+        const seen = report.samples.filter((s) => s.tag === `run-${key}` && s.clock !== undefined)
+        const sim = seen.at(-1).clock - seen[0].clock
+        const wall = (seen.at(-1).now - seen[0].now) / 1000 || 1
+        ok(Math.abs(sim / wall - 1) <= 0.01, `${key}: simulation is within 1 % of wall time`, {
           ratio: Number((sim / wall).toFixed(3)),
         })
       }
-      ok(still < 4, `${name}: the train ran for ${minutes} minutes without stalling`)
-      await shot(`run-${id}-end`)
-      await sample(`run-${id}-end`)
+      ok(!stalled, `${key}: every train ran for ${minutes} minutes without stalling`)
+      await shot(`run-${key}-end`)
+      await sample(`run-${key}-end`)
     }
+  }
+
+  // ---------------------------------------------------------------- q1
+  // Plan section 5.2: Laurel Gap against Wintertal in the same run. Each layout is measured from
+  // a fresh page, so neither inherits the other's live objects.
+  if (phases.includes('q1')) {
+    report.phase = 'q1'
+    const q1 = { layouts: {} }
+    report.q1 = q1
+    const views = ['follow', 'cab', 'trackside', 'overview', 'macro']
+    const look = async (i, ms = 5000) => {
+      await page.keyboard.press(String(i + 1))
+      await after(ms)
+    }
+    for (const [id, name] of [
+      ['wintertal', 'Wintertal'],
+      ['laurelgap', 'Laurel Gap'],
+    ]) {
+      await page.reload()
+      await ready()
+      if (quality) await setQuality(quality)
+      await openLayout(id, name)
+      // Pause at once, so the still counts are of the trains where the layout opens them.
+      await tap(page.getByRole('button', { name: 'Pause', exact: true }))
+      const out = { paused: {}, running: {}, fps: {} }
+      q1.layouts[id] = out
+      for (let i = 0; i < views.length; i++) await look(i, 2000)
+      out.gl = await settle()
+      for (let i = 0; i < views.length; i++) {
+        await look(i)
+        out.paused[views[i]] = await drawCost()
+        note(`${id} paused ${views[i]}: ${JSON.stringify(out.paused[views[i]])}`)
+        await shot(`q1-${id}-${views[i]}`)
+      }
+      await tap(page.getByRole('button', { name: 'Resume', exact: true }))
+      const trains = id === 'laurelgap' ? [0, 1] : [0]
+      for (const train of trains) {
+        if (trains.length > 1) await drive(train)
+        for (let i = 0; i < views.length; i++) {
+          const tag = trains.length > 1 ? `${views[i]}-train${train + 1}` : views[i]
+          await look(i)
+          // Three frame-rate windows a camera, and six draw counts as the train moves on.
+          const windows = []
+          for (let k = 0; k < 3; k++) windows.push(await sample(`${id}-${tag}-${k + 1}`))
+          const mid = (key) => windows.map((w) => w[key]).sort((a, b) => a - b)[1]
+          out.fps[tag] = { medianFps: mid('medianFps'), p95Ms: mid('p95Ms') }
+          const costs = []
+          for (let k = 0; k < 6; k++) {
+            await after(3000)
+            costs.push(await drawCost())
+          }
+          out.running[tag] = {
+            calls: Math.max(...costs.map((c) => c.calls)),
+            triangles: Math.max(...costs.map((c) => c.triangles)),
+            pixels: costs.at(-1).pixels,
+          }
+          note(`${id} ${tag}: ${JSON.stringify({ ...out.fps[tag], ...out.running[tag] })}`)
+        }
+      }
+      out.glAfter = await settle()
+    }
+
+    const wintertal = q1.layouts.wintertal
+    const gap = q1.layouts.laurelgap
+    for (const [key, limit] of [
+      ['textures', wintertal.gl.textures + 12],
+      ['buffers', Math.floor(wintertal.gl.buffers * 1.3)],
+      ['programs', wintertal.gl.programs + 8],
+    ])
+      ok(gap.gl[key] <= limit, `Laurel Gap ${key} within the limit`, {
+        wintertal: wintertal.gl[key],
+        laurelgap: gap.gl[key],
+        limit,
+      })
+    for (const state of ['paused', 'running'])
+      for (const [tag, cost] of Object.entries(gap[state])) {
+        const base = wintertal[state][tag.replace(/-train\d$/, '')]
+        for (const key of ['calls', 'triangles'])
+          ok(cost[key] <= base[key] * 1.3, `${tag} ${state} ${key} within 1.3 × Wintertal`, {
+            wintertal: base[key],
+            laurelgap: cost[key],
+            ratio: Number((cost[key] / base[key]).toFixed(2)),
+          })
+      }
+    const phone = profileName === 'phone'
+    for (const [tag, rate] of Object.entries(gap.fps)) {
+      if (phone) ok(rate.medianFps >= 45, `${tag}: median at least 45 fps on a phone`, rate)
+      else if (/^(overview|follow)/.test(tag))
+        ok(rate.medianFps >= 55 && rate.p95Ms <= 25, `${tag}: median 55 fps, p95 25 ms`, rate)
+    }
+
+    // Churn between the two, once each layout and camera has built its lasting resources.
+    await page.reload()
+    await ready()
+    if (quality) await setQuality(quality)
+    const pair = [
+      ['wintertal', 'Wintertal'],
+      ['laurelgap', 'Laurel Gap'],
+    ]
+    const visit = async (i) => {
+      const [id, name] = pair[i % 2]
+      await openLayout(id, name)
+      for (const key of ['2', '3', '4', '5', '1']) {
+        await page.keyboard.press(key)
+        await after(700)
+      }
+    }
+    for (let i = 0; i < 4; i++) await visit(i)
+    await visit(0)
+    await settle()
+    const seen = [await sample('q1-churn-0-wintertal', { collect: true })]
+    // Odd switches leave Laurel Gap on the table and even ones Wintertal.
+    for (let i = 1; i <= cycles; i++) {
+      await visit(i)
+      if (i % 4 === 1 || i % 4 === 0) {
+        await settle()
+        seen.push(await sample(`q1-churn-${i}-${pair[i % 2][0]}`, { collect: true }))
+      }
+      const text = await lostText()
+      if (text) {
+        ok(false, `graphics context lost after ${i} switches`, { text })
+        break
+      }
+    }
+    q1.churn = seen.map(({ tag, heapMB, gl }) => ({ tag, heapMB, gl }))
+    for (const [id, name] of pair) {
+      const same = seen.filter((s) => s.tag.endsWith(id))
+      const grew = Object.fromEntries(
+        ['textures', 'buffers', 'programs'].map((k) => [k, same.at(-1).gl[k] - same[0].gl[k]]),
+      )
+      ok(
+        grew.textures <= 2 && grew.buffers <= 10 && grew.programs <= 1,
+        `${name}: live WebGL objects stay flat across ${cycles} switches`,
+        grew,
+      )
+    }
+    const home = seen.filter((s) => s.tag.endsWith('wintertal'))
+    if (home[0].heapMB && home.at(-1).heapMB)
+      ok(Math.abs(home.at(-1).heapMB - home[0].heapMB) <= 10, 'heap back within 10 MB', {
+        from: home[0].heapMB,
+        to: home.at(-1).heapMB,
+        peak: Math.max(...seen.map((s) => s.heapMB)),
+      })
   }
 } catch (error) {
   ok(false, `stopped: ${error.message.split('\n')[0]}`)
