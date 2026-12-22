@@ -206,8 +206,27 @@ const EXHAUST: Style = {
   roll: 1,
   cool: 1,
   steam: 0.5,
-  smoke: [0.53, 0.5, 0.46],
+  smoke: [0.34, 0.32, 0.29],
   glow: [0, 0, 0],
+}
+/** A road diesel's exhaust: thrown up hard, dark while it works and gone soon after. */
+const TURBO: Style = {
+  start: 0.45,
+  swell: 1.5,
+  tau: 0.7,
+  creep: 0.75,
+  fadeIn: 0.02,
+  fadeOut: [0.1, 1],
+  drag: 2.2,
+  lift: 1.1,
+  liftTau: 1.5,
+  swirl: 0.4,
+  torn: 0.1,
+  roll: 2.2,
+  cool: 0.5,
+  steam: 0.42,
+  smoke: [0.05, 0.048, 0.048],
+  glow: [0.5, 0.42, 0.34],
 }
 
 const vertexShader = /* glsl */ `
@@ -558,7 +577,6 @@ const ahead = v()
 const up = v()
 const side = v()
 const spot = v()
-const vent = v()
 const jet = v()
 
 /** The body's axes in the world: toward the nose, up and to the right. */
@@ -567,6 +585,24 @@ function axes(body: Object3D) {
   ahead.setFromMatrixColumn(body.matrixWorld, 0).normalize()
   up.setFromMatrixColumn(body.matrixWorld, 1).normalize()
   side.setFromMatrixColumn(body.matrixWorld, 2).normalize()
+}
+
+/**
+ * Where an outlet is in the world and how it moves, measured from frame to frame. An engine
+ * coupled facing backwards, or on a curve, then trails its smoke the right way.
+ */
+class Outlet {
+  readonly at = v()
+  readonly motion = v()
+  private readonly last = v()
+  private known = false
+  /** Take the outlet's place this frame, already written to `at`. */
+  track(dt: number) {
+    if (this.known && dt > 0)
+      this.motion.subVectors(this.at, this.last).divideScalar(dt).clampLength(0, 40)
+    this.last.copy(this.at)
+    this.known = true
+  }
 }
 
 /** Beats a second at `speed`, from the same travel and driver radius the wheels use. */
@@ -589,11 +625,7 @@ class Steam {
   private readonly pipe?: Object3D
   private readonly rng: () => number
   private beat?: number
-  /** The stack mouth in the world now and a frame ago, and the engine's motion between. */
-  private readonly mouth = v()
-  private readonly last = v()
-  private readonly motion = v()
-  private known = false
+  private readonly mouth = new Outlet()
   private blowing = 0
   private wisp = 0
   private dribble = 0
@@ -641,12 +673,9 @@ class Steam {
     this.beat = beat
     axes(body)
     // The engine's own motion, from where its stack was a frame ago.
-    if (this.chimney) this.chimney.getWorldPosition(this.mouth)
-    else body.getWorldPosition(this.mouth)
-    if (this.known && dt > 0)
-      this.motion.subVectors(this.mouth, this.last).divideScalar(dt).clampLength(0, 40)
-    this.last.copy(this.mouth)
-    this.known = true
+    ;(this.chimney ?? body).getWorldPosition(this.mouth.at)
+    this.mouth.track(dt)
+    const { at: mouth, motion } = this.mouth
     if (dt <= 0) return
     const speed = Math.abs(run.speed)
     const throttle = clamp(run.throttle)
@@ -680,12 +709,12 @@ class Steam {
             const climb = mix(0.84 + 0.16 * this.rng(), 0.5 + 0.7 * this.rng(), fullness)
             this.stack.emit({
               at: this.scatter(
-                spot.copy(this.mouth).addScaledVector(up, 0.1).addScaledVector(this.motion, -late),
+                spot.copy(mouth).addScaledVector(up, 0.1).addScaledVector(motion, -late),
                 0.12,
               ),
               velocity: this.scatter(
                 jet
-                  .copy(this.motion)
+                  .copy(motion)
                   .multiplyScalar(0.45)
                   .addScaledVector(
                     up,
@@ -710,10 +739,10 @@ class Steam {
         while (this.wisp >= 1) {
           this.wisp--
           this.stack.emit({
-            at: spot.copy(this.mouth).addScaledVector(up, 0.2),
+            at: spot.copy(mouth).addScaledVector(up, 0.2),
             velocity: this.scatter(
               jet
-                .copy(this.motion)
+                .copy(motion)
                 .multiplyScalar(0.3)
                 .addScaledVector(up, 1.3 + 0.4 * this.rng()),
               0.2,
@@ -752,11 +781,7 @@ class Steam {
         this.whistle.emit({
           at: this.pipe.getWorldPosition(spot).addScaledVector(up, 0.08),
           velocity: this.scatter(
-            jet
-              .copy(this.motion)
-              .multiplyScalar(0.6)
-              .addScaledVector(up, 4.5)
-              .addScaledVector(ahead, 0.6),
+            jet.copy(motion).multiplyScalar(0.6).addScaledVector(up, 4.5).addScaledVector(ahead, 0.6),
             0.45,
           ),
           age: 0,
@@ -783,7 +808,7 @@ class Steam {
         at: outlet.getWorldPosition(spot).addScaledVector(side, 0.1 * out),
         velocity: this.scatter(
           jet
-            .copy(this.motion)
+            .copy(this.mouth.motion)
             .multiplyScalar(0.7)
             .addScaledVector(side, out * speed * reach)
             .addScaledVector(ahead, 1.2 + 1.4 * this.rng())
@@ -802,41 +827,58 @@ class Steam {
 }
 
 /**
- * A diesel's plume: tiny dissipating pulses from its `Exhaust` marker, or from No. 241's
- * fixed outlet on a body that has none.
+ * A diesel's plume. An engine with an `Exhaust` marker throws up a haze that darkens as it
+ * works. One without, No. 241, keeps its tiny dissipating pulses from a fixed outlet.
  */
 class Diesel {
   readonly cloud: Cloud
   private readonly outlet?: Object3D
   private readonly rng: () => number
+  private readonly pipe = new Outlet()
   private phase = 0
   private count = 0
 
   constructor(body: Object3D, rng: () => number) {
     this.rng = rng
     this.outlet = body.getObjectByName('Exhaust')
-    this.cloud = new Cloud('exhaust', DIESEL_CAP, EXHAUST, rng)
+    this.cloud = new Cloud('exhaust', DIESEL_CAP, this.outlet ? TURBO : EXHAUST, rng)
   }
 
   get clouds() {
     return [this.cloud]
   }
 
-  step(body: Object3D, dt: number, run: Working, _night: number, wind: Vector3, _fullness = 0) {
+  step(body: Object3D, dt: number, run: Working, night: number, wind: Vector3, _fullness = 0) {
     const k = clamp(Math.abs(run.speed) / 14)
-    this.cloud.strength = 0.066 + 0.13 * clamp(0.4 * run.throttle + 0.6 * k)
+    const throttle = clamp(run.throttle)
+    if (!this.outlet) this.cloud.strength = 0.066 + 0.13 * clamp(0.4 * throttle + 0.6 * k)
     this.cloud.step(dt, wind)
     this.phase += dt * (9 + 14 * k)
-    if (this.phase < 1) return
-    if (this.outlet) this.outlet.getWorldPosition(vent)
-    else {
-      body.updateWorldMatrix(true, false)
-      body.localToWorld(vent.set(...FALLBACK_OUTLET))
-    }
     axes(body)
+    const { at: vent, motion } = this.pipe
+    if (this.outlet) this.outlet.getWorldPosition(vent)
+    else body.localToWorld(vent.set(...FALLBACK_OUTLET))
+    this.pipe.track(dt)
     const life = this.cloud.fit(9 + 14 * k, 2.4)
     while (this.phase >= 1) {
       this.count++
+      if (this.outlet) {
+        this.cloud.emit({
+          at: spot.copy(vent).addScaledVector(up, 0.037 * this.phase),
+          velocity: jet
+            .copy(motion)
+            .multiplyScalar(0.5)
+            .addScaledVector(up, 2 + 4 * throttle + 0.8 * this.rng()),
+          age: 0,
+          life: life * (0.75 + 0.25 * this.rng()),
+          alpha: (0.1 + 0.42 * throttle) * (0.7 + 0.6 * this.rng()),
+          soot: clamp(0.3 + 0.6 * throttle + 0.3 * (this.rng() - 0.5)),
+          heat: 0.3 * night * throttle,
+          scale: 0.8 + 0.35 * throttle,
+        })
+        this.phase--
+        continue
+      }
       this.cloud.emit({
         at: spot.copy(vent).addScaledVector(up, 0.037 * this.phase),
         velocity: jet.set(0.55, 1.04 + 0.5 * k + 0.28 * Math.sin(this.count), 0),

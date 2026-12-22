@@ -146,6 +146,20 @@ test('the wide cab exhausts from its own Exhaust marker', async () => {
   const outlet = marker(body, 'Exhaust')
   assert.ok(first.at.distanceTo(outlet) < 0.06, `${first.at.toArray()} vs ${outlet.toArray()}`)
   weather.dispose()
+  // It idles on a thin haze and works on a dark one.
+  const haze = (throttle: number) => {
+    const board = new Weather(false)
+    for (let i = 0; i < 90; i++)
+      board.engine(car, 1 / 60, { speed: 6, throttle, travel: (i * 6) / 60 })
+    const found = live(layer(board, 'exhaust'))
+    board.dispose()
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+    return { alpha: mean(found.map((p) => p.alpha)), soot: mean(found.map((p) => p.soot)) }
+  }
+  const idle = haze(0)
+  const working = haze(1)
+  assert.ok(working.alpha > 3 * idle.alpha, `${working.alpha} against ${idle.alpha}`)
+  assert.ok(working.soot > 1.5 * idle.soot)
 })
 
 test('electric engines and cars make no smoke', async () => {
