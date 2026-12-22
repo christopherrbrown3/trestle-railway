@@ -6,6 +6,7 @@ import { validateLayout } from '../src/library/index.ts'
 import { RailGraph, stepTrains } from '../src/rail/index.ts'
 import { STOCK } from '../src/rail/types.ts'
 import { append, KINDS, LOCOMOTIVES } from '../src/ui/consist-model.ts'
+import { laurelgap } from '../src/world/laurelgap.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
@@ -16,6 +17,7 @@ test('every locomotive and car kind places and runs on all bundled and blank lay
   const boards = [
     { name: 'Lichtensee', make: lichtensee, blank: false },
     { name: 'Wintertal', make: wintertal, blank: false },
+    { name: 'Laurel Gap', make: laurelgap, blank: false },
     { name: 'Blank metre', make: () => emptyLayout('Blank metre'), blank: true },
     {
       name: 'Blank standard',
