@@ -13,7 +13,7 @@ import {
 } from '../src/rail/index.ts'
 import type { Gauge } from '../src/rail/types.ts'
 import { VehicleModel, warpZ } from '../src/stock/index.ts'
-import { joint } from '../src/stock/steam.ts'
+import { FULL_GEAR, joint, REVERSE_SECONDS } from '../src/stock/steam.ts'
 import { stockFile } from './fixtures/glb.ts'
 import { standin } from './fixtures/rig.ts'
 
@@ -26,6 +26,13 @@ const detail = await stockFile('northern-detail.glb')
 const SIDES = ['R', 'L'] as const
 const DRIVERS = ['Driver1', 'Driver2', 'Driver3', 'Driver4']
 const RADIUS = 0.889
+const CONTROLS = { direction: 1 as 1 | -1, speed: 0, throttle: 0.5, brake: false, lights: true }
+/** Mid gear as built, then the reverser thrown each way with time for the yoke to follow. */
+const GEARS: readonly [string, (model: VehicleModel) => void][] = [
+  ['mid', () => {}],
+  ['forward', (model) => model.setControls(CONTROLS, 60)],
+  ['back', (model) => model.setControls({ ...CONTROLS, direction: -1 }, 60)],
+]
 
 function node(root: Object3D, name: string) {
   const result = root.getObjectByName(name)
@@ -57,20 +64,23 @@ function poseAt(model: VehicleModel, travel: number) {
 /** The rest pose read straight from the file: lengths, guides and joints as built. */
 function restOf(source: Group, side: 'R' | 'L') {
   const at = (name: string) => node(source, name).position.clone()
-  const end = (name: string) => at(name).add(at(`${name}End`))
   return {
     axle: at('Driver2'),
     crank: at(`Crank${side}`),
     eccentric: at(`Eccentric${side}`),
     mainRod: at(`MainRod${side}End`).length(),
     crosshead: at(`Crosshead${side}`),
-    trunnion: at(`ExpansionLink${side}`),
-    union: end(`CombinationLever${side}`).sub(at(`Crosshead${side}`)),
     lengths: Object.fromEntries(
-      ['MainRod', 'EccentricRod', 'ExpansionLink', 'RadiusRod', 'CombinationLever'].map((part) => [
-        part,
-        at(`${part}${side}End`).length(),
-      ]),
+      [
+        'MainRod',
+        'EccentricRod',
+        'ExpansionLink',
+        'SwingLink',
+        'BellCrank',
+        'RadiusRod',
+        'CombinationLever',
+        'UnionLink',
+      ].map((part) => [part, at(`${part}${side}End`).length()]),
     ),
   }
 }
@@ -149,46 +159,139 @@ for (const [label, source] of sources) {
       model.dispose()
     })
 
-    test(`No. 917 (${label}) on ${gauge} gauge: the valve gear meets at every pin within 1.5 cm`, () => {
+    test(`No. 917 (${label}) on ${gauge} gauge: the valve gear meets at every pin in every gear`, () => {
       const model = new VehicleModel('northern', source)
       model.setGauge(gauge)
-      for (const side of SIDES) {
-        const rest = restOf(source, side)
-        const swing = { low: Infinity, high: -Infinity }
-        for (const travel of phases) {
-          poseAt(model, travel)
-          const at = (name: string) => inBody(model, node(model.root, name))
-          const pins: [string, Vector3, Vector3][] = [
-            ['return crank', at(`EccentricRod${side}`), at(`Eccentric${side}`)],
-            ['link foot', at(`EccentricRod${side}End`), at(`ExpansionLink${side}End`)],
-            ['die block', at(`RadiusRod${side}`), at(`ExpansionLink${side}Die`)],
-            ['lever', at(`RadiusRod${side}End`), at(`CombinationLever${side}`)],
-            [
-              'union link',
-              at(`CombinationLever${side}End`),
-              inBody(model, node(model.root, `Crosshead${side}`), rest.union),
-            ],
-          ]
-          for (const [what, a, b] of pins) within(a, b, 0.015, `${side} ${what} at ${travel}`)
-          // The links keep their lengths and the trunnion stays on the frame.
-          for (const [part, length] of Object.entries(rest.lengths)) {
-            const span = at(`${part}${side}End`).distanceTo(at(`${part}${side}`))
-            assert.ok(Math.abs(span - length) < 0.001, `${side} ${part} length`)
+      for (const [gear, throwTo] of GEARS) {
+        throwTo(model)
+        for (const side of SIDES) {
+          const rest = restOf(source, side)
+          const swing = { low: Infinity, high: -Infinity }
+          for (const travel of phases) {
+            poseAt(model, travel)
+            const at = (name: string) => inBody(model, node(model.root, name))
+            const flat = (name: string) => at(name).setZ(0)
+            const pins: [string, Vector3, Vector3][] = [
+              ['return crank', at(`EccentricRod${side}`), at(`Eccentric${side}`)],
+              ['link foot', flat(`EccentricRod${side}End`), flat(`ExpansionLink${side}End`)],
+              ['yoke hanger', flat(`SwingLink${side}`), flat('ReverseYokeHanger')],
+              ['middle pin', at(`SwingLink${side}End`), at(`ExpansionLink${side}Die`)],
+              ['bell crank', at(`ExpansionLink${side}`), at(`BellCrank${side}In`)],
+              ['radius rod', flat(`RadiusRod${side}`), flat(`BellCrank${side}End`)],
+              ['lever', at(`RadiusRod${side}End`), at(`CombinationLever${side}`)],
+              ['valve stem', flat(`CombinationLever${side}Pin`), flat(`ValveStem${side}`)],
+              ['union link', at(`CombinationLever${side}End`), at(`UnionLink${side}End`)],
+              ['wrist', flat(`UnionLink${side}`), flat(`Crosshead${side}`)],
+              ['reach rod', at('ReachRod'), at('ReverseYokeEnd')],
+            ]
+            for (const [what, a, b] of pins)
+              within(a, b, 0.001, `${gear} ${side} ${what} at ${travel}`)
+            // The links keep their lengths, and the frame's own pivots stay on the frame.
+            for (const [part, length] of Object.entries(rest.lengths)) {
+              const span = at(`${part}${side}End`).distanceTo(at(`${part}${side}`))
+              assert.ok(Math.abs(span - length) < 0.001, `${side} ${part} length`)
+            }
+            for (const name of [`BellCrank${side}`, 'ReverseYoke'])
+              within(flat(name), node(source, name).position.clone().setZ(0), 1e-9, name)
+            // The valve stem slides level in its guide and the reach rod's far end keeps its height.
+            const stem = node(source, `ValveStem${side}`).position
+            assert.ok(Math.abs(at(`ValveStem${side}`).y - stem.y) < 1e-9)
+            const link = node(model.root, `ExpansionLink${side}`).rotation.z
+            swing.low = Math.min(swing.low, link)
+            swing.high = Math.max(swing.high, link)
           }
-          const trunnion = at(`ExpansionLink${side}`)
-          assert.ok(Math.abs(trunnion.x - rest.trunnion.x) < 1e-9)
-          assert.ok(Math.abs(trunnion.y - rest.trunnion.y) < 1e-9)
-          const link = node(model.root, `ExpansionLink${side}`).rotation.z
-          swing.low = Math.min(swing.low, link)
-          swing.high = Math.max(swing.high, link)
+          // The return crank really rocks the link, rather than holding it still.
+          assert.ok(swing.high - swing.low > 0.2, `${side} link swings ${swing.high - swing.low}`)
         }
-        // The return crank really rocks the link, rather than holding it still.
-        assert.ok(swing.high - swing.low > 0.2, `${side} link swings ${swing.high - swing.low}`)
       }
       model.dispose()
     })
   }
 }
+
+/** One full turn of the valve stem on a side, sampled each degree of the drivers' forward roll. */
+function valveTurn(model: VehicleModel, side: 'R' | 'L') {
+  return Array.from({ length: 360 }, (_, i) => {
+    poseAt(model, (i / 360) * 2 * Math.PI * RADIUS)
+    return node(model.root, `ValveStem${side}`).position.x
+  })
+}
+
+test('the reverser throws the yoke, and the valve gear stands differently in forward and back gear', () => {
+  const model = new VehicleModel('northern', base)
+  const stands = (direction: 1 | -1) => {
+    model.setControls({ ...CONTROLS, direction }, 60)
+    poseAt(model, 0.35)
+    const at = (name: string) => inBody(model, node(model.root, name))
+    return {
+      yoke: node(model.root, 'ReverseYoke').rotation.z,
+      hanger: at('ReverseYokeHanger'),
+      reach: at('ReachRod'),
+      bell: SIDES.map((side) => node(model.root, `BellCrank${side}`).rotation.z),
+      stem: SIDES.map((side) => at(`ValveStem${side}`).x),
+    }
+  }
+  const ahead = stands(1)
+  const back = stands(-1)
+  // Forward gear leans the yoke toward the cylinders, back gear toward the cab.
+  assert.ok(Math.abs(ahead.yoke + FULL_GEAR) < 1e-9 && Math.abs(back.yoke - FULL_GEAR) < 1e-9)
+  assert.ok(ahead.hanger.x - back.hanger.x > 0.3, 'the hanger pin moves')
+  assert.ok(ahead.reach.x - back.reach.x > 0.5, 'the reach rod follows the yoke')
+  for (const i of [0, 1]) {
+    assert.ok(Math.abs(ahead.bell[i] - back.bell[i]) > 0.05, 'the bell crank stands elsewhere')
+    assert.ok(Math.abs(ahead.stem[i] - back.stem[i]) > 0.02, 'the valve stands elsewhere')
+  }
+  model.dispose()
+})
+
+test('each gear opens the leading port: the valve moves with the way the engine runs', () => {
+  const model = new VehicleModel('northern', base)
+  const travels: number[] = []
+  const leads: number[] = []
+  for (const side of SIDES)
+    for (const direction of [1, -1] as const) {
+      model.setControls({ ...CONTROLS, direction }, 60)
+      const turn = valveTurn(model, side)
+      // The front dead centre: the right pin starts there and the left follows a quarter later.
+      const front = side === 'R' ? 0 : 90
+      const near = (degrees: number) => turn[(front + degrees * direction + 720) % 360]
+      // Inside admission: at front dead centre the valve is still moving forward to open the
+      // front port wider, whichever way the wheels turn.
+      assert.ok(near(4) - near(-4) > 0.005, `${side} ${direction}: ${near(4) - near(-4)}`)
+      travels.push(Math.max(...turn) - Math.min(...turn))
+      leads.push(near(0))
+    }
+  // The class J's valves travel 8.5 in at full gear. Back gear gives less, as built here.
+  assert.ok(travels[0] > 0.2 && travels[0] < 0.225, `forward travel ${travels[0]}`)
+  assert.ok(travels[1] > 0.14 && travels[1] < 0.2, `back travel ${travels[1]}`)
+  assert.ok(Math.abs(travels[2] - travels[0]) < 0.001 && Math.abs(travels[3] - travels[1]) < 0.001)
+  // A Baker gear's lead hardly changes with the reverser.
+  for (const lead of leads) assert.ok(Math.abs(lead - leads[0]) < 0.02, `lead ${lead - leads[0]}`)
+  model.dispose()
+})
+
+test('the power reverse carries the yoke over in its own time, and a new engine is already in gear', () => {
+  const model = new VehicleModel('northern', base)
+  const yoke = () => node(model.root, 'ReverseYoke').rotation.z
+  assert.equal(Math.abs(yoke()), 0, 'mid gear as built')
+  model.setControls(CONTROLS, 0)
+  assert.ok(Math.abs(yoke() + FULL_GEAR) < 1e-9, 'placed in forward gear, even while paused')
+  const seen = [yoke()]
+  for (let i = 0; i < 40; i++) {
+    model.setControls({ ...CONTROLS, direction: -1 }, REVERSE_SECONDS / 32)
+    seen.push(yoke())
+  }
+  for (let i = 1; i < seen.length; i++) {
+    assert.ok(seen[i] >= seen[i - 1], 'never turns back')
+    assert.ok(seen[i] - seen[i - 1] < FULL_GEAR / 10, 'never jumps')
+  }
+  assert.ok(Math.abs(seen[16]) < 1e-9, 'mid gear halfway')
+  assert.ok(Math.abs(seen[40] - FULL_GEAR) < 1e-9)
+  // A paused railway holds the yoke where it is.
+  model.setControls(CONTROLS, 0)
+  assert.equal(yoke(), seen[40])
+  model.dispose()
+})
 
 test('the right-hand crank leads the left by a quarter turn, as built', () => {
   const model = new VehicleModel('northern', base)
@@ -218,8 +321,12 @@ test('the rest pose of the file is the solved pose at no travel', () => {
       'Crosshead',
       'EccentricRod',
       'ExpansionLink',
+      'SwingLink',
+      'BellCrank',
       'RadiusRod',
       'CombinationLever',
+      'ValveStem',
+      'UnionLink',
     ]) {
       const posed = node(model.root, `${part}${side}`)
       const built = node(base, `${part}${side}`)

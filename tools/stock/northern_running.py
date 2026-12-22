@@ -5,10 +5,10 @@ from mathutils import Vector
 from chassis import CAST
 from geometry import (
     X, Y, Z, ALLOY, NICKEL, STEEL, box, disk, loft, marker, panel, part,
-    pipe, place, revolve, rod,
+    pipe, place, plate, revolve, rod,
 )
 from northern_parts import (
-    BRASS, EDGE, IRON, JET, SILVER, TRIM, angles, bolt, lod, rail,
+    BRASS, EDGE, IRON, JET, SILVER, TRIM, angles, bolt, lod, outline, rail,
     slab, studs, tube,
 )
 
@@ -160,17 +160,19 @@ def truck(pivot, spacing, radius=0.457, count=2, end="Front"):
     # The stock exporter mirrors the entire FrontBogie hierarchy onto the rear.
     name = end+("Bogie" if end=="Front" else "Truck")
     span = (count-1)*spacing
+    # At distance a plain disc can ride on its truck. The engine's wheelsets are plain
+    # turned work below the full level, whose roll does not show, so they ride there too.
+    # Keep each axle pivot for a seamless switch back to independently rolling wheels.
+    roll = lod.near if end=="Front" else lod.full
     with part(name,(pivot,0,0)):
         suspension(span,spacing,count,radius,end)
         for i in range(count):
             p = (span/2-i*spacing,radius,0)
-            # At distance a plain disc can ride on its truck. Keep each axle
-            # pivot for a seamless switch back to independently rolling wheels.
-            if not lod.near:
+            if not roll:
                 with place(p):
                     axle(radius)
             with part(end+"Axle"+"ABC"[i],p,name):
-                if lod.near:
+                if roll:
                     axle(radius)
 
 
@@ -281,10 +283,12 @@ def joint(a, b, length_a, length_b):
     return a+along*u+sqrt(length_a**2-along**2)*Vector((-u.y,u.x,0))
 
 
-def link(name, a, b, s, width, depth, start_radius, end_radius):
+def link(name, a, b, s, width, depth, start_radius, end_radius, pin=None):
     delta = b-a
     with part(name,a,"Body"):
         marker((name,name+"End"),delta)
+        if pin is not None:
+            marker((name,name+"Pin"),pin-a)
         # The two far valve-gear draws go to the sliding crossheads instead.
         if not lod.near and not name.startswith("MainRod"):
             return
@@ -293,44 +297,108 @@ def link(name, a, b, s, width, depth, start_radius, end_radius):
             web((0,0,0),p,width,depth)
             bearing((0,0,0),start_radius,depth*1.17,6 if width>0.15 else 0)
             bearing(p,end_radius,depth*1.13)
-            if name.startswith("CombinationLever"):
-                # Clevis and valve cross-pin, visible above the spindle guide.
-                pin = p*0.157
-                rail(pin-Z*0.173,pin+Z*0.017,0.034,EDGE)
-                bearing(pin,0.057,0.084)
+            if pin is not None:
+                # Clevis and valve cross-pin, carried by the valve stem's crosshead.
+                q = Vector((s*(pin.x-a.x),pin.y-a.y,0))
+                rail(q-Z*0.173,q+Z*0.017,0.034,EDGE)
+                bearing(q,0.057,0.084)
                 if lod.full:
                     for t in (-1,1):
-                        web(pin+Z*0.047+X*0.025*t,p*0.73+Z*0.047+X*0.019*t,
+                        web(q+Z*0.047+X*0.025*t,p*0.73+Z*0.047+X*0.019*t,
                             0.016,0.011,EDGE)
 
 
+# The Baker gear, in the body's side elevation. In mid gear the yoke's hanger pin
+# lines up with the joint of the connecting link and bell crank, so the swing links
+# rock about it and the valve gets lap and lead alone. Thrown forward or back, the
+# hanger leaves that line and the bell crank adds the port opening. The yoke turns
+# about the swing links' central lower pin, which keeps the lead constant.
+YOKE = Vector((2.61,1.32,0))
+SWING = 0.44            # Hanger pin to the connecting link's middle pin
+CONNECT = 0.60          # Connecting link, bell crank joint to eccentric rod
+REACH = 0.68            # Yoke pivot to the reach rod's pin
+TIE = (-0.29,0.18)      # Bar between the yoke's legs, clear of the links at every stroke
+CRANK = Vector((3.02,1.87,0))
+DROP = 0.49             # Bell crank's hanging arm, to the radius rod
+ECCENTRIC_ROD = 1.655
+STEM = 1.602            # Valve stem centre line
+LEVER = (0.16,0.86)     # Combination lever above and below the valve stem's pin
+UNION = 0.64
+GEAR = 1.265            # Centre plane of the gear, between the yoke's legs
+OUTER = 1.33            # Plane of the eccentric rod, radius rod and combination lever
+REAR = Vector((-4.1,2.02,0))    # Reach rod's rear joint, inside the cab skirt
+
+
+def lever_rest(valve, wrist, reach):
+    """Lean the combination lever until its top meets the radius rod."""
+    up,down = LEVER
+    def points(lean):
+        foot = Vector((0,STEM-down*cos(lean),0))
+        foot.x = wrist.x+sqrt(UNION**2-(foot.y-wrist.y)**2)
+        along = Vector((sin(lean),cos(lean),0))
+        return foot,foot+down*along,foot+(up+down)*along
+    low,high = -0.7,0.7
+    for _ in range(60):
+        lean = (low+high)/2
+        if (points(lean)[2]-valve).length<reach:
+            low = lean
+        else:
+            high = lean
+    return points(low)
+
+
 def baker(side, s, axle, eccentric, wrist):
-    """Baker motion in mid gear, on the contract's existing linkage pivots.
+    """One side of the Baker motion at rest in mid gear, each link on its own pivot."""
+    out = Vector((0,0,s*OUTER))
+    mid = Vector((0,0,s*GEAR))
+    hanger = YOKE+Y*SWING
+    foot = joint(hanger,axle+eccentric-out,CONNECT,ECCENTRIC_ROD)
+    link("EccentricRod"+side,axle+eccentric,foot+out,s,0.078,0.061,0.097,0.082)
 
-    The two swing bars, gear connecting rod and aligned bell-crank pin have
-    one effective rocking axis here. ExpansionLink and Die are rig names.
-    The reach rod and reverse yoke are fixed at centre, with no sliding die.
-    """
-    pivot = Vector((2.61,1.58,s*1.33))
-    lower = joint(pivot,axle+eccentric,0.42,1.64)
-    link("EccentricRod"+side,axle+eccentric,lower,s,0.078,0.061,0.097,0.082)
     name = "ExpansionLink"+side
-    with part(name,pivot,"Body"):
-        delta = lower-pivot
+    delta = foot-hanger
+    with part(name,hanger+mid,"Body"):
         marker((name,name+"End"),delta)
-        marker((name,name+"Die"),(0,0,0))
+        marker((name,name+"Die"),delta*(SWING/CONNECT))
         if lod.near:
-            swing_bar(delta,s)
+            connecting_link(delta,s)
 
-    foot = wrist+Vector((0.63,-0.11,s*0.21))
-    top = joint(pivot,foot,2.51,1.02)
-    link("RadiusRod"+side,pivot,top,s,0.086,0.059,0.097,0.073)
-    link("CombinationLever"+side,top,foot,s,0.079,0.07,0.074,0.068)
+    name = "SwingLink"+side
+    with part(name,hanger+mid,"Body"):
+        marker((name,name+"End"),delta*(SWING/CONNECT))
+        # The middle level spends its draws on the yoke, bell cranks and reach rods.
+        if lod.full:
+            swing_links(delta*(SWING/CONNECT),s)
+
+    valve = CRANK-Y*DROP
+    name = "BellCrank"+side
+    with part(name,CRANK+mid,"Body"):
+        marker((name,name+"End"),valve-CRANK)
+        marker((name,name+"In"),hanger-CRANK)
+        if lod.near:
+            bell_crank(hanger-CRANK,s)
+
+    # The radius rod's length puts the lever upright near mid stroke.
+    top = Vector((5.11,STEM+LEVER[0],0))
+    toe,pin,top = lever_rest(valve,wrist,(top-valve).length)
+    link("RadiusRod"+side,valve+out,top+out,s,0.086,0.059,0.076,0.073)
+    link("CombinationLever"+side,top+out,toe+out,s,0.079,0.07,0.074,0.068,pin+out)
+    name = "ValveStem"+side
+    with part(name,pin+Vector((0,0,s*1.182)),"Body"):
+        if lod.full:
+            valve_stem()
+    name = "UnionLink"+side
+    with part(name,Vector((wrist.x,wrist.y,s*OUTER)),"Body"):
+        marker((name,name+"End"),toe-Vector((wrist.x,wrist.y,0)))
+        if lod.full:
+            with place((0,0,0),s*X,Y,s*Z):
+                web((0,0,0),(s*(toe.x-wrist.x),toe.y-wrist.y,0),0.081,0.068)
     if lod.near:
-        hanger(pivot,s)
+        gear_frame(s)
     else:
-        box((pivot.x,1.905,s*1.326),(0.878,0.636,0.206),IRON,CAST)
-        box((pivot.x,1.425,s*1.301),(0.41,0.453,0.085),WEB,CAST)
+        x = YOKE.x
+        box((x,1.905,s*1.326),(0.878,0.636,0.206),IRON,CAST)
+        box((x,1.425,s*1.301),(0.41,0.453,0.085),WEB,CAST)
         # Represent the lower edge of the valve gear with the hanger's return.
         # Leave the driver crank free to turn behind it.
         slab([(1.016,0.935),(2.334,1.138),(2.518,1.254),(2.518,1.342),
@@ -338,47 +406,216 @@ def baker(side, s, axle, eccentric, wrist):
         box((2.49,1.296,s*1.354),(0.108,0.072,0.089),WEB,CAST)
 
 
-def swing_bar(delta,s):
+def ease(points):
+    """Round the corners of a casting's edge up close, keeping both of its ends."""
+    pts = [Vector((*p,0)) for p in points]
+    for _ in range(2 if lod.full else 0):
+        cut = [pts[0]]
+        for a,b in zip(pts,pts[1:]):
+            cut += [a*0.75+b*0.25,a*0.25+b*0.75]
+        pts = [*cut,pts[-1]]
+    return [(p.x,p.y) for p in pts]
+
+
+def taper(a, b, wide, narrow, depth, color=NICKEL):
+    """Forged arm drawn down from its hub, with a milled channel on its outer face."""
+    a,b = Vector(a),Vector(b)
+    length = (b-a).length
+    u = (b-a).normalized()
+    with place(a,u,Z.cross(u),Z):
+        slab([(0,wide),(length,narrow),(length,-narrow),(0,-wide)],-depth,depth,color,"Alloy")
+        if lod.full:
+            start,end = 0.075,length-0.068
+            if end-start<0.1:
+                return
+            w,v = wide*0.52,narrow*0.52
+            rim = [(start,w),(end,v),(end,-v),(start,-w)]
+            plate([(x,y,depth+0.0012) for x,y in outline(rim)],FLUTE,"Alloy")
+            for t in (-1,1):
+                rail((start,t*w,depth),(end,t*v,depth),0.0045,SILVER)
+
+
+def pin_cap(x, y, z, r, color=TRIM, finish=CAST, head=NICKEL):
+    """Collar and hexagon head on a pin's outer end."""
+    profile = [(0,r),(0.011,r),(0.016,r*0.9)] if lod.full else [(0,r),(0.016,r)]
+    revolve((x,y,z),profile,color,finish,lod(18,8,6))
+    bolt(x,y,z+0.016,r*0.5,head,finish)
+
+
+def connecting_link(delta, s):
+    """The gear connecting rod: bell crank above, swing links between, eccentric rod below."""
     with place((0,0,0),s*X,Y,s*Z):
         p = Vector((delta.x*s,delta.y,0))
-        mid = p*0.6
-        # Hooked bottom of the J-link, pin shared with the eccentric rod.
-        contour = [(-0.048,0),(0.044,0),(0.046,-0.197),
-                   (0.10,-0.333),(0.066,-0.44),(-0.026,-0.448),
-                   (-0.06,-0.394),(0.004,-0.341),(-0.051,-0.224)]
-        v = p.normalized()
-        with place((0,0,0),Z.cross(v),-v,Z):
-            slab([(x*s,y) for x,y in contour],-0.112,-0.052,NICKEL,"Alloy")
-        for z in (-0.149,0.063):
-            web(Z*z,mid+Z*z,0.067,0.037,NICKEL)
-        bearing(mid+Z*0.061,0.067,0.072)
-        rail(p-Z*0.118,p+Z*0.06,0.045,EDGE)
-        bearing((0,0,0.045),0.087,0.09)
+        m = p*(SWING/CONNECT)
+        web((0,0,0),p,0.068,0.034,NICKEL)
+        n = lod(18,8,6)
+        for q,r in ((Vector(),0.047),(m,0.048),(p,0.057)):
+            revolve(q,[(-0.019,r),(0.019,r)],SILVER,"Alloy",n)
+        # The lower pin reaches out to the eccentric rod's bearing.
+        rail(p-Z*0.026,p+Z*0.05,0.036,EDGE)
 
 
-def hanger(pivot,s):
-    with place((pivot.x,pivot.y,0),X*s,Y,Z*s):
-        # Fixed hanger, U-shaped reversing yoke, reach rod and forward rocker.
-        box((0,0.474,1.09),(1.21,0.167,0.53),JET,CAST)
-        for u in (-0.361,0.406):
-            rail((u*s,0.486,1.23),(u*s,0.034,1.23),0.067,IRON,CAST)
-            rail((u*s,0.06,1.23),(0,0,1.23),0.065,WEB,CAST)
-        slab([(s*x,y) for x,y in [(-0.464,0.492),(-0.392,-0.047),(-0.29,-0.04),
-              (-0.255,0.237),(0.31,0.34),(0.326,0.01),(0.46,0.01),
-              (0.502,0.492)]],1.103,1.207,IRON,CAST)
-        for z in (1.108,1.427):
-            tube([(-0.362*s,0.04,z),(-0.184*s,0.085,z),
-                  (0,0.30,z),(0.218*s,0.49,z)],0.047,WEB,CAST)
-            rail((0,0,z),(0,0.31,z),0.043,WEB,CAST)
-        rail((0,0.29,1.11),(0,0.29,1.428),0.059,WEB,CAST)
-        rail((0.22*s,0.485,1.41),(-3.56*s,0.438,1.41),0.029,EDGE,CAST)
-        slab([(s*x,y) for x,y in [(0,-0.047),(0.373,-0.049),(0.457,0.014),
-             (0.448,0.311),(0.337,0.302),(0.31,0.093),(0.031,0.063)]],
-             1.224,1.28,EDGE,CAST)
-        for u,v,z in ((0.395,0.052,1.30),(0.401,0.291,1.30),(-0.355,0.047,1.46),
-                      (0.003,0.284,1.46),(0.204,0.469,1.46)):
-            revolve((u*s,v,z-0.074),[(0,0.075),(0.092,0.068)],TRIM,CAST,lod(16,8,6))
-            bolt(u*s,v,z+0.019,0.038,NICKEL,CAST)
+def swing_links(delta, s):
+    """Paired links hung from the yoke, one on each face of the connecting link."""
+    with place((0,0,0),s*X,Y,s*Z):
+        p = Vector((delta.x*s,delta.y,0))
+        for t in (-1,1):
+            web(Z*0.055*t,p+Z*0.055*t,0.05,0.023,SILVER)
+            for q in (Vector(),p):
+                revolve(q+Z*0.055*t,[(-0.014,0.044),(0.014,0.044)],SILVER,"Alloy",18)
+        rail(p-Z*0.078,p+Z*0.078,0.026,EDGE)
+        pin_cap(p.x,p.y,0.069,0.034,TRIM,"Alloy")
+
+
+def bell_crank(joint_pin, s):
+    """Forked arm back to the connecting link and a long arm hanging to the radius rod."""
+    with place((0,0,0),s*X,Y,s*Z):
+        p = Vector((joint_pin.x*s,joint_pin.y,0))
+        v = Vector((0,-DROP,0))
+        n = lod(24,8,6)
+        # Without their bosses the middle level's arms run on to the same ends.
+        taper((0,0,0),v if lod.full else v*1.118,0.052,0.036,0.024)
+        # The fork's cheeks run on from the arm, astride the connecting link's head.
+        taper((0,0,0),p*0.72,0.052,0.039,0.0215)
+        for t in (-1,1):
+            taper(p*0.56+Z*0.029*t,p*(1 if lod.full else 1.09)+Z*0.029*t,0.043,0.032,0.0072)
+            if lod.full:
+                revolve(p+Z*0.029*t,[(-0.009,0.043),(0.009,0.043)],SILVER,"Alloy",18)
+        if lod.full:
+            rod(p-Z*0.0405,p+Z*0.0405,0.025,EDGE,"Alloy",18)
+        revolve((0,0,0),[(-0.057,0.066),(0.057,0.066)],SILVER,"Alloy",n)
+        if lod.full:
+            # The radius rod's bearing hides the outer end of its pin.
+            revolve(v,[(-0.026,0.058),(0.03,0.058)],SILVER,"Alloy",n)
+            rail(v-Z*0.04,v+Z*0.05,0.034,EDGE)
+            for q in (Vector((0.045*s,0.052,0)),v+Vector((0,-0.056,0))):
+                box(q,(0.026,0.022,0.03),EDGE,"Alloy",0.006,1)
+
+
+def yoke_leg(s, z, outer):
+    """Cast A-frame leg: a post from foot to pins and two stays back to the tie bar."""
+    top = REACH if outer else SWING
+    edge = [(0.047,0),(0.034,0.16),(0.036,0.32),(0.048,SWING)]
+    if outer:
+        edge += [(0.032,0.55),(0.041,REACH)]
+    edge = ease(edge)
+    crown = [(0.027,top+0.043),(-0.027,top+0.043)]
+    foot = [(-0.03,-0.045),(0.03,-0.045)]
+    pts = edge+crown+[(-x,y) for x,y in edge[::-1]]+foot
+    slab([(x*s,y) for x,y in pts],z-0.018,z+0.018,WEB,CAST)
+    if outer or lod.full:
+        # Slimmer than the post, and buried in its bosses at both ends.
+        for y,wide in ((0,0.036),(SWING,0.039)):
+            a,b = Vector((0,y,0)),Vector((TIE[0]*s,TIE[1],0))
+            u = (b-a).normalized()
+            v = Z.cross(u)
+            slab([(p.x,p.y) for p in (a+v*wide,b+v*0.022,b-v*0.022,a-v*wide)],
+                 z-0.013,z+0.013,WEB,CAST)
+    if not (outer or lod.full):
+        return
+    n = lod(24,8,6)
+    # The bracket hides the outer foot at a distance.
+    for y,r in (*(((0,0.054),) if lod.full else ()),(SWING,0.056),
+                *(((REACH,0.05),) if outer else ())):
+        revolve((0,y,z),[(-0.021,r),(0.021,r)],TRIM,CAST,n)
+    revolve((TIE[0]*s,TIE[1],z-0.021),[(0,0.037),(0.042,0.037)],TRIM,CAST,n)
+    if lod.full:
+        # Raised rib down the middle of the casting, on the face that shows.
+        rib = [(0.014,0.066),(0.012,0.373),(-0.012,0.373),(-0.014,0.066)]
+        slab([(x*s,y) for x,y in rib],z+0.017,z+0.024,TRIM,CAST)
+        if outer:
+            slab([(x*s,y) for x,y in ((0.012,0.509),(0.01,0.619),(-0.01,0.619),
+                                      (-0.012,0.509))],z+0.017,z+0.024,TRIM,CAST)
+            bolt(TIE[0]*s,TIE[1],z+0.021,0.02,EDGE,CAST)
+
+
+def reverse_gear():
+    """Both reverse yokes and reach rods. The reverser throws the two sides together, so
+    each pair is one centre-line part, and its Chassis finish follows the rails."""
+    pin = Vector((0,REACH,0))
+    with part("ReverseYoke",YOKE,"Body"):
+        marker(("ReverseYoke","ReverseYokeHanger"),(0,SWING,0))
+        marker(("ReverseYoke","ReverseYokeEnd"),pin)
+        if lod.near:
+            for s in (-1,1):
+                with place((0,0,0),s*X,Y,s*Z):
+                    yoke_leg(s,GEAR+0.145,True)
+                    yoke_leg(s,GEAR-0.145,False)
+                    rail((TIE[0]*s,TIE[1],GEAR-0.145),(TIE[0]*s,TIE[1],GEAR+0.145),
+                         0.024,WEB,CAST)
+                    # The hanger pin is in two halves, clear of the bell crank's fork.
+                    for t in ((-1,1) if lod.full else (1,)):
+                        rail((0,SWING,GEAR+t*0.046),(0,SWING,GEAR+t*0.16),0.029,EDGE,CAST)
+                    pin_cap(0,SWING,GEAR+0.166,0.041)
+    with part("ReachRod",YOKE+pin,"Body"):
+        end = REAR-YOKE-pin
+        marker(("ReachRod","ReachRodEnd"),end)
+        if lod.near:
+            for s in (-1,1):
+                with place((0,0,0),s*X,Y,s*Z):
+                    z = GEAR+0.145
+                    for t in (-1,1):
+                        box((-0.055*s,0,z+t*0.029),(0.19,0.068,0.011),EDGE,CAST,
+                            r=0.03 if lod.full else 0,n=5)
+                    box((-0.13*s,0,z),(0.074,0.062,0.059),EDGE,CAST)
+                    if lod.full:
+                        with place((-0.166*s,0,z),Z*s,Y,-X*s):
+                            revolve((0,0,0),[(0,0.0325),(0.05,0.0325),(0.08,0.027)],EDGE,CAST,18)
+                    if lod.full:
+                        rail((0,0,z-0.036),(0,0,z+0.036),0.023,EDGE,CAST)
+                    pin_cap(0,0,z+0.035,0.034)
+                    rail((-0.15*s,0,z),(end.x*s,end.y,1.455),0.027,EDGE,CAST)
+
+
+def gear_frame(s):
+    """Fixed bracket: a head on the running board, the yoke's feet and the bell crank."""
+    x = YOKE.x
+    box((x,2.054,s*1.09),(1.21,0.167,0.53),JET,CAST)
+    # Two rear hangers swept forward under the yoke. The outer one stands clear of the
+    # reach rod, which passes between it and the head.
+    curve = [(-0.40,1.93),(-0.41,1.78),(-0.36,1.55),(-0.24,1.415),(-0.06,1.378),
+             (0.036,1.361),(0.058,1.32),(0.036,1.279),(-0.02,1.262),(-0.27,1.29),
+             (-0.45,1.46),(-0.55,1.76),(-0.58,1.93)]
+    curve = ease(curve) if lod.full else [curve[i] for i in (1,3,5,7,9,10,11)]
+    heel = [(0.02,1.284),*(p for p in curve[len(curve)//2:] if p[0]<-0.01)]
+    heel.append((-0.58,2.133))
+    with place((x,0,0),X*s,Y,Z*s):
+        for z,top in ((1.07,1.975),(1.466,2.137)):
+            pts = [(-0.40,top),*curve,(-0.58,top)]
+            slab([(u*s,v) for u,v in pts],z-0.014,z+0.014,IRON,CAST)
+            if lod.full:
+                revolve((0,YOKE.y,z+0.013),[(0,0.05),(0.012,0.05)],TRIM,CAST,24)
+                # Rolled flange on the hanger's back edge.
+                tube([(u*s,v,z) for u,v in heel],0.018,IRON,CAST)
+        if lod.full:
+            rail((0,YOKE.y,1.052),(0,YOKE.y,1.147),0.031,EDGE,CAST)
+        rail((0,YOKE.y,1.385),(0,YOKE.y,1.476),0.031,EDGE,CAST)
+        pin_cap(0,YOKE.y,1.49 if lod.full else 1.479,0.038)
+        box((-0.49*s,2.101,1.4025),(0.18,0.072,0.099),JET,CAST)
+        if lod.full:
+            for u in (-0.555,-0.425):
+                bolt(u*s,2.101,1.48,0.017,EDGE,CAST)
+        # Bell crank bearings, one each side of its hub.
+        u = CRANK.x-x
+        for z in (GEAR-0.0765,GEAR+0.0765):
+            slab([((u+a)*s,v) for a,v in ((-0.12,1.976),(-0.068,1.88),(-0.05,1.82),
+                  (0,1.798),(0.05,1.82),(0.068,1.88),(0.15,1.976))],
+                 z-0.0115,z+0.0115,IRON,CAST)
+        pin_cap(u*s,CRANK.y,GEAR+0.088,0.046)
+        if lod.full:
+            for a in (-0.53,-0.27,0.0,0.27,0.53):
+                bolt(a*s,2.089,1.355,0.017,EDGE,CAST)
+            for a in (-0.06,0.09):
+                bolt((u+a)*s,1.943,GEAR+0.088,0.014,EDGE,CAST)
+
+
+def valve_stem():
+    """Stem and its small crosshead, sliding between the guide bars."""
+    box((0,0,0),(0.082,0.146,0.098),TRIM,"Alloy")
+    rod((0,0,0),(0.46,0,0),0.033,SILVER,"Alloy",18)
+    # Nut and turned tail behind the block.
+    rod((-0.059,0,0),(-0.036,0,0),0.036,EDGE,"Alloy",6)
+    rod((-0.071,0,0),(-0.05,0,0),0.02,SILVER,"Alloy",14)
 
 
 def cylinder(s):
@@ -431,17 +668,21 @@ def cylinder(s):
         box((4.568,y,1.12*s),(1.976,0.087,0.202),EDGE,CAST)
         if lod.full:
             box((4.549,y,1.226*s),(1.904,0.034,0.016),TYRE,CAST)
-    rail((4.972,1.602,1.182*s),(5.694,1.602,1.182*s),0.048,EDGE,CAST)
-    if lod.full:
+    if not lod.full:
+        rail((4.972,STEM,1.182*s),(5.694,STEM,1.182*s),0.048,EDGE,CAST)
+    else:
         # Valve spindle guide and bolted gland, behind the combination lever.
         for y in (1.511,1.693):
-            box((5.195,y,1.184*s),(0.634,0.032,0.122),EDGE,CAST)
-        for x in (4.933,5.408):
+            box((5.176,y,1.184*s),(0.672,0.032,0.122),EDGE,CAST)
+        for x in (4.878,5.408):
             box((x,1.598,1.182*s),(0.055,0.223,0.127),TRIM,CAST)
             with place((x,1.598,1.247*s),s*X,Y,s*Z):
                 for y in (-0.076,0.076):
                     bolt(0,y,0,0.016,NICKEL,CAST)
-        rail((4.933,1.686,1.164*s),(4.817,2.271,1.164*s),0.031,WEB,CAST)
+        # Packing nut where the stem enters the chest.
+        with place((5.349,STEM,1.182*s),-Z,Y,X):
+            revolve((0,0,0),[(0,0.044),(0.006,0.052),(0.034,0.052)],TRIM,CAST,18)
+        rail((4.878,1.686,1.164*s),(4.762,2.271,1.164*s),0.031,WEB,CAST)
         tube([(4.117,2.223,1.179*s),(4.236,1.943,1.176*s),(4.729,1.86,1.177*s),
               (5.245,1.853,1.177*s),(5.412,1.684,1.161*s)],0.017,BRASS,CAST)
     if lod.near:
@@ -482,7 +723,9 @@ def crosshead(s):
         for y in (-0.14,0.14):
             box((0,y,0),(0.417,0.057,0.226),EDGE,"Alloy")
         rail((0,0,0.054),(0,0,0.21),0.087,NICKEL)
-        web((0,0,0.21),(0.63*s,-0.11,0.21),0.081,0.068)
+        if not lod.full:
+            # The full union link rocks on its own pivot.
+            web((0,0,0.21),(0.63*s,-0.11,0.21),0.081,0.068)
         bearing((0,0,0.21),0.107,0.086,4)
         if lod.full:
             for x in (-0.16,0.16):
@@ -514,5 +757,6 @@ def running_gear():
             for x in DRIVERS:
                 rail((x-0.972,0.795,s*0.843),(x-1.02,1.915,s*0.82),0.058,WEB,CAST)
         motion(side,s)
+    reverse_gear()
     truck(6.36,1.80,end="Pilot")
     truck(-5.95,1.60,0.533,end="Trailing")

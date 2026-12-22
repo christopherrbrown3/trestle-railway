@@ -19,8 +19,8 @@ const kinds = (Object.keys(STOCK) as Vehicle[]).filter((kind) =>
 // Exercise the shipped glTF and its hierarchy. The packed files carry meshopt
 // geometry and KTX2 maps; only the mesh data is read here, so the loader's texture
 // hook stands in for the decoders a browser provides.
-async function readModel(kind: Vehicle) {
-  const bytes = await readFile(new URL(`../public/stock/${kind}.glb`, import.meta.url))
+async function readModel(kind: Vehicle, file = `${kind}.glb`) {
+  const bytes = await readFile(new URL(`../public/stock/${file}`, import.meta.url))
   const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
   const loader = new GLTFLoader()
   loader.setMeshoptDecoder(MeshoptDecoder)
@@ -41,6 +41,11 @@ async function readModel(kind: Vehicle) {
 
 const sources: Partial<Record<Vehicle, Group>> = {}
 for (const kind of kinds) sources[kind] = await readModel(kind)
+
+const details: Partial<Record<Vehicle, Group>> = {}
+for (const kind of kinds)
+  if (existsSync(new URL(`../public/stock/${kind}-detail.glb`, import.meta.url)))
+    details[kind] = await readModel(kind, `${kind}-detail.glb`)
 
 function source(kind: Vehicle) {
   const group = sources[kind]
@@ -77,12 +82,24 @@ const FIT = {
   standard: { halfWidth: 1.72, top: 4.95, flange: [0.61, 0.65] },
 } as const
 
-// The wheelset hangs under its axle at whichever level the file carries.
-function wheelMesh(axle: Object3D, name: string) {
-  for (const suffix of ['', '_Mid', '_Far']) {
-    const wheel = axle.getObjectByName(`${name}_Chassis${suffix}`)
-    if (wheel instanceof Mesh) return wheel
-  }
+// The wheelset hangs under its axle at whichever level the file carries. The Northern's
+// plain middle-level truck wheels ride on their truck instead, so read the points within
+// the wheel's reach there. Heights come back in the truck's or the body's frame.
+function wheelPoints(root: Object3D, { name, under }: { name: string; under: string }) {
+  const axle = node(root, name)
+  const { x, y } = axle.position
+  for (const [holder, part, dx, dy] of [
+    [axle, name, 0, y],
+    [node(root, under), under, x, 0],
+  ] as const)
+    for (const suffix of ['', '_Mid', '_Far']) {
+      const wheel = holder.getObjectByName(`${part}_Chassis${suffix}`)
+      if (!(wheel instanceof Mesh)) continue
+      const at = wheel.geometry.getAttribute('position')
+      return Array.from({ length: at.count }, (_, i) => i)
+        .filter((i) => Math.abs(at.getX(i) - dx) < y + 0.04)
+        .map((i) => ({ y: at.getY(i) + dy, z: at.getZ(i) }))
+    }
   return assert.fail(`${name} carries no wheelset mesh`)
 }
 
@@ -116,16 +133,17 @@ for (const kind of kinds) {
       near(node(source(kind), name).position.x, truckRestX(kind, index))
     })
     // The wheelsets tread the rails at the vehicle's own gauge, section 2.3.
-    for (const { name } of RIG[kind].axles) {
-      const axle = node(source(kind), name)
-      const wheel = wheelMesh(axle, name)
-      const points = wheel.geometry.getAttribute('position')
+    // Every file is checked: the detail file's rolling wheels as well as the base file's.
+    for (const [file, axle] of [source(kind), details[kind]].flatMap((group) =>
+      group ? RIG[kind].axles.map((item) => [group, item] as const) : [],
+    )) {
+      const points = wheelPoints(file, axle)
       for (const side of [-1, 1]) {
         let runningSurface = Infinity
         let flange = Infinity
-        for (let i = 0; i < points.count; i++) {
-          const y = points.getY(i) + axle.position.y
-          const z = points.getZ(i) * side
+        for (const point of points) {
+          const { y } = point
+          const z = point.z * side
           if (Math.abs(z - GAUGES[row.gauge].gauge / 2) < 0.069)
             runningSurface = Math.min(y, runningSurface)
           if (z > fit.flange[0] && z < fit.flange[1]) flange = Math.min(y, flange)
