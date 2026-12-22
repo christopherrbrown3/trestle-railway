@@ -83,17 +83,31 @@ export function needsDetail(car: VehicleModel) {
   return !!source && !source.detail && car.levelled && !car.levels().includes('full')
 }
 
+/** A detail file not here after this long is given up, so it cannot hold up the others. */
+export const DETAIL_TIMEOUT = 120_000
+
+/** Settle as `promise` does, or reject if `ms` milliseconds pass first. */
+export function deadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} s`)), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * Fetch the full level of this car's model, unless another detail file is already loading.
  * Every car of the model grafts it on arrival. If it fails, the middle level stays and the
- * console says so: a detail file is an improvement, never a reason to stop the railway.
+ * console says so: a detail file is an improvement, never a reason to stop the railway. One
+ * that stalls is given up after `DETAIL_TIMEOUT`, so the next model's file can load.
  */
 export function fetchDetail(car: VehicleModel) {
   const source = origins.get(car)
   if (fetching || !source || !needsDetail(car)) return false
   fetching = true
-  const url = `${import.meta.env.BASE_URL}stock/${source.model}-detail.glb`
-  source.detail = Promise.all([source.asset, gltf.loadAsync(url)])
+  const file = `${source.model}-detail.glb`
+  const request = gltf.loadAsync(`${import.meta.env.BASE_URL}stock/${file}`)
+  source.detail = deadline(Promise.all([source.asset, request]), DETAIL_TIMEOUT, file)
     .then(([base, { scene }]) => {
       // The last car of this model left while its detail file was on the way.
       if (sources.get(source.model) !== source) return disposeSource(scene)
@@ -106,6 +120,11 @@ export function fetchDetail(car: VehicleModel) {
     })
     .catch((error: unknown) => {
       console.warn(`The full level of ${source.model} is unavailable; the middle level stays.`, error)
+      // A file given up on, or refused by the graft, may still arrive; nothing will use it.
+      request.then(
+        ({ scene }) => source.full !== scene && disposeSource(scene),
+        () => {},
+      )
     })
     .finally(() => {
       fetching = false

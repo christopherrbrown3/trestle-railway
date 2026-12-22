@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { type Material, Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
-import { type Level, VehicleModel } from '../src/stock/index.ts'
+import { SiteKTX2Loader } from '../src/stock/decoders.ts'
+import { deadline, type Level, VehicleModel } from '../src/stock/index.ts'
 import { packed } from '../src/stock/loader.ts'
 import { readStock, stockFile } from './fixtures/glb.ts'
 
@@ -237,4 +238,71 @@ test('a level costs its visible triangles and meshes, one seating group at a tim
   assert.ok(car.cost('full').triangles > middle.triangles * 3)
   assert.ok(car.cost('far').triangles < middle.triangles)
   car.dispose()
+})
+
+test('a stalled detail file is given up after its deadline, and a prompt one passes through', async () => {
+  assert.equal(await deadline(Promise.resolve('detail'), 50, 'quick.glb'), 'detail')
+  const stalled = new Promise<never>(() => {})
+  await assert.rejects(deadline(stalled, 20, 'stalled.glb'), /stalled\.glb took longer than 0\.02 s/)
+  await assert.rejects(deadline(Promise.reject(new Error('refused')), 50, 'x.glb'), /refused/)
+})
+
+/** A stand-in transcoder worker: it fails to load while `failing`, and otherwise answers. */
+class FakeWorker extends EventTarget {
+  static failing = true
+  static made = 0
+  private readonly broken = FakeWorker.failing
+  readonly url: URL
+  constructor(url: URL) {
+    super()
+    this.url = url
+    FakeWorker.made++
+    if (this.broken)
+      setTimeout(() => this.dispatchEvent(Object.assign(new Event('error'), { message: 'missing' })))
+  }
+  postMessage(message: { type: string; id?: number }) {
+    if (message.type !== 'transcode' || this.broken) return
+    setTimeout(() =>
+      this.dispatchEvent(
+        new MessageEvent('message', { data: { type: 'transcode', id: message.id } }),
+      ),
+    )
+  }
+  terminate() {}
+}
+
+test('a transcoder worker that fails rejects its maps, and the next map starts fresh workers', async () => {
+  const globals = globalThis as unknown as Record<string, unknown>
+  const saved = { fetch: globals.fetch, Worker: globals.Worker, document: globals.document }
+  let fetched = 0
+  Object.assign(globals, {
+    fetch: async (url: URL) => {
+      fetched++
+      assert.equal(url.href, 'http://127.0.0.1/basis/basis_transcoder.wasm')
+      return new Response(new ArrayBuffer(8))
+    },
+    Worker: FakeWorker,
+    document: { baseURI: 'http://127.0.0.1/' },
+  })
+  try {
+    const loader = new SiteKTX2Loader().setWorkerLimit(2)
+    await loader.init()
+    // Two maps in flight on a worker set that never loads: both reject rather than hang.
+    const maps = [1, 2].map(() => loader.workerPool.postMessage({ type: 'transcode' }))
+    for (const map of maps) await assert.rejects(map, /Basis transcoder worker failed: missing/)
+    // The next map starts a fresh set, which works, from the transcoder already fetched.
+    FakeWorker.failing = false
+    await loader.init()
+    const reply = await loader.workerPool.postMessage({ type: 'transcode' })
+    assert.equal(reply.data.type, 'transcode')
+    assert.equal(fetched, 1)
+    assert.equal(
+      new URL(String((loader.workerPool.workers[0] as unknown as FakeWorker).url)).pathname,
+      '/basis/basis_worker.js',
+    )
+  } finally {
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete globals[key]
+      else globals[key] = value
+  }
 })

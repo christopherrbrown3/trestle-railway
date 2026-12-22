@@ -11,31 +11,54 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 //   in public/basis/basis_worker.js, a same-origin worker file. Three's own KTX2Loader would
 //   build its worker from a blob: URL, which the Content-Security-Policy does not allow.
 
-const BASIS = `${import.meta.env.BASE_URL}basis/`
+const BASIS = `${import.meta.env?.BASE_URL ?? './'}basis/`
 
 /** Transcoding a map takes tens of milliseconds; two workers keep a base file's maps moving. */
 const WORKERS = 2
 
-class SiteKTX2Loader extends KTX2Loader {
+type Failure = { promise: Promise<never>; reject: (error: Error) => void }
+function failure(): Failure {
+  let reject: (error: Error) => void = () => {}
+  const promise = new Promise<never>((_, fail) => {
+    reject = fail
+  })
+  promise.catch(() => {})
+  return { promise, reject }
+}
+
+export class SiteKTX2Loader extends KTX2Loader {
+  private binary?: Promise<ArrayBuffer>
+  /** Rejects when a worker of the current set fails; a fresh one replaces it each time. */
+  private failed = failure()
+
+  constructor() {
+    super()
+    // The pool waits for an answer that a broken worker never sends, so every transcode also
+    // races the failure of the workers it was given to.
+    const pool = this.workerPool
+    const post = pool.postMessage.bind(pool)
+    pool.postMessage = (message, transfer) =>
+      Promise.race([post(message, transfer), this.failed.promise])
+  }
+
   override init() {
     this.transcoderPending ??= (async () => {
-      const response = await fetch(new URL(`${BASIS}basis_transcoder.wasm`, document.baseURI))
-      if (!response.ok) throw new Error(`Basis transcoder unavailable (${response.status})`)
-      const binary = await response.arrayBuffer()
-      // The pool waits for an answer that a worker which failed to load never sends, so a
-      // worker error rejects every transcode still pending instead.
-      let fail: (error: Error) => void = () => {}
-      const failed = new Promise<never>((_, reject) => {
-        fail = reject
+      this.binary ??= (async () => {
+        const response = await fetch(new URL(`${BASIS}basis_transcoder.wasm`, document.baseURI))
+        if (!response.ok) throw new Error(`Basis transcoder unavailable (${response.status})`)
+        return response.arrayBuffer()
+      })().catch((error: unknown) => {
+        this.binary = undefined
+        throw error
       })
-      failed.catch(() => {})
-      const pool = this.workerPool
-      const post = pool.postMessage.bind(pool)
-      pool.postMessage = (message, transfer) => Promise.race([post(message, transfer), failed])
-      pool.setWorkerCreator(() => {
+      const binary = await this.binary
+      const set = this.failed
+      this.workerPool.setWorkerCreator(() => {
         const worker = new Worker(new URL(`${BASIS}basis_worker.js`, document.baseURI))
         worker.addEventListener('error', (event) => {
-          fail(new Error(`Basis transcoder worker failed: ${event.message ?? 'not loaded'}`))
+          const message = (event as ErrorEvent).message || 'not loaded'
+          if (set === this.failed)
+            this.broken(new Error(`Basis transcoder worker failed: ${message}`))
         })
         const copy = binary.slice(0)
         worker.postMessage({ type: 'init', config: this.workerConfig, transcoderBinary: copy }, [
@@ -49,6 +72,18 @@ class SiteKTX2Loader extends KTX2Loader {
       throw error
     })
     return this.transcoderPending
+  }
+
+  /**
+   * A worker failed. Reject every map its set still holds, drop the set, and let the next map
+   * start fresh workers, so one bad start does not fail the rest of the session.
+   */
+  private broken(error: Error) {
+    const set = this.failed
+    this.failed = failure()
+    this.workerPool.dispose()
+    this.transcoderPending = null
+    set.reject(error)
   }
 }
 

@@ -22,7 +22,7 @@ import {
 import { AudioDesk } from '../sound.ts'
 import { loadVehicle, type VehicleModel } from '../stock/index.ts'
 import { LevelPicker, phoneLike } from '../stock/levels.ts'
-import { useRenderer } from '../stock/loader.ts'
+import { gltf, useRenderer } from '../stock/loader.ts'
 import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
 import { Field, plantValley, surfaceY } from '../world/field.ts'
 import { clamp, max, mix, smooth } from '../world/math.ts'
@@ -149,7 +149,8 @@ class Table {
     if (previous?.addresses === this.addresses) {
       this.village = previous.village
     } else {
-      this.village = createVillage(buildings, winter)
+      // Tipples load B6's model through the shared decoder-ready loader; nothing else uses it.
+      this.village = createVillage(buildings, winter, gltf)
       this.root.add(this.village.root)
     }
   }
