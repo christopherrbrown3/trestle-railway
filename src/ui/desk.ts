@@ -1,4 +1,5 @@
 import {
+  Bell,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +26,7 @@ import {
   Whistle,
 } from 'lucide'
 import { switchLocked } from '../rail/index.ts'
+import { hasBell, hornName, voiceOf } from '../sound.ts'
 import { type View, viewNames, views } from '../view/cameras.ts'
 import { powerSetting, setBrake, setPower } from '../view/operating.ts'
 import type { Railway } from '../view/railway.ts'
@@ -82,6 +84,7 @@ export function mount() {
     ${control('brake', 'Brake', CircleStop, 'Brake', 'class="pedal"')}
     <button type="button" class="pedal" data-action="lights" title="Headlights" aria-label="Headlights">${headlight}<span>Lights</span></button>
     ${control('horn', 'Horn', Whistle, 'Horn', 'class="pedal"')}
+    ${control('bell', 'Bell', Bell, 'Bell', 'class="pedal" aria-pressed="false" hidden')}
    </section>
    <button type="button" class="casing corner" data-action="dispatch" aria-label="Trains and switches" title="Trains and switches">${icon(GitBranch)}<span id="locomotive"></span>${icon(ChevronUp, 16)}</button>
   </div>
@@ -106,6 +109,9 @@ export class Desk {
   private pointsAt = 0
   private restore = el('#restore')
   private resting = 0
+  /** The train whose bell the Bell pedal rings, so choosing another train stops it. */
+  private ringing?: string
+  private rung = false
   constructor(game: Railway, panels: Panels) {
     this.game = game
     this.panels = panels
@@ -149,6 +155,17 @@ export class Desk {
     pressed('reverse', train?.direction === -1)
     pressed('brake', !!train?.brake)
     pressed('lights', !!train?.lights)
+    // The horn reads Whistle on a steam engine, and the Bell pedal shows only on an engine
+    // that carries a bell.
+    const voice = train ? voiceOf(train.vehicles) : undefined
+    const horn = el('[data-action=horn]')
+    const name = hornName(voice)
+    horn.title = name
+    horn.setAttribute('aria-label', name)
+    el('span', horn).textContent = name
+    el('[data-action=bell]').hidden = !hasBell(voice)
+    if (game.audio.bell && (!hasBell(voice) || train?.id !== this.ringing))
+      void game.audio.ring(false)
     this.syncSound()
     this.frame()
   }
@@ -160,11 +177,13 @@ export class Desk {
     const enabled = this.game.audio.enabled
     this.muted = !enabled
     pressed('sound', enabled)
+    this.rung = this.game.audio.bell
+    pressed('bell', this.rung)
     el('[data-action=sound]').innerHTML = icon(enabled ? Volume2 : VolumeX)
   }
   frame() {
     const { game } = this
-    if (this.muted === game.audio.enabled) this.syncSound()
+    if (this.muted === game.audio.enabled || this.rung !== game.audio.bell) this.syncSound()
     if (game.building || this.hidden) return
     const n = Math.abs(game.train?.speed ?? 0) * 3.6
     if (this.last !== Math.round(n * 10)) {
@@ -339,10 +358,17 @@ export class Desk {
         case 'lights':
           train.lights = !train.lights
           break
-        case 'horn': {
-          // The horn also turns sound on. Say so, since the speaker is easy to miss.
+        case 'horn':
+        case 'bell': {
+          const voice = voiceOf(train.vehicles)
+          if (action === 'bell' && !hasBell(voice)) break
+          // The horn and bell also turn sound on. Say so, since the speaker is easy to miss.
           const muted = !game.audio.enabled
-          await game.audio.horn(train.vehicles[0] === 'diesel')
+          if (action === 'horn') await game.audio.horn(voice)
+          else {
+            await game.audio.ring()
+            this.ringing = game.audio.bell ? train.id : undefined
+          }
           if (muted && game.audio.enabled) {
             this.syncSound()
             panels.toast(soundOn)
