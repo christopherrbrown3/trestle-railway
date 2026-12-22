@@ -4,7 +4,7 @@ from mathutils import Vector
 
 from chassis import CAST
 from geometry import (
-    X, Y, Z, ALLOY, NICKEL, STEEL, box, disk, loft, marker, panel, part,
+    X, Y, Z, ALLOY, NICKEL, STEEL, box, disk, loft, marker, panel, part, parts,
     pipe, place, plate, revolve, rod,
 )
 from northern_parts import (
@@ -423,7 +423,8 @@ def taper(a, b, wide, narrow, depth, color=NICKEL):
     length = (b-a).length
     u = (b-a).normalized()
     with place(a,u,Z.cross(u),Z):
-        slab([(0,wide),(length,narrow),(length,-narrow),(0,-wide)],-depth,depth,color,"Alloy")
+        edge = waist(length,wide,narrow,0.074,0.066) if length>0.2 else [(0,wide),(length,narrow)]
+        slab([*edge,*((x,-y) for x,y in edge[::-1])],-depth,depth,color,"Alloy")
         if lod.full:
             start,end = 0.075,length-0.068
             if end-start<0.1:
@@ -433,6 +434,13 @@ def taper(a, b, wide, narrow, depth, color=NICKEL):
             plate([(x,y,depth+0.0012) for x,y in outline(rim)],FLUTE,"Alloy")
             for t in (-1,1):
                 rail((start,t*w,depth),(end,t*v,depth),0.0045,SILVER)
+
+
+def waist(length, wide, narrow, start, end):
+    """Edge of an arm between two bosses, drawn in a little just clear of them. The baked
+    shade is held at the vertices, and those at the ends are buried in the bosses."""
+    drawn = [(x,(wide+(narrow-wide)*x/length)*0.95) for x in (start,length-end)]
+    return [(0,wide),*(drawn if lod.full else ()),(length,narrow)]
 
 
 def pin_cap(x, y, z, r, color=TRIM, finish=CAST, head=NICKEL):
@@ -509,8 +517,9 @@ def yoke_leg(s, z, outer):
             a,b = Vector((0,y,0)),Vector((TIE[0]*s,TIE[1],0))
             u = (b-a).normalized()
             v = Z.cross(u)
-            slab([(p.x,p.y) for p in (a+v*wide,b+v*0.022,b-v*0.022,a-v*wide)],
-                 z-0.013,z+0.013,WEB,CAST)
+            edge = waist((b-a).length,wide,0.022,0.075,0.05)
+            slab([((a+u*x+v*y).x,(a+u*x+v*y).y) for x,y in
+                  (*edge,*((x,-y) for x,y in edge[::-1]))],z-0.013,z+0.013,WEB,CAST)
     if not (outer or lod.full):
         return
     n = lod(24,8,6)
@@ -758,5 +767,10 @@ def running_gear():
                 rail((x-0.972,0.795,s*0.843),(x-1.02,1.915,s*0.82),0.058,WEB,CAST)
         motion(side,s)
     reverse_gear()
+    # The yoke throws its links well clear of the connecting links and bell cranks.
+    for name in ("ReverseYoke","ReachRod","SwingLinkR","SwingLinkL"):
+        parts[name].swing = "yoke"
+    for name in ("ExpansionLinkR","ExpansionLinkL","BellCrankR","BellCrankL"):
+        parts[name].swing = "link"
     truck(6.36,1.80,end="Pilot")
     truck(-5.95,1.60,0.533,end="Trailing")
