@@ -1240,7 +1240,22 @@ export function woodland(field: Field, pieces: Placement[], maps: Maps, leaves: 
         dirty = true
       }
     }
-    candidates.sort((a, b) => b.priority - a.priority)
+    // The foreground in the picture claims its detail first, nearest first, so a close outcrop
+    // or thicket never falls back to its far block while trees beside the frame or larger trees
+    // further off take the budget.
+    const front = new Map<Item, number>()
+    for (const item of candidates) {
+      const gap = item.center.distanceTo(last) - item.size * 0.5
+      if (gap < 40 && frustum.intersectsSphere(bounds.set(item.center, item.size * 0.55)))
+        front.set(item, gap)
+    }
+    candidates.sort((a, b) => {
+      const ga = front.get(a),
+        gb = front.get(b)
+      if (ga === undefined || gb === undefined)
+        return ga !== undefined ? -1 : gb !== undefined ? 1 : b.priority - a.priority
+      return ga - gb
+    })
     let remaining = 65000 - floor
     for (const item of candidates) {
       const { near, middle, far, current } = item
