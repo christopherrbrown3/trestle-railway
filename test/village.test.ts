@@ -141,7 +141,8 @@ test('nearby props share draws, distant batches reuse paint and disposal release
   v.dispose()
   assert.equal(geometries, batches.length)
   assert.equal(paints, materials.size)
-  assert.equal(textures, maps.size)
+  // The soft spots of the lamps and shadows serve every layout and the trains, so they stay.
+  assert.equal(textures, [...maps].filter((map) => map.name !== 'Soft').length)
   assert.equal(v.root.children.length, 0)
   assert.equal(scene.children.length, 0)
 })

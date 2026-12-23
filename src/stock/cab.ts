@@ -1,10 +1,8 @@
 import {
   AdditiveBlending,
   CustomBlending,
-  DataTexture,
   DstColorFactor,
   InstancedMesh,
-  LinearFilter,
   Matrix4,
   MeshBasicMaterial,
   type MeshStandardMaterial,
@@ -18,6 +16,7 @@ import {
 } from 'three'
 import type { Train } from '../rail/types.ts'
 import type { Firelight } from './finish.ts'
+import { soft } from './soft.ts'
 
 type Controls = Pick<Train, 'direction' | 'speed' | 'throttle' | 'brake' | 'lights'>
 
@@ -120,22 +119,6 @@ export class Flicker {
 /** The finishes of a steam engine's body and running gear that its fire lights at night. */
 export const FIRELIT = ['Chassis', 'Alloy', 'Satin', 'Enamel'] as const
 
-/** A soft round glow drawn once, for the ashpan's halo. */
-function ember() {
-  const size = 32
-  const pixels = new Uint8Array(size * size * 4).fill(255)
-  for (let i = 0; i < size * size; i++) {
-    const x = ((i % size) + 0.5) / size - 0.5
-    const y = (Math.floor(i / size) + 0.5) / size - 0.5
-    pixels[4 * i + 3] = Math.round(255 * Math.max(0, 1 - 2 * Math.hypot(x, y)) ** 2)
-  }
-  const texture = new DataTexture(pixels, size, size)
-  texture.magFilter = LinearFilter
-  texture.minFilter = LinearFilter
-  texture.needsUpdate = true
-  return texture
-}
-
 const turn = new Quaternion()
 const Z = new Vector3(0, 0, 1)
 
@@ -222,7 +205,7 @@ export class AmericanCab {
     if (fire && ashpan) {
       this.halo = new Sprite(
         new SpriteMaterial({
-          map: ember(),
+          map: soft('ember'),
           color: 0xff7a2c,
           transparent: true,
           opacity: 0,
@@ -345,7 +328,6 @@ export class AmericanCab {
     this.pool?.dispose()
     this.pool?.material.dispose()
     this.pool?.removeFromParent()
-    this.halo?.material.map?.dispose()
     this.halo?.material.dispose()
     this.halo?.removeFromParent()
   }

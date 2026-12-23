@@ -214,7 +214,31 @@ Wintertal is measured first in each pass and the load usually rose during a pass
 
 Auto quality lowered the canvas under load, to as little as 1092 × 566, so a low reading is low even after that.
 
+### After sharing draws, buffers and maps
+
+The object counts, draw calls and triangles that failed above were measured again on 23 December 2026, after the American stock was merged to [one draw a finish](stock.md#detail-levels) and repeated maps were shared. Same machine, headless Chrome 159.0.8154.113 on Metal, 1680 × 871 at scale 2, Auto quality, `--phases q1`. Every row is from one run.
+
+| Check | Limit | Before | Now | Result |
+| --- | --- | ---: | ---: | --- |
+| WebGL textures | 58 (recorded Wintertal 46 + 12) | 71 | 58 | Pass, with none to spare |
+| WebGL buffers | 1,077 (1.3 × 829) | 1,573 | 645 settled, 725 at most | Pass |
+| WebGL programs | 52 (recorded Wintertal 44 + 8) | 55 | 51 | Pass |
+| Draw calls, passenger cab, running | 1.3 × Wintertal | 2.14 × | 1.26 × | Pass |
+| Draw calls, passenger trackside, running | 1.3 × Wintertal | 2.02 × | 0.97 × | Pass |
+| Draw calls, coal cab, running | 1.3 × Wintertal | 1.35 × | 0.77 × | Pass |
+| Triangles, passenger trackside, running | 1.3 × Wintertal | 1.34 × | 1.16 × | Pass |
+
+No other view passed 1.0 × the calls or 1.15 × the triangles. The running figures depend on where the train is when they are taken. An earlier run the same day read the passenger cab at 206 calls against 159, just inside the limit.
+
+The script still reports the texture row as a failure, against 56. It adds 12 to the Wintertal of the same run, and the sharing also took Wintertal from 46 to 44. The plan names the recorded figures as the baseline, so 58 is the limit used here.
+
+Objects stayed flat across 24 switches, and the heap ended at 16.9 MB from 14.6 MB. The phone profile in Playwright WebKit 27.2, which is emulation and not a phone, passed every row: 56 textures, 597 buffers and 51 programs, at most 1.25 × on calls and triangles, and medians of 52.6 to 58.8 fps against 45.
+
+Laptop frame rates were not settled by this run. Load averages were 30 to 165, all medians in the follow and overview views read 59.9 fps, and their p95 read 33 to 50 ms against the limit of 25. Wintertal's overview also read a p95 of 50 ms in an earlier run that day. They need a quiet machine.
+
 ### Failures, likely causes and owner files
+
+This list is from the first measurement. The object counts, draw calls and triangles in it have since been brought within their limits, as above.
 
 Live WebGL objects were counted by vehicle on Fine quality, on `c2312ef`. The trackside pieces then added 69 buffers, 3 textures and 1 program to Laurel Gap on Auto.
 

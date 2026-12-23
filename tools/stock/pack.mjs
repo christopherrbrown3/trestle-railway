@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { NodeIO } from '@gltf-transform/core'
@@ -142,8 +142,8 @@ function prepareGeometry(doc) {
     .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
 }
 
-// The hopper has one draw for the entire body including its reporting marks.
-// Full shares Tinplate with the coal. Mid uses the printed sheet on the body.
+// The hopper has one draw for the entire body including its reporting marks. The body and the
+// coal share Tinplate, prints included, on both levels, so the game holds one colour map.
 // Far shares the finish names but uses plain vertex colours and has no UVs.
 function bindHopperAtlases(doc, detail) {
   const root = doc.getRoot()
@@ -151,8 +151,8 @@ function bindHopperAtlases(doc, detail) {
   const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
   const primitive = (name) => nodes.get(name)?.getMesh()?.listPrimitives()[0]
   const relief = maps.get('Relief')
+  const colour = maps.get('Tinplate')
   for (const name of ['Body_Enamel', 'Load_Coal']) {
-    const colour = maps.get(!detail && name === 'Body_Enamel' ? 'Boards' : 'Tinplate')
     const near = primitive(detail ? name : `${name}_Mid`)
     const material = near?.getMaterial()
     if (
@@ -210,6 +210,42 @@ function bindAtlases(id, doc, detail) {
   if (passenger) instruments.setEmissiveTexture(detail ? null : boards)
 }
 
+// The coaches and the wide cab carry one lettering sheet between them, so the game holds one
+// texture for all three. Each has a quarter of it. The wide cab's white edges meet only the
+// wide margins of the day coach and the blank quarter.
+const QUARTERS = { observation: [0, 0], daycoach: [0, 1], widecab: [1, 1] }
+
+/** Draw the shared sheet from the raw file of each car, and read this car's quarter of it. */
+async function shareBoards(id, doc, source) {
+  const quarter = QUARTERS[id]
+  if (!quarter) return
+  const boardsOf = (from) =>
+    from
+      .getRoot()
+      .listTextures()
+      .find((t) => t.getName() === 'Boards')
+  const size = 512
+  const input = await Promise.all(
+    Object.entries(QUARTERS).map(async ([kind, [x, y]]) => {
+      const file = join(dirname(source), `${kind}.glb`)
+      const image = boardsOf(kind === id ? doc : await io.readBinary(await readFile(file)))
+      if (!image) throw new Error(`${id}: ${kind}.glb has no lettering for the shared sheet`)
+      const board = sharp(image.getImage()).resize({ width: size, height: size })
+      return { input: await board.png().toBuffer(), left: x * size, top: y * size }
+    }),
+  )
+  const blank = { width: 2 * size, height: 2 * size, channels: 3, background: '#131513' }
+  const sheet = await sharp({ create: blank }).composite(input).removeAlpha().png().toBuffer()
+  boardsOf(doc).setImage(sheet)
+  for (const node of doc.getRoot().listNodes()) {
+    if (!node.getName().endsWith('_Instruments_Mid')) continue
+    for (const p of node.getMesh().listPrimitives()) {
+      const uv = p.getAttribute('TEXCOORD_0').clone()
+      p.setAttribute('TEXCOORD_0', uv.setArray(uv.getArray().map((v, i) => (v + quarter[i % 2]) / 2)))
+    }
+  }
+}
+
 async function encodeMaps(id, doc, detail) {
   for (const texture of doc.getRoot().listTextures()) {
     const name = texture.getName()
@@ -224,7 +260,7 @@ async function encodeMaps(id, doc, detail) {
     if (detail && lettering) throw new Error(`${id}: ${name} belongs in the base file`)
     const size = id === 'tipple' ? 512 : id === 'hopper' ? 1024 : 2048
     const full = linear || name === 'Lining' ? size / 2 : size
-    const limit = lettering ? (id === 'northern' ? 1024 : 512) : detail ? full : full / 2
+    const limit = lettering ? 1024 : detail ? full : full / 2
     const image = texture.getImage()
     if (!image || texture.getMimeType() !== 'image/png')
       throw new Error(`${id}: expected embedded PNG for ${name}`)
@@ -264,11 +300,12 @@ async function encodeMaps(id, doc, detail) {
   if (doc.getRoot().listTextures().length) doc.createExtension(KHRTextureBasisu).setRequired(true)
 }
 
-async function partition(id, doc, detail, original) {
+async function partition(id, doc, detail, original, source) {
   for (const node of doc.getRoot().listNodes()) {
     if (node.getMesh() && (level(node.getName()) === 'Full') !== detail) node.dispose()
   }
   bindAtlases(id, doc, detail)
+  if (!detail) await shareBoards(id, doc, source)
   await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepSolidTextures: true }))
   prepareGeometry(doc)
   await doc.transform(reorder({ encoder: MeshoptEncoder }))
@@ -284,8 +321,8 @@ export async function pack(id, source, destination) {
   const detailDoc = await io.readBinary(input)
   validateInput(id, baseDoc)
   const original = rig(baseDoc)
-  const base = await partition(id, baseDoc, false, original)
-  const detail = await partition(id, detailDoc, true, original)
+  const base = await partition(id, baseDoc, false, original, source)
+  const detail = await partition(id, detailDoc, true, original, source)
   await mkdir(destination, { recursive: true })
   await writeFile(join(destination, `${id}.glb`), base)
   await writeFile(join(destination, `${id}-detail.glb`), detail)

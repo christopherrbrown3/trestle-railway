@@ -6,8 +6,11 @@ import {
   Euler,
   Float32BufferAttribute,
   type Group,
+  ImageLoader,
   Int16BufferAttribute,
   LinearFilter,
+  LinearMipmapLinearFilter,
+  type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -15,12 +18,16 @@ import {
   NormalBlending,
   Quaternion,
   RepeatWrapping,
+  ShaderChunk,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
   Uint16BufferAttribute,
   Vector3,
+  Vector4,
+  type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { soft } from '../stock/soft.ts'
 
 export type Point = [number, number, number]
 export type Patch = [number, number, number, number]
@@ -84,13 +91,81 @@ export function tint(rgb: number, factor: number) {
 // loaded. Share image sources and GPU allocations across this overlap.
 type Print = { map: Texture; ready: Promise<void>; users: number }
 const prints = new Map<string, Print>()
-function acquire(name: string, relief: boolean) {
+const pathOf = (name: string) => `${import.meta.env.BASE_URL}village/${name}.webp`
+
+/**
+ * Relief is one grey height, so four finishes share the channels of one sheet. The tiles of the
+ * Swiss roofs, which rarely meet the Appalachian finishes, keep a sheet of their own.
+ */
+const reliefs = { brick: [0, 0], granite: [0, 1], flags: [0, 2], tin: [0, 3], tiles: [1, 0] } as const
+type Relief = keyof typeof reliefs
+/** The widest relief map. A smaller one is drawn up to it. */
+const RELIEF = 768
+type Sheet = Print & { heights: Uint8Array; parts: Map<number, Promise<void>> }
+
+function acquireSheet(index: number): Sheet {
+  const name = `relief-${index}`
+  const current = prints.get(name) as Sheet | undefined
+  if (current) {
+    current.users++
+    return current
+  }
+  const heights = new Uint8Array(RELIEF * RELIEF * 4)
+  const map = new DataTexture(heights, RELIEF, RELIEF)
+  map.name = `village/${name}`
+  map.wrapS = map.wrapT = RepeatWrapping
+  map.magFilter = LinearFilter
+  map.minFilter = LinearMipmapLinearFilter
+  map.generateMipmaps = true
+  map.flipY = true
+  map.anisotropy = 4
+  const sheet = { map, heights, parts: new Map(), ready: Promise.resolve(), users: 1 }
+  prints.set(name, sheet)
+  return sheet
+}
+
+/** Draw one finish's relief into its channel of the sheet, once. */
+function emboss(sheet: Sheet, finish: Relief, part: number) {
+  let ready = sheet.parts.get(part)
+  if (ready) return ready
+  const path = pathOf(`${finish}-relief`)
+  ready = new ImageLoader().loadAsync(path).then(
+    (image) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = RELIEF
+      const pen = canvas.getContext('2d', { willReadFrequently: true })
+      if (!pen) return
+      pen.imageSmoothingQuality = 'high'
+      pen.drawImage(image, 0, 0, RELIEF, RELIEF)
+      const { data } = pen.getImageData(0, 0, RELIEF, RELIEF)
+      for (let i = 0; i < data.length; i += 4) sheet.heights[i + part] = data[i]
+      sheet.map.needsUpdate = true
+    },
+    () => console.warn('Village texture unavailable', path),
+  )
+  sheet.parts.set(part, ready)
+  return ready
+}
+
+/** Read a finish's bumps from its own channel. One patch, so one program for every relief. */
+function readRelief(this: Material, shader: WebGLProgramParametersWithUniforms) {
+  shader.uniforms.reliefPart = { value: this.userData.reliefPart }
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <bumpmap_pars_fragment>',
+    `uniform vec4 reliefPart;\n${ShaderChunk.bumpmap_pars_fragment.replace(
+      /(texture2D\( bumpMap, [^)]+\))\.x/g,
+      'dot( $1, reliefPart )',
+    )}`,
+  )
+}
+
+function acquire(name: string) {
   const current = prints.get(name)
   if (current) {
     current.users++
     return current
   }
-  const path = `${import.meta.env.BASE_URL}village/${name}.webp`
+  const path = pathOf(name)
   let resolve!: () => void
   const promise = new Promise<void>((done) => {
     resolve = done
@@ -105,7 +180,7 @@ function acquire(name: string, relief: boolean) {
     },
   )
   map.name = `village/${name}`
-  if (!relief) map.colorSpace = SRGBColorSpace
+  map.colorSpace = SRGBColorSpace
   map.anisotropy = 4
   if (!['rooms', 'prints', 'winter-prints', 'glass', 'signs', 'panes'].includes(name))
     map.wrapS = map.wrapT = RepeatWrapping
@@ -118,29 +193,25 @@ export class Paints {
   materials = new Map<Finish, MeshStandardMaterial | MeshBasicMaterial>()
   private samples = new Map<string, Print>()
   pending: Promise<void>[] = []
-  private falloff?: DataTexture
 
-  // One soft radial mask for miniature contact shadows and the small pools under lamps.
-  private spot() {
-    if (this.falloff) return this.falloff
-    const bytes = new Uint8Array(64 * 64 * 4).fill(255)
-    for (let y = 0; y < 64; y++)
-      for (let x = 0; x < 64; x++) {
-        const r = Math.hypot(x - 31.5, y - 31.5) / 31
-        bytes[4 * (64 * y + x) + 3] = Math.round(255 * Math.max(0, 1 - r * r) ** 3)
-      }
-    const map = new DataTexture(bytes, 64, 64)
-    map.minFilter = map.magFilter = LinearFilter
-    map.needsUpdate = true
-    this.falloff = map
-    return map
+  /** Give a material the bumps of its finish. */
+  private relief(m: MeshStandardMaterial, finish: Relief) {
+    if (typeof document === 'undefined') return null
+    const [index, part] = reliefs[finish]
+    const name = `relief-${index}`
+    const sheet = (this.samples.get(name) as Sheet | undefined) ?? acquireSheet(index)
+    this.samples.set(name, sheet)
+    this.pending.push(emboss(sheet, finish, part))
+    m.userData.reliefPart = new Vector4().setComponent(part, 1)
+    m.onBeforeCompile = readRelief
+    return sheet.map
   }
 
-  private texture(name: string, relief = false) {
+  private texture(name: string) {
     if (typeof document === 'undefined') return null
     let sample = this.samples.get(name)
     if (!sample) {
-      sample = acquire(name, relief)
+      sample = acquire(name)
       this.samples.set(name, sample)
       this.pending.push(sample.ready)
     }
@@ -157,7 +228,7 @@ export class Paints {
         vertexColors: true,
         transparent: true,
         depthWrite: false,
-        map: this.spot(),
+        map: soft('pool'),
         opacity: shade ? 0.64 : 0,
         blending: shade ? NormalBlending : AdditiveBlending,
         polygonOffset: true,
@@ -185,7 +256,7 @@ export class Paints {
         m.map = this.texture(key)
         m.roughness = 0.62
         m.metalness = 0.32
-        m.bumpMap = this.texture('tin-relief', true)
+        m.bumpMap = this.relief(m, key)
         m.bumpScale = 0.014
         break
       case 'glass':
@@ -205,7 +276,7 @@ export class Paints {
           m.emissiveIntensity = 0
         }
         if (key === 'brick' || key === 'granite' || key === 'tiles' || key === 'flags') {
-          m.bumpMap = this.texture(`${key}-relief`, true)
+          m.bumpMap = this.relief(m, key)
           m.bumpScale = key === 'flags' ? 0.009 : 0.027
         }
     }
@@ -243,8 +314,6 @@ export class Paints {
         sample.map.dispose()
       }
     }
-    this.falloff?.dispose()
-    this.falloff = undefined
     this.materials.clear()
     this.samples.clear()
     this.pending.length = 0

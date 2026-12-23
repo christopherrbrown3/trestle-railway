@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { type Group, Texture } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { bundle } from '../../src/stock/bundle.ts'
 
 const cache = new Map<string, Promise<Group>>()
 
@@ -16,6 +17,18 @@ export function stockFile(file: string): Promise<Group> {
   if (!scene) {
     scene = readStock(file)
     cache.set(file, scene)
+  }
+  return scene
+}
+
+const bundled = new Map<string, Promise<Group>>()
+
+/** The same scene as the game draws American stock: each finish of a level merged into one draw. */
+export function bundledFile(file: string): Promise<Group> {
+  let scene = bundled.get(file)
+  if (!scene) {
+    scene = readStock(file).then(bundle)
+    bundled.set(file, scene)
   }
   return scene
 }

@@ -146,9 +146,12 @@ const cars = (page: Page) =>
           // Meshes only: the lamp halos are sprites with a small drawn texture of their own.
           const { isMesh, material } = item as {
             isMesh?: boolean
-            material?: { map?: { isCompressedTexture?: boolean; mipmaps?: unknown[] } }
+            material?: {
+              map?: { name?: string; isCompressedTexture?: boolean; mipmaps?: unknown[] }
+            }
           }
-          if (!isMesh || !material?.map) return
+          // A finish with no map of its own reads plain white from the lamps' small sheet.
+          if (!isMesh || !material?.map || material.map.name === 'Soft') return
           maps++
           if (material.map.isCompressedTexture && (material.map.mipmaps?.length ?? 0) > 1)
             compressed++

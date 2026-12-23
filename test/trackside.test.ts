@@ -30,6 +30,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { placePiece, RAIL_TOP, SCENERY, siteProblem } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/layout.ts'
 import { GAUGES, type Gauge, RailGraph } from '../src/rail/index.ts'
+import { soft } from '../src/stock/soft.ts'
 import { DENSITY, FULL_TRIANGLES, type TracksideKind } from '../src/village/appalachian/trackside.ts'
 import { createVillage, type VillagePlacement, villageFootprints } from '../src/village/index.ts'
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
@@ -726,11 +727,18 @@ test('after dark a lamp that shines toward the camera wears a halo in front of i
   assert.ok(!from(new Vector3(0, 300, 5)).includes(work), 'its shade hides it from above')
 
   let freed = 0
-  const parts = new Set(halos.flatMap(({ material }) => [material, material.map as Texture]))
-  assert.equal(parts.size, 4, 'three colours of one picture')
-  for (const part of parts) (part as Texture).addEventListener('dispose', () => freed++)
+  let sheets = 0
+  // Three colours of one picture, on the sheet every lamp of the game shares, which stays.
+  const flare = soft('flare')
+  for (const { material } of halos) {
+    assert.equal(material.map, flare)
+    material.addEventListener('dispose', () => freed++)
+  }
+  const gone = () => sheets++
+  flare.addEventListener('dispose', gone)
   v.dispose()
-  assert.equal(freed, parts.size)
+  flare.removeEventListener('dispose', gone)
+  assert.deepEqual([freed, sheets], [3, 0])
   assert.equal(v.root.children.length, 0)
 })
 
