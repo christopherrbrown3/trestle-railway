@@ -337,11 +337,12 @@ test('the town stands on level terraces clear of the line, under the plan budget
       }
     }
   }
-  // The terraces step up the town hill, across the double track from the depot and its houses.
+  // The terraces step up the town hill, across the double track from the depot and its houses. The
+  // watchman lives apart from them, below the viaduct.
   const levels = [
     ...new Set(
       layout.pieces
-        .filter((p) => p.kind === 'camphouse' && p.z > -140)
+        .filter((p) => p.kind === 'camphouse' && p.z > -140 && p.z < 60)
         .map((p) => Math.round(field.at(p.x, p.z))),
     ),
   ]
