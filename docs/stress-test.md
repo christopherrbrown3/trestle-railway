@@ -232,7 +232,9 @@ No other view passed 1.0 × the calls or 1.15 × the triangles. The running figu
 
 The script still reports the texture row as a failure, against 56. It adds 12 to the Wintertal of the same run, and the sharing also took Wintertal from 46 to 44. The plan names the recorded figures as the baseline, so 58 is the limit used here.
 
-Frame rates were not settled by this run. Load averages were 30 to 165, all medians in the follow and overview views read 59.9 fps, and their p95 read 33 to 50 ms against the limit of 25. Wintertal's overview also read a p95 of 50 ms in an earlier run that day. They need a quiet machine.
+Objects stayed flat across 24 switches, and the heap ended at 16.9 MB from 14.6 MB. The phone profile in Playwright WebKit 27.2, which is emulation and not a phone, passed every row: 56 textures, 597 buffers and 51 programs, at most 1.25 × on calls and triangles, and medians of 52.6 to 58.8 fps against 45.
+
+Laptop frame rates were not settled by this run. Load averages were 30 to 165, all medians in the follow and overview views read 59.9 fps, and their p95 read 33 to 50 ms against the limit of 25. Wintertal's overview also read a p95 of 50 ms in an earlier run that day. They need a quiet machine.
 
 ### Failures, likely causes and owner files
 
