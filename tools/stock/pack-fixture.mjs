@@ -86,8 +86,7 @@ async function checkHopper(pack, scratch) {
   body.addChild(load)
   const enamel = doc.createMaterial('Enamel')
   const coal = doc.createMaterial('Coal')
-  await map('Tinplate', 16, '#302925')
-  const boards = await map('Boards', 16, '#eee9d9')
+  const colour = await map('Tinplate', 16, '#302925')
   await map('Relief', 16, '#8080ff')
   for (const suffix of ['', '_Mid', '_Far']) {
     const sets = suffix === '_Far' ? 0 : 1
@@ -104,16 +103,13 @@ async function checkHopper(pack, scratch) {
     const root = (await io.readBinary(await readFile(file))).getRoot()
     const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
     assert.equal(nodes.get('Load').getParentNode(), nodes.get('Body'))
-    assert.equal(root.listTextures().length, detail ? 2 : 3)
-    for (const [name, expected] of [
-      ['Body_Enamel', detail ? 'Tinplate' : 'Boards'],
-      ['Load_Coal', 'Tinplate'],
-    ]) {
+    assert.equal(root.listTextures().length, 2)
+    for (const name of ['Body_Enamel', 'Load_Coal']) {
       const near = nodes.get(detail ? name : `${name}_Mid`)
       const material = near.getMesh().listPrimitives()[0].getMaterial()
       assert.equal(near.getParentNode().getName(), name.split('_')[0])
       assert.equal(material.getName(), name.split('_')[1])
-      assert.equal(material.getBaseColorTexture().getName(), expected)
+      assert.equal(material.getBaseColorTexture().getName(), 'Tinplate')
       assert.equal(material.getNormalTexture().getName(), 'Relief')
       assert.equal(material.getNormalScale(), 0.88)
       if (detail) continue
@@ -124,7 +120,7 @@ async function checkHopper(pack, scratch) {
       assert.equal(far.getAttribute('TEXCOORD_0'), null)
     }
   }
-  boards.dispose()
+  colour.dispose()
   await save()
   await assert.rejects(run(), /mismatched atlas inputs for Body_Enamel/)
 }
@@ -158,6 +154,12 @@ async function check(path, detail) {
     assert.equal(colors.getComponentType(), 5121)
     assert.deepEqual([...colors.getArray().slice(0, 4)], [0, 64, 128, 255])
   }
+  // The middle lettering reads the day coach's quarter of the sheet three cars share.
+  if (!detail) {
+    const [lettering] = nodes.get('Body_Instruments_Mid').getMesh().listPrimitives()
+    const uvs = [0, 1, 2].map((i) => lettering.getAttribute('TEXCOORD_0').getElement(i, []))
+    assert.deepEqual(uvs.map(String).sort(), ['0,0.5', '0.5,0.5', '0.5,1'])
+  }
   const slots = new Map(root.listMaterials().map((m) => [m.getName(), m]))
   assert.deepEqual([...slots.keys()], names)
   assert.equal(slots.get('Interior').getEmissiveTextureInfo().getTexCoord(), 1)
@@ -178,6 +180,7 @@ async function check(path, detail) {
     assert.equal(bytes[bytes.readUInt32LE(48) + 14], normal ? 1 : 2)
     assert.equal(bytes.readUInt32LE(44), normal ? 2 : 1)
     if (texture.getName() === 'Lining') assert.equal(bytes.readUInt32LE(20), detail ? 1024 : 512)
+    if (texture.getName() === 'Boards') assert.equal(bytes.readUInt32LE(20), 1024)
   }
   assert.deepEqual(
     root
@@ -198,6 +201,9 @@ export async function fixture(pack) {
     const save = async () => writeFile(input, await io.writeBinary(doc))
     await save()
     const run = () => pack('daycoach', input, scratch)
+    await assert.rejects(run(), /observation\.glb/)
+    const others = ['observation', 'widecab'].map((id) => join(scratch, `${id}.glb`))
+    for (const file of others) await writeFile(file, await io.writeBinary(doc))
     const hashes = await run()
     assert.deepEqual(await run(), hashes)
     await check(join(scratch, 'daycoach.glb'), false)
