@@ -10,17 +10,18 @@ concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  # The Chromium suite runs in four shards. Three stopped fitting the 9 minute suite limit once
-  # the depot, tipple, look and T6 specs landed: on PR #107 shard 2 passed 12 tests in 9.0
-  # minutes, then timed out with 2 not run. Four keep every shard under about 7 minutes.
+  # The Chromium suite runs in eight shards. Four stopped fitting the 9 minute suite limit: on
+  # run 51263886678 shard 3 passed 11 tests in 9.0 minutes, then timed out with 1 not run.
+  # layout-format.spec.ts takes 5.2 minutes of that, so six or seven shards still leave one shard
+  # over 7 minutes. From that run's timings, eight keep every shard at about 6 minutes or less.
   chromium:
-    name: chromium (${{ matrix.shard }}/4)
+    name: chromium (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,8 +33,14 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run verify
+      # Reuse the downloaded browser between runs. The key differs from the WebKit job's,
+      # so neither job restores a cache that lacks its own browser.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install chromium --only-shell
-      - run: npm run e2e -- --project=chromium --shard=${{ matrix.shard }}/4
+      - run: npm run e2e -- --project=chromium --shard=${{ matrix.shard }}/8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true

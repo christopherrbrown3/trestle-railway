@@ -48,8 +48,12 @@ function read(path, name) {
   const json = glbJson(bytes)
   const levels = new Map()
   const bounds = new Map()
+  const places = new Map()
   for (const node of json.nodes ?? []) {
-    if (node.mesh === undefined) continue
+    if (node.mesh === undefined) {
+      places.set(node.name, node.translation ?? [0, 0, 0])
+      continue
+    }
     const level = levelOf(node.name)
     const row = levels.get(level) ?? { triangles: 0, drawCalls: 0 }
     row.drawCalls++
@@ -85,7 +89,29 @@ function read(path, name) {
     mapCount: (json.images ?? []).length,
     maps,
     bounds,
+    places,
   }
+}
+
+/**
+ * The full level's bounds of a part, to hold a coarser level against. Where that level has
+ * no mesh on a truck's axles, its wheelsets ride on the truck, so the full truck is measured
+ * together with its wheelsets.
+ */
+function fullBounds(full, base, part, level, axles) {
+  const own = full.bounds.get(`${part}/full`)
+  if (!own) return undefined
+  const box = { min: [...own.min], max: [...own.max] }
+  for (const { name, under } of axles) {
+    const wheels = full.bounds.get(`${name}/full`)
+    if (under !== part || !wheels || base.bounds.has(`${name}/${level}`)) continue
+    const at = base.places.get(name) ?? [0, 0, 0]
+    for (let axis = 0; axis < 3; axis++) {
+      box.min[axis] = Math.min(box.min[axis], wheels.min[axis] + at[axis])
+      box.max[axis] = Math.max(box.max[axis], wheels.max[axis] + at[axis])
+    }
+  }
+  return box
 }
 
 const mib = (bytes) => (bytes / MiB).toFixed(2)
@@ -166,7 +192,7 @@ for (const name of files) {
       for (const [key, box] of base.bounds) {
         const [part, baseLevel] = key.split('/')
         if (baseLevel !== level) continue
-        const reference = full.bounds.get(`${part}/full`)
+        const reference = fullBounds(full, base, part, level, rig.axles)
         if (!reference) continue
         for (let axis = 0; axis < 3; axis++) {
           const deviation = Math.max(

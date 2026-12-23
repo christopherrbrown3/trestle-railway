@@ -94,9 +94,11 @@ def mesh(name, batch, m):
     return data
 
 
-def occluders(meshes):
+def occluders(meshes, swing=None):
     points,polys = [],[]
     for obj,_,finish in meshes:
+        if swing and parts[obj.parent.name].swing not in (None,swing):
+            continue
         if finish in ("Glass","DialGlass") or obj.name.startswith("Passengers"):
             continue
         matrix = obj.matrix_world
@@ -194,9 +196,12 @@ def export(kind, destination, scenes):
         parent,name = key if isinstance(key,tuple) else ("Body",key)
         add(name,p,groups[parent])
     bpy.context.view_layer.update()
-    tree = None if "--fast" in ARGS else occluders(meshes)
+    # The bogie copied under a new name rests like every fixed part.
+    swings = {obj:parts[obj.parent.name].swing for obj,_,_ in meshes}
+    trees = {} if "--fast" in ARGS else {
+        swing:occluders(meshes,swing) for swing in dict.fromkeys([None,*swings.values()])}
     for obj,colors,finish in meshes:
-        bake(obj,colors,finish,tree)
+        bake(obj,colors,finish,trees.get(swings[obj]))
     for group in groups:
         tris = sum(len(obj.data.loop_triangles) for obj in groups[group].children if obj.type=="MESH")
         print(f"{kind:10} {group:14} {tris:6} triangles")

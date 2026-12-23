@@ -22,6 +22,7 @@ const guide: [string, string][] = [
   ['Space', 'Pause or resume'],
   ['B', 'Apply or release brakes'],
   ['Q', 'Sound the horn'],
+  ['N', 'Ring the bell, on engines that carry one'],
   ['L', 'Headlights on or off'],
   ['M', 'Sound on or off'],
   ['P', 'Save a clean photograph'],

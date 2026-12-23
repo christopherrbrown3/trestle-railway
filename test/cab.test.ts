@@ -151,6 +151,30 @@ test('the needles read miles an hour and psi on the American cabs, and km/h on t
   widecab.dispose()
 })
 
+test('every gauge the cab reads turns a needle of its own at the full and middle levels', async () => {
+  // Phones and Economy see the middle level in the cab, so a needle painted on its dial there
+  // would read one pressure for ever (plan 2.7.1).
+  for (const kind of ['northern', 'widecab'] as const) {
+    const base = await stockFile(`${kind}.glb`)
+    const detail = await stockFile(`${kind}-detail.glb`)
+    const engine = new VehicleModel(kind, base)
+    hold(engine, run({ speed: 10, throttle: 1, brake: true }))
+    const gauges = Object.keys(SCALES).filter((name) => engine.body.getObjectByName(name))
+    if (kind === 'northern') assert.deepEqual(gauges, Object.keys(SCALES))
+    else assert.ok(gauges.includes('Speedometer'))
+    for (const name of gauges) {
+      assert.ok(detail.getObjectByName(`${name}_Instruments`) instanceof Mesh, `${kind} ${name}`)
+      const needle = engine.body.getObjectByName(`${name}_Instruments_Mid`)
+      assert.ok(needle instanceof Mesh, `${kind} ${name} has no needle at the middle level`)
+      // It hangs on the pivot the cab turns, so it swings with the reading.
+      assert.equal(needle.parent, engine.body.getObjectByName(name))
+      const rest = base.getObjectByName(name) as Object3D
+      assert.ok(Math.abs(turned(rest, needle.parent as Object3D)) > 0.05, `${kind} ${name}`)
+    }
+    engine.dispose()
+  }
+})
+
 test('the levers and the water glass follow the controls', async () => {
   const source = await stockFile('northern.glb')
   const rest = source.getObjectByName('Body') as Object3D

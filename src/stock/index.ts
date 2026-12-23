@@ -689,7 +689,9 @@ export class VehicleModel {
     this.needle.rotation.z = Math.PI * (0.75 - 1.5 * fraction)
   }
 
+  /** Follow the driver's controls: the cab panel, and a steam engine's reverser. */
   setControls(train: Controls, dt: number) {
+    if (this.gear?.reverse(train.direction, dt)) this.gear.pose(this.warp)
     this.panel?.update(train, dt)
     this.cab?.update(train, dt)
   }
