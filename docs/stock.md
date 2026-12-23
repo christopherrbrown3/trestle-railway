@@ -54,7 +54,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. Parts that swing past each other, such as the Northern's yoke and bell cranks, take none from one another. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
-The American cabs' dials read in mph and psi at the full and middle levels. The middle faces carry half as many figures, drawn larger for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
+The American cabs' dials read in mph and psi at the full and middle levels. The middle faces carry half as many figures, larger and in bolder strokes for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
 
 ## Operating a vehicle
 

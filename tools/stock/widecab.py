@@ -27,7 +27,7 @@ from geometry import (
     local_part, loft, marker, panel, part, parts, pipe, place, plate, revolve, rod,
     section, shoulders,
 )
-from instruments import legend, needle, numeral, screw
+from instruments import BOLD, legend, needle, numeral, screw
 from lettering import OUTLINES
 from northern_parts import (
     BRASS, EDGE, GOLD, IRON, JET, SEAM, TRIM, angles, baluster, bolt,
@@ -893,17 +893,17 @@ def dial(name, x, maximum):
                 major = (i*count)%steps==0
                 ink = "ff6d4a" if i>steps*.86 else WHITE
                 with place((0,0,.004),X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
-                    panel((0,r*(.814 if major else .853),0),(.003 if major else .0017,
+                    panel((0,r*(.814 if major else .853),0),((.003 if major else .0017) if lod.full else .0042,
                           r*(.155 if major else .072)),ink,"Instruments")
                 if major and lod.full:
                     legend(str(round(maximum*i/steps)), -sin(a)*r*.602,
                            cos(a)*r*.602,.005,r*.117,ink)
                 elif not lod.full and i%4==0:
                     # Half as many figures, drawn larger for a phone.
-                    numeral(str(round(maximum*i/steps)),a,r*.165,r*.7,.005,ink)
+                    numeral(str(round(maximum*i/steps)),a,r*.195,r*.695,.005,ink)
             unit = "MPH" if maximum==100 else "PSI"
             if not lod.full:
-                legend(unit,0,-r*.63,.006,r*.145,WHITE)
+                legend(unit,0,-r*.65,.006,r*.165,WHITE,BOLD)
             else:
                 legend(unit,0,-.028,.006,.012,WHITE)
             if maximum==100 and lod.full:
@@ -927,7 +927,7 @@ def desk():
                 if label=="BRAKE":
                     sign(label,(x,-.134,.004),.022,WHITE,finish="Instruments")
                 else:
-                    legend(label,x,-.134,.004,.022)
+                    legend(label,x,-.134,.004,.022,weight=lod(1,BOLD,1))
                 if lod.full:
                     for u in (-.089,.089):
                         for v in (-.098,.098):

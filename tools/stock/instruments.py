@@ -7,6 +7,8 @@ from geometry import (
 
 DIAL = "Instruments"
 AGES = "ddcc9e"
+# Strokes for the middle level. A phone at reduced resolution drops anything thinner.
+BOLD = 1.7
 # Original fine line engraving. Coordinates on a 4 x 6 drafting grid.
 GLYPHS = {
     "0":"10 30 41 45 36 16 05 01 10",
@@ -47,24 +49,24 @@ GLYPHS = {
 }
 
 
-def legend(text,x,y,z,h,color=AGES):
+def legend(text,x,y,z,h,color=AGES,weight=1):
     k = h/6
     x0 = x-(3.16*len(text)-1.16)*k
     for j,c in enumerate(text):
         for line in GLYPHS[c].split("|"):
             points = [(x0+k*(6.32*j+int(v[0])),y+k*(int(v[1])-3)) for v in line.split()]
             for (a,b),(u,v) in zip(points,points[1:]):
-                w = k*0.431/((u-a)**2+(v-b)**2)**0.5
+                w = k*0.431*weight/((u-a)**2+(v-b)**2)**0.5
                 dx,dy = (u-a)*w,(v-b)*w
                 plate([(a-dx+dy,b-dy-dx,z),(u+dx+dy,v+dy-dx,z),
                        (u+dx-dy,v+dy+dx,z),(a-dx-dy,b-dy+dx,z)],color,DIAL)
 
 
 def numeral(text,a,h,reach,z,color=AGES):
-    """A figure of height h at angle a, as far out as its own width allows inside `reach`."""
+    """A bold figure of height h at angle a, as far out as its width allows inside `reach`."""
     w = (6.32*len(text)-2.32)*h/6
     out = reach-(abs(sin(a))*w+abs(cos(a))*h)/2
-    legend(text,-sin(a)*out,cos(a)*out,z,h,color)
+    legend(text,-sin(a)*out,cos(a)*out,z,h,color,BOLD)
 
 
 def screw(x,y,z,r=0.007):

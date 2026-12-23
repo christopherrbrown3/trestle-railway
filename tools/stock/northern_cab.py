@@ -9,7 +9,7 @@ from geometry import (
     X, Y, Z, CREAM, GLASS, NICKEL, STEEL, box, disk, frame,
     local_part, marker, panel, part, place, revolve,
 )
-from instruments import legend, needle, numeral, screw
+from instruments import BOLD, legend, needle, numeral, screw
 from northern_parts import (
     BRASS, EDGE, GOLD, IRON, JET, SEAM, TRIM, baluster, bolt, handwheel,
     lod, rail, sign, slab, tube,
@@ -161,7 +161,7 @@ def gauge(name, p, r, maximum):
 
     def bold(text, a, color):
         # Half as many figures, drawn larger for a phone and clear of every tick.
-        numeral(text,a,r*0.17,r*0.715,0.016,color)
+        numeral(text,a,r*0.195,r*0.71,0.016,color)
 
     with place(p):
         if lod.full:
@@ -183,8 +183,8 @@ def gauge(name, p, r, maximum):
         elif lod.near:
             # The same scales for a phone and Economy, as one draw with the lining.
             count = 20 if maximum==100 else 16
-            ticked(name,r,maximum,count,4,bold,1.5)
-            legend(unit,0,-r*0.64,0.016,r*0.156)
+            ticked(name,r,maximum,count,4,bold,1.8)
+            legend(unit,0,-r*0.655,0.016,r*0.165,CREAM,BOLD)
         with local_part(name,(0,0,0.019),"Body"):
             if lod.near:
                 needle(r)
@@ -324,7 +324,7 @@ def controls():
             # Three gauges in psi need their names. The faces of the same brass plates.
             for x,y,label in plates:
                 panel((x,y,0.2455),(0.193,0.044),BRASS)
-                legend(label,x,y,0.248,0.022,SEAM)
+                legend(label,x,y,0.248,0.022,SEAM,1.4)
         if lod.full:
             for x,y,label in (*plates,(0.644,3.787,"RHRR")):
                 box((x,y,0.205),(0.193,0.044,0.081),BRASS,r=0.009,n=1)

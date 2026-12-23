@@ -225,7 +225,25 @@ test('the middle level prints every gauge in mph or psi, with a tick at each fig
       const nought = ink.filter((v) => v.out > 0.3 && v.out < 0.75 && about(v, dial(0), 0.3))
       const heights = nought.map((v) => v.y)
       const height = Math.max(...heights) - Math.min(...heights)
-      assert.ok(height >= 0.16 && height < 0.25, `${kind} ${name} has figures ${height} tall`)
+      assert.ok(height >= 0.19 && height < 0.28, `${kind} ${name} has figures ${height} tall`)
+      // Auto may draw a phone at one pixel to a CSS pixel with no multisampling, where strokes
+      // much thinner than this fall between the pixels.
+      const at = (i: number) =>
+        pivot.worldToLocal(face.localToWorld(new Vector3().fromBufferAttribute(position, i)))
+      const { index } = face.geometry
+      assert.ok(index)
+      const strokes: number[] = []
+      for (let i = 0; i < index.count; i += 3) {
+        const corners = [0, 1, 2].map((j) => at(index.getX(i + j)))
+        const far = corners.map((p) => Math.hypot(p.x, p.y) / radius)
+        if (Math.min(...far) < 0.3 || Math.max(...far) > 0.75) continue
+        if (corners.some((p) => Math.abs(p.z) > 0.03)) continue
+        const sides = corners.map((p, j) => p.distanceTo(corners[(j + 1) % 3]))
+        const [a, b, c] = corners
+        const area = b.clone().sub(a).cross(c.clone().sub(a)).length()
+        strokes.push(area / Math.max(...sides) / radius)
+      }
+      assert.ok(strokes.length > 100 && Math.min(...strokes) > 0.03, `${kind} ${name} is too fine`)
       // The unit sits under the hub, in the gap below the scale.
       const unit = ink.filter((v) => v.y < -0.53 && about(v, Math.PI, 0.5))
       assert.ok(unit.length >= 40, `${kind} ${name} does not name its unit`)
