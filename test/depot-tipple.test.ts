@@ -426,3 +426,15 @@ test('failure keeps a clear stand-in, and a late load after disposal only releas
   assert.equal(count, 1)
   assert.equal(late.root.children.length, 0)
 })
+
+test('a stalled tipple file is given up on after its grace, and the stand-in stays', async (t) => {
+  const stalled = createVillage(
+    [origin],
+    false,
+    loaderFor(t, () => new Promise<Group>(() => {})),
+    25,
+  )
+  await stalled.ready
+  assert.ok(stalled.root.getObjectByName('village/matt'))
+  stalled.dispose()
+})
