@@ -154,6 +154,8 @@ export type Scattering = {
   rooms?: Record<string, number[]>
   /** Levels finer than this one cast shadows. */
   shadows: number
+  /** Things with a higher number are drawn later. A costly surface comes after what hides it. */
+  order?: number
   /** Leave it out of reflections in the river. */
   dull?: boolean
   /** Everything in the cell whose corner lies at `x`, `z`. */
@@ -247,6 +249,7 @@ export class Scatter extends LOD {
         mesh.visible = false
         mesh.castShadow = i < shadows
         mesh.receiveShadow = true
+        mesh.renderOrder = style.order ?? 0
         mesh.raycast = () => {}
         this.add(mesh)
         const slot = { mesh, start, room }

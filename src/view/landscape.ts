@@ -28,6 +28,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
 import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/math.ts'
 import type { Kind } from '../world/types.ts'
+import { Ground } from './distant.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
 import { Scatter } from './scatter.ts'
@@ -673,6 +674,7 @@ export function topography(field: Field, maps: Maps) {
     ambient = new Float32Array(n),
     masks = new Float32Array(n * 3)
   const faces: number[] = []
+  const holes = new Uint8Array(n)
   const waterIndices: number[] = []
   const reaches: Box3[] = []
   const waterPositions = new Float32Array(n * 3)
@@ -713,7 +715,7 @@ export function topography(field: Field, maps: Maps) {
         ) {
           if ((i + j) % 2) faces.push(a, b, c, c, e, a)
           else faces.push(a, b, e, e, b, c)
-        }
+        } else holes[a] = 1
         if (min(y, heights[b], heights[c], heights[e]) < 0.3) {
           waterIndices.push(a, b, e, e, b, c)
           reach.min.set(min(reach.min.x, x), 0, z)
@@ -778,7 +780,15 @@ export function topography(field: Field, maps: Maps) {
     }
     stream?.follow(built, others, ground)
   }
-  if (appalachian) surface.onBeforeRender = follow
+  if (appalachian) {
+    surface.onBeforeRender = follow
+    // This soil costs more than anything that stands on it. Drawn after the rest, it is worked out
+    // only where it shows.
+    surface.renderOrder = 2
+    const land = new Ground(surface, field, holes)
+    own.add(land)
+    group.add(land)
+  }
   // The cut surface can outlive many changes of planting. Repaint just its
   // vertex colours when an edit commits, leaving all other buffers resident.
   function shade(next: Field) {

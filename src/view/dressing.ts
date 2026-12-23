@@ -24,6 +24,7 @@ function portals({ frames }: Mouths, kit: Kit, material: Material) {
     near: [38, 130],
     room: [2, 2, 2],
     shadows: 2,
+    order: 1,
     lay(x, z, size, heap) {
       for (const { origin, side, up, ahead } of frames) {
         if (origin.x < x || origin.x >= x + size || origin.z < z || origin.z >= z + size) continue
