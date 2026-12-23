@@ -366,8 +366,11 @@ export class Desk {
           if (action === 'bell' && !hasBell(voice)) break
           // The horn and bell also turn sound on. Say so, since the speaker is easy to miss.
           const muted = !game.audio.enabled
-          if (action === 'horn') await game.audio.horn(voice)
-          else {
+          if (action === 'horn') {
+            // A steam engine's whistle blows steam as well as sound (T8), even with sound off.
+            if (voice === 'steam') game.whistle()
+            await game.audio.horn(voice)
+          } else {
             await game.audio.ring()
             this.ringing = game.audio.bell ? train.id : undefined
           }

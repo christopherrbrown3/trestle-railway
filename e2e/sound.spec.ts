@@ -68,6 +68,18 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   const layout = bells()
   await importBoard(page, layout)
   await frames(page, 4)
+  // Count the whistle steam each press asks for (T8's Railway.whistle).
+  await page.evaluate(() => {
+    const game = window.trestle.game as unknown as { whistle(): void; whistles: number }
+    const blow = game.whistle.bind(game)
+    game.whistles = 0
+    game.whistle = () => {
+      game.whistles++
+      blow()
+    }
+  })
+  const whistles = () =>
+    page.evaluate(() => (window.trestle.game as unknown as { whistles: number }).whistles)
 
   // Steam: the horn reads Whistle and the Bell pedal sits beside it.
   await expect(horn).toHaveAccessibleName('Whistle')
@@ -104,6 +116,11 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   await expect(bell).toHaveAttribute('aria-pressed', 'false')
   expect(await audio(page)).toMatchObject({ enabled: false, bell: false })
 
+  // The whistle blows steam from the Northern as well as sounding.
+  expect(await whistles()).toBe(0)
+  await horn.click()
+  await expect.poll(whistles).toBe(1)
+
   // The wide-cab diesel: a Horn with a bell. Choosing it stops the Northern's bell.
   await bell.click()
   await expect(bell).toHaveAttribute('aria-pressed', 'true')
@@ -114,12 +131,15 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   await expect(bell).toBeVisible()
   await expect(bell).toHaveAttribute('aria-pressed', 'false')
   expect((await audio(page)).bell).toBe(false)
-  await page.getByLabel('Model railway').click()
+  // Hand the keys back to the page without tapping the scene, which would pick a train.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('n')
   await expect(bell).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('#locomotive')).toHaveText('Coal drag')
   await horn.click()
   await frames(page, 4)
   expect((await audio(page)).voiceNodes).toBeLessThanOrEqual(48)
+  expect(await whistles(), 'a diesel horn blows no steam').toBe(1)
 
   expect(errors, 'the console stayed clean').toEqual([])
 })
