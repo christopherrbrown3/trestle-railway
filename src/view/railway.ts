@@ -38,6 +38,7 @@ import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
 import { pointCap, smokes, Weather, type Working } from './weather.ts'
+import { woodland } from './woodland.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
@@ -106,6 +107,7 @@ class Table {
   readonly weather: Weather
   readonly fleet: Rolling[] = []
   readonly village: ReturnType<typeof createVillage>
+  readonly woods: ReturnType<typeof woodland>
   readonly addresses: string
   readonly signals: RouteLight[]
   constructor(layout: Layout, maps: Maps, previous?: Table) {
@@ -138,7 +140,8 @@ class Table {
       this.rails = buildRail(this.field, this.graph, maps)
       this.root.add(this.rails)
     }
-    this.root.add(forest(this.field, maps))
+    this.woods = woodland(this.field, layout.pieces, gltf, maps)
+    this.root.add(forest(this.field, maps), this.woods.root)
     this.signals = signals(this.graph, this.root, this.field)
     const buildings = layout.pieces
       .filter((p) => Object.hasOwn(villageFootprints, p.kind))
@@ -175,7 +178,7 @@ class Table {
         return car
       }),
     )
-    const ready = await Promise.allSettled([this.village.ready, ...requests.flat()])
+    const ready = await Promise.allSettled([this.village.ready, this.woods.ready, ...requests.flat()])
     const problem = ready.find((x) => x.status === 'rejected')
     if (problem) {
       for (const car of loaded) car.dispose()
@@ -239,6 +242,7 @@ class Table {
   dispose() {
     if (this.village.root.parent === this.root) this.village.dispose()
     this.weather.dispose()
+    this.woods.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
   }
@@ -461,10 +465,9 @@ export class Railway {
       },
     )
     const { film } = this
-    this.table.village.setDetail(
-      film.renderer.domElement.height,
-      allowance(film.quality, phoneLike(), film.adaptive).highest === 'full',
-    )
+    const allowed = allowance(film.quality, phoneLike(), film.adaptive)
+    this.table.village.setDetail(film.renderer.domElement.height, allowed.highest === 'full')
+    this.table.woods.allow(allowed)
     this.sky.frame(this.rig.subject, this.rig.radius)
     if (target) {
       const { train, pose } = target
