@@ -45,7 +45,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.46 MiB base + 3.35 MiB detail | 163,783 / 44,933 / 9,995 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.47 MiB base + 3.35 MiB detail | 163,783 / 44,965 / 9,995 |
 | [northerntender.glb](../tools/stock/northerntender.py) · [northern_levels.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.52 MiB base + 1.22 MiB detail | 60,698 / 13,829 / 2,993 |
 | widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,087 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.52 MiB base + 2.38 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |

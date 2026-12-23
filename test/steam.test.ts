@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Group, Mesh, type MeshStandardMaterial, type Object3D, Vector3 } from 'three'
+import { type Box3, type Group, Mesh, type MeshStandardMaterial, type Object3D, Vector3 } from 'three'
 import {
   type Cursor,
   type Network,
@@ -242,6 +242,27 @@ test('the reverser throws the yoke, and the valve gear stands differently in for
     assert.ok(Math.abs(ahead.stem[i] - back.stem[i]) > 0.02, 'the valve stands elsewhere')
   }
   model.dispose()
+})
+
+test('the full and middle levels draw every link between the yoke and the bell crank', () => {
+  for (const [source, suffix] of [
+    [detail, ''],
+    [base, '_Mid'],
+  ] as const)
+    for (const side of SIDES)
+      for (const part of ['SwingLink', 'ExpansionLink', 'BellCrank']) {
+        const link = node(source, `${part}${side}_Alloy${suffix}`)
+        assert.ok(link instanceof Mesh)
+        link.geometry.computeBoundingBox()
+        const { min, max } = link.geometry.boundingBox as Box3
+        // The mesh reaches from the pin it turns on to the pin at its far end.
+        for (const pin of [new Vector3(), node(source, `${part}${side}End`).position])
+          for (const axis of ['x', 'y'] as const)
+            assert.ok(
+              min[axis] <= pin[axis] && pin[axis] <= max[axis],
+              `${link.name} stops short of its pin`,
+            )
+      }
 })
 
 test('each gear opens the leading port: the valve moves with the way the engine runs', () => {

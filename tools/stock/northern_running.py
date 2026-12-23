@@ -366,8 +366,7 @@ def baker(side, s, axle, eccentric, wrist):
     name = "SwingLink"+side
     with part(name,hanger+mid,"Body"):
         marker((name,name+"End"),delta*(SWING/CONNECT))
-        # The middle level spends its draws on the yoke, bell cranks and reach rods.
-        if lod.full:
+        if lod.near:
             swing_links(delta*(SWING/CONNECT),s)
 
     valve = CRANK-Y*DROP
@@ -458,6 +457,8 @@ def connecting_link(delta, s):
         web((0,0,0),p,0.068,0.034,NICKEL)
         n = lod(18,8,6)
         for q,r in ((Vector(),0.047),(m,0.048),(p,0.057)):
+            if q is m and not lod.full:
+                continue    # Hidden between the swing links.
             revolve(q,[(-0.019,r),(0.019,r)],SILVER,"Alloy",n)
         # The lower pin reaches out to the eccentric rod's bearing.
         rail(p-Z*0.026,p+Z*0.05,0.036,EDGE)
@@ -467,6 +468,16 @@ def swing_links(delta, s):
     """Paired links hung from the yoke, one on each face of the connecting link."""
     with place((0,0,0),s*X,Y,s*Z):
         p = Vector((delta.x*s,delta.y,0))
+        if not lod.full:
+            # Plain bars that run on to where the full links' bosses end.
+            u = p.normalized()
+            with place((0,0,0),u,Z.cross(u),Z):
+                a,b = -0.04,p.length+0.04
+                for t in (-1,1):
+                    slab([(a,0.031),(b,0.031),(b,-0.031),(a,-0.031)],
+                         t*0.055-0.0125,t*0.055+0.0125,SILVER,"Alloy")
+            rail(p+Z*0.06,p+Z*0.09,0.034,TRIM)
+            return
         for t in (-1,1):
             web(Z*0.055*t,p+Z*0.055*t,0.05,0.023,SILVER)
             for q in (Vector(),p):
