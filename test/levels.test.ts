@@ -16,6 +16,7 @@ import {
   sized,
   sizeOnScreen,
 } from '../src/stock/levels.ts'
+import { RIG } from './fixtures/rig.ts'
 
 // The level picker of plan 2.7.2: thresholds, hysteresis, the rate limit, the caps for each
 // setting and device, the whole-scene limits and the cab and shadow cases.
@@ -134,7 +135,7 @@ test('a car that only casts a shadow draws far, or middle within 60 m of the cam
 test('the scene limit is taken from the largest car down, dropping a level at a time to far', () => {
   const costs: Record<Level, Cost> = {
     full: { triangles: 300_000, calls: 96 },
-    middle: { triangles: 45_000, calls: 40 },
+    middle: { triangles: 46_000, calls: 42 },
     far: { triangles: 10_000, calls: 16 },
   }
   const engine = (size: number) => car(size, { cost: (level) => costs[level] })
@@ -158,6 +159,26 @@ test('the scene limit is taken from the largest car down, dropping a level at a 
     ALLOWANCES.phone,
   )
   assert.ok(crowd.every((level) => level === 'far'))
+})
+
+test('the whole Laurel Gap Limited fits the phone limit at the middle budgets', () => {
+  const kinds = ['northern', 'northerntender', 'daycoach', 'daycoach', 'observation'] as const
+  const costs = kinds.map((kind) => {
+    const budgets = RIG[kind].budgets
+    assert.ok(budgets)
+    return (level: Level): Cost => ({
+      triangles: budgets[level].triangles,
+      calls: budgets[level].drawCalls,
+    })
+  })
+  // The engine leads in both the outside view and its own cab, where it is counted first.
+  for (const cab of [false, true]) {
+    const train = costs.map((cost, i) => car(500 - 50 * i, { cost, cab: cab && i === 0 }))
+    assert.deepEqual(
+      choose(train, ALLOWANCES.phone),
+      kinds.map(() => 'middle'),
+    )
+  }
 })
 
 test('a car that changed level under half a second ago keeps it, inside or over the limit', () => {

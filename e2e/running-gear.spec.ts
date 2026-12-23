@@ -4,6 +4,7 @@ import { addRailTemplate } from '../src/build/rail-tools.ts'
 import { placeTrain } from '../src/editor/trains.ts'
 import { encodeLayout } from '../src/library/index.ts'
 import type { Point, Vehicle } from '../src/rail/types.ts'
+import { FULL_GEAR } from '../src/stock/steam.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
@@ -75,6 +76,7 @@ function gear(page: Page) {
         sideRod: Number.NaN,
         crosshead: Number.NaN,
         rodZ: Number.NaN,
+        yoke: find('ReverseYoke')?.rotation.z ?? Number.NaN,
       }
       const main = find('Driver2')
       const crank = find('CrankR')
@@ -157,6 +159,10 @@ test('the Northern runs on Lichtensee with its rods on the drivers and its gear 
   expect(moving.turn).not.toBeCloseTo(engine.turn, 3)
   expect(moving.crosshead).not.toBeCloseTo(engine.crosshead, 4)
   expect(moving.sideRod).toBeLessThan(0.001)
+  // The reverser throws the valve gear's yoke from ahead of mid gear to behind it.
+  expect(moving.yoke).toBeCloseTo(-FULL_GEAR, 6)
+  await page.getByRole('button', { name: 'Reverse', exact: true }).click()
+  await expect.poll(async () => (await gear(page))[0].yoke).toBeCloseTo(FULL_GEAR, 6)
   expect(shaders).toEqual([])
   expect(errors).toEqual([])
 })
