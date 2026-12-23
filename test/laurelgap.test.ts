@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { PerspectiveCamera, Vector3 } from 'three'
 import { SCENERY, siteProblem } from '../src/editor/scenery.ts'
 import {
   assertRenderBudget,
@@ -224,6 +225,16 @@ test('the viaduct, girders, trestle and tunnel meet the plan, with water under e
     const hit = graph.nearest(pose.position)
     assert.equal(hit?.cursor.track, 'viaduct')
   }
+  // The gorge camera of the look guide (section 4) sees all of the engine and tender by then.
+  const lens = new PerspectiveCamera(38, 1.6)
+  lens.position.set(-37.9, 12, 180)
+  lens.lookAt(-37.9, 23, 110)
+  lens.updateMatrixWorld()
+  for (const { front, rear } of trainPoses(graph, layout.trains[0]).slice(0, 2))
+    for (const { position: p } of [front, rear]) {
+      const seen = new Vector3(p.x, p.y, p.z).project(lens)
+      assert.ok(Math.abs(seen.x) < 0.9 && Math.abs(seen.y) < 0.9, `at ${seen.x}`)
+    }
   // The coal loop's short deck girder crosses the river 8 m or more below and upstream of the deck.
   assert.deepEqual([track('narrows').structure, track('narrows').style], ['bridge', 'steel'])
   const girder = middle('narrows')

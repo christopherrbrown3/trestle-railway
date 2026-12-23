@@ -904,7 +904,7 @@ export function laurelgap(): Layout {
       name: 'Laurel Gap Limited',
       vehicles: ['northern', 'northerntender', 'daycoach', 'daycoach', 'observation'],
       color: '#6f2a20',
-      cursor: standing(network, -84, 110, Math.PI),
+      cursor: standing(network, -57, 110, Math.PI),
       speed: 8,
       throttle: 0.38,
       direction: 1,
@@ -1107,6 +1107,14 @@ function town(layout: Layout) {
     place('coalpile', p.x, p.z, rng() * Math.PI, 0.8 + 0.4 * rng())
   }
 
+  // The watchman who walks the viaduct after every train lives below it on the river bank. By
+  // night the lamp on that porch is the one light in the gorge.
+  const watchman = { x: -14, z: 127 }
+  flatten(watchman.x, watchman.z, 11, 6.3)
+  place('camphouse', watchman.x, watchman.z, 0.2)
+  place('traveler', -18.2, 135.6, -2.6)
+  place('bench', -8.4, 136.4, 0.2)
+
   layout.lanes = [
     {
       width: 4,
@@ -1121,6 +1129,18 @@ function town(layout: Layout) {
         [store.x + 14, store.z + 10],
         [at(6, -14).x, at(6, -14).z],
         [at(30, -18).x, at(30, -18).z],
+      ],
+    },
+    // The watchman's path, up from the water and off to the woods.
+    {
+      width: 1.6,
+      points: [
+        [-26, 138.5],
+        [-19, 137],
+        [-12, 135.8],
+        [-2, 136.5],
+        [14, 131],
+        [44, 126],
       ],
     },
     ...terraces.map(({ offset, at }) => ({
