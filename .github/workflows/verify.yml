@@ -43,17 +43,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
   # Safari is the first target. Playwright's WebKit on Linux draws in software, too slowly for
-  # the whole suite in the job's time, so the smoke tests run beside the Chromium shards. One
-  # job stopped fitting the 9 minute suite limit: on PR #114 the smoke run passed 6 tests in
-  # 9.0 minutes, then timed out with 1 not run. Two shards keep every half well inside it.
+  # the whole suite in the job's time, so the smoke tests run beside the Chromium shards. Two
+  # shards stopped fitting the 9 minute suite limit: after PR #115 the shard holding the heavy
+  # levels test passed 4 tests in 8.8 minutes, at the edge of the limit, and slow runners time
+  # it out. Three shards put the heavy test beside only quick ones, near 5 minutes at most.
   webkit:
-    name: webkit (${{ matrix.shard }}/2)
+    name: webkit (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # Slow runners spend 6.5 to 9 minutes on the system dependencies and the smoke
+    # tests up to 5.4 minutes: on PR #121 two shards passed every test before the
+    # 12 minute cap cancelled them. 16 minutes leaves about 4 minutes of headroom.
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,8 +69,13 @@ jobs:
       - run: npm ci
       # The smoke tests serve dist and check it was built from this commit.
       - run: npm run build
+      # Reuse the downloaded browsers between runs; the key follows the lock file.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -- --project=webkit --grep @smoke --shard=${{ matrix.shard }}/2
+      - run: npm run e2e -- --project=webkit --grep @smoke --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true
