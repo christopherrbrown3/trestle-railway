@@ -78,7 +78,7 @@ const BENCH_KINDS = [
   { kind: 'camphouse', aim: 1.5, lamps: true },
   { kind: 'store', aim: 1.5, lamps: true },
   { kind: 'chapel', aim: 1.5, lamps: true },
-  { kind: 'tank', aim: 2.5, lamps: false },
+  { kind: 'tank', aim: 6.2, lamps: true },
   { kind: 'signal', aim: 5, lamps: true },
   { kind: 'mailcart', aim: 0.7, lamps: false },
   { kind: 'crossbuck', aim: 3.2, lamps: false },
@@ -368,6 +368,8 @@ const capture = async (shot) => {
     look = shot.look
     fov = shot.fov
   }
+  // Two pictures: close scenery detail is only fetched after a board's first one.
+  game.draw(0)
   game.draw(0)
   const field = game.field
   const e = new THREE.Vector3(...eye)
@@ -385,6 +387,9 @@ const capture = async (shot) => {
   game.sky.frame(l, distance)
   // Two passes let shadow maps and reflections settle on the new view. Focus is the distance
   // from eye to target with the film's default aperture, so the subject is always sharp.
+  game.film.draw(game.scene, cam, distance, 5.4)
+  // Trackside pieces fetch their close detail as a camera comes near. Wait, so no shot misses it.
+  await game.table.village.settled()
   game.film.draw(game.scene, cam, distance, 5.4)
   game.film.draw(game.scene, cam, distance, 5.4)
   return {

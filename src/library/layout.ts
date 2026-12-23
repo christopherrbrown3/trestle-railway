@@ -131,16 +131,16 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   bench: 0.011,
   luggage: 0.011,
   fence: 0.011,
-  // Caps for the Appalachian buildings. Each kit pull request measures its model and lowers its own.
+  // Vertices measured on the Appalachian models. The last four count their middle and far levels.
   depot: 52192 / 54000,
   tipple: 18384 / 54000,
   chapel: 24800 / 54000,
   store: 18767 / 54000,
   camphouse: 11080 / 54000,
-  tank: 0.15,
-  signal: 0.03,
-  mailcart: 0.015,
-  crossbuck: 0.011,
+  tank: 7990 / 54000,
+  signal: 1538 / 54000,
+  mailcart: 804 / 54000,
+  crossbuck: 393 / 54000,
 }
 
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
