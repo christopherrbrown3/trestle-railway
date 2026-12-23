@@ -20,6 +20,8 @@ export const clearings: Partial<Record<Kind, [number, number]>> = {
   camphouse: [3.55, 5.8],
   store: [3.9, 7.6],
   chapel: [3.8, 8.6],
+  tank: [3.6, 4.8],
+  signal: [1.2, 0.6],
 }
 
 type Apply = (i: number, dx: number, dz: number) => void
