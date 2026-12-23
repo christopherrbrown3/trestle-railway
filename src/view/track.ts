@@ -2,6 +2,7 @@ import { BoxGeometry, Color, CylinderGeometry, Group, Quaternion, Vector2, type 
 import type { GaugeProfile, Network, Point } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
 import { cos, max, min, PI, random, smooth } from '../world/math.ts'
+import { layBallast } from './ballast.ts'
 import { roadbed } from './engineering.ts'
 import type { Maps } from './materials.ts'
 import { at, Batch, type Frame, material, Surface, X, Y } from './parts.ts'
@@ -216,6 +217,8 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
   const { network } = layout
   const timber = layout.gauge === 'standard'
   const electrified = profile.catenary.includes(layout.land)
+  // In the hollows of Appalachia the ballast lies uneven, laid by src/view/ballast.ts.
+  const uneven = layout.land === 'appalachian'
   // Gauge is measured between the inner faces of the heads.
   const rail = profile.gauge / 2 + halfHead
   const { ballastTop: top, ballastToe: toe } = profile
@@ -250,6 +253,7 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
     const slope = Math.hypot(run, bed - base) / 1.75
     const stop = (t: Frame, gravel: Color) => {
       buffer(metal, web, t, rail, profile.tie)
+      if (uneven) return
       // Continue the shoulder down to ground level across the end of the line.
       ballast.face(
         at(t, -top, bed),
@@ -264,6 +268,19 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
       )
     }
     const light = (s: number) => (tunnel ? 0.088 + 0.912 * smooth(12, 0, min(s, length - s)) : 1)
+    if (uneven) {
+      // A deck holds its ballast in a tray, so the shoulder draws in before a bridge begins.
+      const [a, b] = [track.a, track.b].map((id) =>
+        network.tracks.some((t) => t.structure === 'bridge' && (t.a === id || t.b === id)),
+      )
+      layBallast(ballast, field, {
+        length,
+        sample,
+        light,
+        loose: (s) => (bridge ? 0 : (a ? smooth(0, 3, s) : 1) * (b ? smooth(0, 3, length - s) : 1)),
+        stops: [degrees.get(track.a) === 1, degrees.get(track.b) === 1],
+      })
+    }
     let last = sample(0)
     for (let i = 0; i < count; i++) {
       const u = (i * length) / count,
@@ -277,21 +294,22 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
         : new Color(0xc4b1a0).multiplyScalar((1.7 + rng() * 0.23) * l)
       const start = i === 0 && degrees.get(track.a) === 1
       const end = i === count - 1 && degrees.get(track.b) === 1
-      extrusion(ballast, last, b, top, bed, -top, bed, u / 1.75, w / 1.75, gravel)
+      if (!uneven) extrusion(ballast, last, b, top, bed, -top, bed, u / 1.75, w / 1.75, gravel)
       if (start) stop(last, gravel)
       if (end) stop(sample(length, -1), gravel)
       for (const sign of [-1, 1]) {
-        ballast.face(
-          at(last, sign * top, bed),
-          at(b, sign * top, bed),
-          at(b, sign * toe, base, end ? run : 0),
-          at(last, sign * toe, base, start ? -run : 0),
-          u / 1.75,
-          w / 1.75,
-          0,
-          slope,
-          gravel,
-        )
+        if (!uneven)
+          ballast.face(
+            at(last, sign * top, bed),
+            at(b, sign * top, bed),
+            at(b, sign * toe, base, end ? run : 0),
+            at(last, sign * toe, base, start ? -run : 0),
+            u / 1.75,
+            w / 1.75,
+            0,
+            slope,
+            gravel,
+          )
         railSection(web, cap, last, b, sign * rail, l)
         if (bridge) {
           const guard = sign * (rail - 0.185)

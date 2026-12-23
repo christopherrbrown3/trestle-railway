@@ -3,7 +3,9 @@ import test from 'node:test'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { Cameras } from '../src/view/cameras.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
+import { EVENING } from '../src/view/sky.ts'
 import { Field, plantValley } from '../src/world/field.ts'
+import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { random } from '../src/world/math.ts'
 import { wintertal } from '../src/world/wintertal.ts'
@@ -162,5 +164,33 @@ test('rotating the screen refits the whole board and respects a manual close fra
     lens.camera.aspect = 390 / 844
     lens.update(1, field, graph)
     assert.equal(lens.range, wide * 0.42)
+  }
+})
+
+test('following an Appalachian train starts on the side the low sun lights, and stays put after', () => {
+  for (const make of [laurelgap, lichtensee]) {
+    const layout = make()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    for (const train of layout.trains) {
+      const pose = trainPoses(graph, train)[0]
+      const sides = [1, -1].map((way) => {
+        const tangent = asV(pose.tangent).multiplyScalar(way)
+        const rig = new Cameras()
+        rig.reset(field, true)
+        const subject = { train, pose: { ...pose, tangent }, eye: v() }
+        rig.update(0, field, graph, subject)
+        const lit = () => {
+          const off = rig.camera.position.clone().sub(asV(pose.position))
+          return off.x * EVENING.x + off.z * EVENING.z > 0
+        }
+        const first = lit()
+        for (let i = 0; i < 30; i++) rig.update(1 / 30, field, graph, subject)
+        assert.equal(lit(), first, 'the lens does not change sides by itself')
+        return first
+      })
+      if (layout.land === 'appalachian') assert.deepEqual(sides, [true, true], train.id)
+      else assert.notEqual(sides[0], sides[1], 'elsewhere the lens keeps to one side of the train')
+    }
   }
 })

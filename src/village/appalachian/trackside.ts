@@ -82,16 +82,22 @@ const glsl = ({ r, g, b }: Color) => `vec3(${[r, g, b].map((x) => x.toFixed(3))}
  * sight of the tank's work lamp at `lampAt`, whose light is worked out here for each pixel. On a
  * lamp the vertex colour is data: light by day, light by night and the grey of the unlit glass.
  * The instance colour is the shade of the paint, with 2 more in red where the signal shows
- * approach.
+ * approach. `lampLit` is how much of the lamp's light is worked out here, none where the film
+ * lays it over the picture (src/view/lamplight.ts).
  */
-export function weathered(source: MeshStandardMaterial, night: Clock, lampAt: { value: Vector3 }) {
+export function weathered(
+  source: MeshStandardMaterial,
+  night: Clock,
+  lampAt: { value: Vector3 },
+  lampLit: Clock = night,
+) {
   const m = source.clone()
   m.metalnessMap = null
   m.onBeforeCompile = (s: Shader) => {
     readInside(s)
-    Object.assign(s.uniforms, { lampNight: night, lampAt })
+    Object.assign(s.uniforms, { lampNight: night, lampLit, lampAt })
     s.vertexShader = `
-      uniform float lampNight;
+      uniform float lampNight, lampLit;
       uniform vec3 lampAt;
       centroid varying vec4 vLamp;
       ${s.vertexShader}`.replace(
@@ -115,7 +121,7 @@ export function weathered(source: MeshStandardMaterial, night: Clock, lampAt: { 
         vLamp = vec4(mix(vec3(1.), aspect, kind - 2.) * (5.5 * mix(color.r, color.g, lampNight)), 2.);
       } else {
         vColor = vec4(color.rgb * mix(vec3(1.), own, kind), 1.);
-        vLamp = vec4(mat3(modelViewMatrix) * toLamp, (code - 64. * kind) / 63. * lampNight);
+        vLamp = vec4(mat3(modelViewMatrix) * toLamp, (code - 64. * kind) / 63. * lampLit);
       }
       `,
     )
@@ -186,11 +192,16 @@ function hang(scene: Group, items: Item[]) {
           toneMapped: false,
         }),
       )
+      sprite.name = mark.name
       sprite.visible = false
       group.add(sprite)
+      const at = mark.position.clone().applyMatrix4(matrix)
+      // Where the lamp hangs, for the light it throws around it (src/view/lamplight.ts). The halo
+      // itself moves toward every camera.
+      sprite.userData.lamp = at
       list.push({
         sprite,
-        at: mark.position.clone().applyMatrix4(matrix),
+        at,
         aim: new Vector3(0, 0, 1).applyQuaternion(mark.quaternion).transformDirection(matrix),
         scale: matrix.getMaxScaleOnAxis(),
         width: lamp.width,
@@ -352,6 +363,7 @@ export function mountTrackside(
 
   const source = acquire(loader)
   const night = { value: 0 }
+  const lit = { value: 0 }
   const lampAt = { value: new Vector3() }
   const lod = new LOD()
   lod.name = 'Trackside'
@@ -370,7 +382,7 @@ export function mountTrackside(
   const stock = (scene: Group, level: Level) => {
     for (const kind of new Set(items.map((item) => item.kind))) {
       const mesh = part(scene, kind, level)
-      finish ??= weathered(mesh.material, night, lampAt)
+      finish ??= weathered(mesh.material, night, lampAt, lit)
       const count = items.filter((item) => item.kind === kind).length
       const copies = new InstancedMesh(mesh.geometry, finish, count)
       copies.name = `${models[kind].pivot}_Satin_${level}`
@@ -518,8 +530,9 @@ export function mountTrackside(
 
   return {
     ready,
-    setNight(blend: number) {
+    setNight(blend: number, painted = true) {
       night.value = lampLight(blend)
+      lit.value = painted ? night.value : 0
     },
     /** Once a picture: the height of the drawing buffer, and whether close detail is allowed. */
     setDetail(height: number, full: boolean) {

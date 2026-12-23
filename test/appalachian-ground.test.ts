@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
+  Box3,
   BoxGeometry,
   type BufferGeometry,
   Group,
@@ -12,9 +13,10 @@ import {
   MeshStandardMaterial,
   MultiplyBlending,
   Texture,
+  Vector3,
 } from 'three'
 import { RailGraph } from '../src/rail/index.ts'
-import { STRATA, strata, strataMap, topography } from '../src/view/landscape.ts'
+import { STRATA, strata, strataMap, topography, unseen } from '../src/view/landscape.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { Field } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
@@ -277,4 +279,35 @@ test('the wet band frees a replaced skin only once no frame can still draw it', 
   assert.ok(!freed.has(second), 'and the one just replaced is not')
   river.dispose()
   assert.ok(freed.has(second), 'which goes with the river')
+})
+
+test('the river draws no reflection of what cannot show in it, and all that can', () => {
+  // A reach of water 20 m square with things standing round it.
+  const reaches = [new Box3(new Vector3(-10, 0, -10), new Vector3(10, 0, 10))]
+  const put = (name: string, x: number, foot: number, tall: number, wide = 6) => {
+    const mesh = new Mesh(new BoxGeometry(wide, tall, wide))
+    mesh.name = name
+    mesh.position.set(x, foot + tall / 2, 0)
+    return mesh
+  }
+  const left = (...parts: Mesh[]) => {
+    const thing = new Group().add(...parts)
+    thing.updateMatrixWorld(true)
+    return unseen(thing, reaches)
+  }
+  const bank = put('village-planks', 22, 2, 7)
+  const knoll = put('village-brick', 120, 4, 7)
+  const breaker = put('TippleHouse', 120, 4, 60)
+  const oak = put('Crown', 200, 4, 9)
+  assert.deepEqual(left(bank, knoll, breaker, oak), [knoll], 'only a low building far off')
+  const frame = put('', 0, -30, 20, 400)
+  assert.deepEqual(left(frame), [frame], 'the board has its frame below the water')
+  const body = put('Body', 0, 30, 4),
+    wheels = put('FrontBogie', 0, 29, 1)
+  assert.deepEqual(left(body, wheels), [wheels], 'a deck hides the wheels of a car, not its sides')
+  const lamp = put('', 30, 5, 0.4, 0.4),
+    boulder = put('', 12, 0, 2, 3)
+  for (const thing of [lamp, boulder]) thing.updateMatrixWorld()
+  assert.deepEqual(unseen(lamp, reaches), [lamp], 'a signal lamp is a speck')
+  assert.deepEqual(unseen(boulder, reaches), [])
 })

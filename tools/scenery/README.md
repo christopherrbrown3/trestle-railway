@@ -33,3 +33,23 @@ node scripts/review-shots.mjs webkit --world twin --label b6
 The first three commands use the app's renderer and flat bench. They save images and camera records under `output/review/b6/<short-sha>/webkit/`. The stand-in is the current procedural village piece. The second command loads the actual GLBs with local Three.js decoders at 1600 × 1000 on Studio. The working and night views add a temporary straight section of rail and the B5 hopper for scale. The base check uses an 844 × 390 desktop viewport on Economy and verifies that the only model fetched is the base tipple. This is a loader fixture, independent of K3 and physical phone testing. The standard twin cameras check the existing scene, which has no tipple placement.
 
 The [trackside pieces](trackside/README.md) have their own scripts and notes.
+
+# Land kits
+
+Three kits dress the ground of Appalachian land. Each is a list of named models at up to three levels: `Fern`, `Fern_Mid` and `Fern_Far`. They carry no textures. The game shades rock and masonry with the ground's own maps and beds, so a ledge matches the hill it lies in. [Laurel Gap](../../docs/laurelgap.md#how-the-land-is-dressed) says where each one goes.
+
+| Kit | Source | What is in it | Ships as | Limit |
+| --- | --- | --- | ---: | ---: |
+| `rock` | [rock.py](rock.py) | six ledges, two fallen blocks, two boulders, two patches of rubble and two of cobble | 181 KiB | 220 KiB |
+| `portal` | [portal.py](portal.py) | the tunnel portal, stone by stone, with soot over the crown | 303 KiB | 420 KiB |
+| `undergrowth` | [undergrowth.py](undergrowth.py) | broomsedge, grass, seedhead, fern, bramble, leaves, sticks and loose ballast, blade by blade | 132 KiB | 160 KiB |
+
+[land.py](land.py) holds what they share: repeatable random numbers, level reduction and the ambient light baked into the vertex colours. Each source file says what its vertex colours mean to the shader.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/scenery/kits.py -- rock portal undergrowth
+node tools/scenery/pack-kits.mjs
+node --test test/kits.test.ts
+```
+
+Add `--sheet` to the first command to render every model to `output/scenery/`. The packer prints the size, triangles and SHA-256 of each file, which come out the same on every build. `test/kits.test.ts` holds the triangle budget of every model and level.

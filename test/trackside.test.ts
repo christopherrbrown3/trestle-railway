@@ -641,9 +641,9 @@ test('night lights the lamps through anchors that this version of three still ha
       'vec4 vLamp',
     ])
       assert.ok(stage.includes(`centroid varying ${inside};`), inside)
-  assert.ok(shader.vertexShader.includes('uniform float lampNight'))
+  assert.ok(shader.vertexShader.includes('uniform float lampNight, lampLit'))
   assert.ok(shader.fragmentShader.includes('totalEmissiveRadiance +='))
-  const { lampNight, lampAt } = shader.uniforms
+  const { lampNight, lampLit, lampAt } = shader.uniforms
   near(lampAt.value.distanceTo((await packed).lamp), 0, 1e-3)
   v.setNight(0.2)
   assert.equal(lampNight.value, 0, 'dark until late dusk')
@@ -651,6 +651,11 @@ test('night lights the lamps through anchors that this version of three still ha
   near(lampNight.value, 0.5)
   v.setNight(1)
   assert.equal(lampNight.value, 1)
+  assert.equal(lampLit.value, 1)
+  // Where the film lays the lamp's light over the picture the frame adds none, but the lamp burns.
+  v.setNight(1, false)
+  assert.equal(lampNight.value, 1)
+  assert.equal(lampLit.value, 0)
   v.dispose()
 })
 
@@ -661,6 +666,9 @@ test('after dark a lamp that shines toward the camera wears a halo in front of i
   await v.ready
   const halos = (v.root.getObjectByName('Trackside halos')?.children ?? []) as Sprite[]
   assert.equal(halos.length, 3, 'one for the tank and one for each head')
+  // Each keeps where its lamp hangs, for the light thrown around it (src/view/lamplight.ts).
+  const [hung] = halos.filter((h) => h.name === 'TankLamp')
+  assert.ok(hung.userData.lamp.y > 3.5 && hung.userData.lamp.y < 4.2)
   /** The halos in a picture from here, the highest first. */
   const from = (eye: Vector3, night = 1) => {
     const camera = new PerspectiveCamera(40, 1.5, 0.1, 1e6)

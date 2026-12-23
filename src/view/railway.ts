@@ -29,12 +29,15 @@ import { clamp, max, mix, smooth } from '../world/math.ts'
 import type { Layout } from '../world/types.ts'
 import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
+import { Dressing } from './dressing.ts'
 import { structures } from './engineering.ts'
 import { forest, grass } from './forest.ts'
+import { Lamplight } from './lamplight.ts'
 import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
+import { SHADOWS, Silhouettes } from './silhouettes.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
 import { pointCap, smokes, Weather, type Working } from './weather.ts'
@@ -101,6 +104,7 @@ class Table {
   readonly layout: Layout
   readonly root = new Group()
   readonly earth: ReturnType<typeof topography>
+  readonly dressing?: Dressing
   readonly rails: Group
   readonly alignment: string
   readonly weather: Weather
@@ -108,6 +112,8 @@ class Table {
   readonly village: ReturnType<typeof createVillage>
   readonly addresses: string
   readonly signals: RouteLight[]
+  /** The trains' shadows, one draw a car, on Appalachian land. */
+  shadows?: Silhouettes
   constructor(layout: Layout, maps: Maps, previous?: Table) {
     this.layout = layout
     this.weather = new Weather(layout.land === 'winter')
@@ -119,10 +125,15 @@ class Table {
     const winter = layout.land === 'winter'
     if (previous && this.field.heights === previous.field.heights) {
       this.earth = previous.earth
+      this.dressing = previous.dressing
     } else {
       this.earth = topography(this.field, maps)
-      this.earth.group.add(structures(this.field, this.graph, maps))
-      grass(this.field, this.earth.group)
+      const appalachian = layout.land === 'appalachian'
+      const ground = appalachian ? this.earth.surface.material : undefined
+      const built = structures(this.field, this.graph, maps, ground)
+      this.earth.group.add(built)
+      if (appalachian) this.dressing = new Dressing(this.field, this.graph, this.earth, built, maps)
+      else grass(this.field, this.earth.group)
       this.root.add(this.earth.group)
     }
     this.alignment = JSON.stringify([
@@ -160,6 +171,7 @@ class Table {
   // borrowed groups on the live table until the replacement actually commits.
   install() {
     this.earth.shade(this.field)
+    this.dressing?.follow(this.field)
     this.root.add(this.earth.group, this.rails, this.village.root)
   }
   async load() {
@@ -175,7 +187,11 @@ class Table {
         return car
       }),
     )
-    const ready = await Promise.allSettled([this.village.ready, ...requests.flat()])
+    const ready = await Promise.allSettled([
+      this.village.ready,
+      this.dressing?.ready,
+      ...requests.flat(),
+    ])
     const problem = ready.find((x) => x.status === 'rejected')
     if (problem) {
       for (const car of loaded) car.dispose()
@@ -186,6 +202,10 @@ class Table {
       const cars = await Promise.all(requests[idx])
       this.fleet.push({ train, cars, distance: 0, poses: trainPoses(this.graph, train) })
       for (const car of cars) this.root.add(car.root)
+    }
+    if (this.layout.land === 'appalachian') {
+      this.shadows = new Silhouettes(this.fleet.flatMap(({ cars }) => cars))
+      this.root.add(this.shadows.root)
     }
   }
   step(dt: number, clock: number, sky: Sky, id: string): Target | undefined {
@@ -239,6 +259,7 @@ class Table {
   dispose() {
     if (this.village.root.parent === this.root) this.village.dispose()
     this.weather.dispose()
+    this.shadows?.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
   }
@@ -257,6 +278,8 @@ export class Railway {
   private deskLight = new PointLight(0xffcc90, 0, 1.82, 1.8)
   private ray = new Raycaster()
   private levels = new LevelPicker()
+  /** Lamps and windows light Appalachian land after dark. Other lands never make this. */
+  private lamps?: Lamplight
   private loadId = 0
   private seconds = 0
   private previous = 0
@@ -335,7 +358,12 @@ export class Railway {
       this.table = candidate
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
-      this.sky.setLand(layout.land)
+      this.sky.setLand(layout.land, candidate.field)
+      this.sky.sun.shadow.camera.layers[candidate.shadows ? 'enable' : 'disable'](SHADOWS)
+      if (layout.land === 'appalachian') {
+        this.lamps ??= new Lamplight()
+        this.lamps.gather(candidate.village.root)
+      }
       const state = reset
         ? opening(layout)
         : continuing({ paused: this.paused, time: this.time, active: this.active }, layout)
@@ -460,6 +488,7 @@ export class Railway {
         pictures: this.film.renderer.info.render.frame,
       },
     )
+    this.table.shadows?.follow()
     const { film } = this
     this.table.village.setDetail(
       film.renderer.domElement.height,
@@ -539,6 +568,21 @@ export class Railway {
       const quality = this.building ? 'economy' : this.film.quality
       lake.uniforms.resolution.value = quality === 'studio' ? 896 : quality === 'fine' ? 512 : 0
     }
+    const lamps = this.layout.land === 'appalachian' ? this.lamps : undefined
+    this.film.lamps = lamps
+    this.film.air = lamps && this.sky.air
+    if (lamps) {
+      lamps.dim(this.sky.night, this.sky.shade)
+      lamps.cars = fleet.flatMap(({ cars, train }) =>
+        cars.map(({ kind, body }) => ({ kind, body, driven: train.id === this.active })),
+      )
+      // The pools painted under the lamps give way to the light itself.
+      if (this.film.lamplit) this.table.village.setNight(this.sky.night, false)
+    }
+    const lines = this.film.renderer.domElement.height
+    const { quality } = this.film
+    const small = quality === 'economy' || (quality === 'auto' && phoneLike())
+    this.table.dressing?.frame(this.seconds, lines, small ? 0.6 : 1)
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
@@ -555,6 +599,7 @@ export class Railway {
     cancelAnimationFrame(this.frameId)
     this.table?.dispose()
     this.sky.dispose()
+    this.lamps?.dispose()
     for (const texture of Object.values(this.maps)) texture.dispose()
     this.film.dispose()
   }

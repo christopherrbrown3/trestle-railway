@@ -169,6 +169,12 @@ test('night blend lights rooms, enamel signs, pendants and ground pools without 
     near(m.emissiveIntensity, day)
   }
   assert.equal(glow.material.visible, false)
+  // Where the film lays the light over the picture, the painted pools give way to it.
+  v.setNight(1, false)
+  assert.equal(glow.material.visible, false)
+  v.setNight(1)
+  assert.equal(glow.material.visible, true)
+  v.setNight(0)
   assert.equal(v.root.children.length, parts.length)
   v.dispose()
 })

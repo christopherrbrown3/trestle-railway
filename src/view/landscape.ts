@@ -10,6 +10,7 @@ import {
   Group,
   InstancedMesh,
   LinearFilter,
+  LinearMipmapLinearFilter,
   type Material,
   Matrix4,
   Mesh,
@@ -22,13 +23,16 @@ import {
   UniformsUtils,
   Vector3,
   Vector4,
+  type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
 import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/math.ts'
 import type { Kind } from '../world/types.ts'
+import { Ground } from './distant.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
+import { Scatter } from './scatter.ts'
 
 function soil(maps: Maps, winter: boolean) {
   const mat = material({ roughness: 0.98, vertexColors: true })
@@ -202,7 +206,10 @@ export function strataMap(beds: Bed[]) {
     data[o + 3] = Math.round(clamp((bed.top - h) / 1.6) * 255)
   }
   const tex = new DataTexture(data, size, 1)
-  tex.magFilter = tex.minFilter = LinearFilter
+  tex.magFilter = LinearFilter
+  // From far off a parting is thinner than a pixel. Smaller copies keep it from turning into lines.
+  tex.minFilter = LinearMipmapLinearFilter
+  tex.generateMipmaps = true
   tex.needsUpdate = true
   return tex
 }
@@ -221,9 +228,15 @@ function hollowGround(maps: Maps, seed: number) {
   const beds = strataMap(strata(seed))
   const seam = new Vector4()
   const mat = material({ roughness: 0.98, vertexColors: true })
-  mat.customProgramCacheKey = () => 'turf-appalachian'
+  // The same ground on the models that lie in it: ledges, fallen blocks and rubble. They read
+  // the beds by where they lie, so every ledge continues the strata painted behind it. Their
+  // vertex colours are data: the light that reaches the stone, how readily litter settles there,
+  // the kind (1 a ledge, a half dressed masonry, 0 anything loose) and a number for each stone.
+  const laid = material({ roughness: 0.98, vertexColors: true })
+  laid.defines = { ...laid.defines, LAID: '' }
+  mat.customProgramCacheKey = laid.customProgramCacheKey = () => 'turf-appalachian'
   mat.addEventListener('dispose', () => beds.dispose())
-  mat.onBeforeCompile = (program) => {
+  mat.onBeforeCompile = laid.onBeforeCompile = (program: WebGLProgramParametersWithUniforms) => {
     Object.assign(program.uniforms, {
       stone: { value: maps.rock },
       stoneN: { value: maps['rock-n'] },
@@ -235,14 +248,28 @@ function hollowGround(maps: Maps, seed: number) {
     })
     program.vertexShader =
       `
-  attribute float pavement; varying float paved; attribute vec3 ground; attribute vec2 duff;
-  varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  varying float paved; varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  #ifdef LAID
+   varying vec3 inset;
+  #else
+   attribute float pavement; attribute vec3 ground; attribute vec2 duff;
+  #endif
   ` +
       program.vertexShader.replace(
         '#include <begin_vertex>',
         `
     #include <begin_vertex>
-    localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
+    #ifdef LAID
+     mat3 lie=mat3(instanceMatrix);
+     localPosition=(instanceMatrix*vec4(position,1.)).xyz;
+     gradient=normalize(lie*(normal/vec3(dot(lie[0],lie[0]),dot(lie[1],lie[1]),dot(lie[2],lie[2]))));
+     mask=vec3(.5,0.,0.); paved=0.; litter=vec2(.62,0.);
+     // How far in from its face, how far the next bed stands back, and a number of its own.
+     inset=vec3(-position.z*length(lie[2]),length(lie[2])-.5,
+      abs(color.b-.5)<.1?color.a:fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453));
+    #else
+     localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
+    #endif
   `,
       )
     program.fragmentShader =
@@ -250,6 +277,9 @@ function hollowGround(maps: Maps, seed: number) {
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
    varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
    uniform vec4 seam;
+   #ifdef LAID
+    varying vec3 inset;
+   #endif
    // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
    // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
    // than hashed noise on a phone.
@@ -273,21 +303,49 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 broad=sqrt(texture2D(mixedSoil,mat2(.008,.012,-.012,.008)*st).rgb);
     float grain=dot(tufts,${LUMA})/.13;
     float patchy=dot(scrub*scrub,${LUMA})/.28;
-    // Dry, tawny grass in the clearings. It greens only in damp hollows.
-    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xa39250)},clamp(grain-.8,0.,1.))*(.64+.38*grain);
-    sod=mix(sod,${rgb(0x6f7a3a)}*(.62+.38*grain),smoothstep(.62,.84,broad.g+mask.x*.1)*.35);
+    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
+    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    // Open ground on a worked hillside: dead grass and tawny broomsedge in drifts, worn through
+    // to earth here and there. It greens only in damp hollows, and never into a lawn.
+    float swathe=broad.r+(scrub.r-.55)*.7+(fine.r-.55)*.35;
+    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xb18a52)},smoothstep(.38,.64,swathe));
+    sod=mix(sod,${rgb(0x6f7a3a)},smoothstep(.6,.86,broad.g+mask.x*.12+(scrub.b-.5)*.3)*.34);
+    float worn=smoothstep(.6,.8,scrub.g*.6+fine.g*.45+(ragged-.5)*.3);
+    float blades=clamp(.34+.66*grain+(ragged-.55)*.5,.3,1.7);
+    sod*=blades;
+    sod=mix(sod,${rgb(0x7b6243)}*(.6+.45*patchy),worn*.62);
+    // Where the modelled sward stands near the camera (src/view/undergrowth.ts), this is the
+    // thatch in the shade at its foot.
+    float thatch=1.-smoothstep(48.,108.,length(vViewPosition));
+    sod*=1.-.36*thatch;
     // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
     // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
     // thins, so a tree never leaves a disc. Where no crown stands there is none.
-    vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.62+.42*patchy);
-    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.3,.65,grain))*.4);
-    leaves=mix(leaves,sod,.22);
-    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
-    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    vec3 leaves=mix(${rgb(0x8a5a2b)},${rgb(0xa4662f)},smoothstep(.3,.7,scrub.r)*.7)*(.56+.42*patchy);
+    leaves=mix(leaves,${rgb(0x5a3d22)},(1.-smoothstep(.35,.75,grain*.5+fine.b*.6))*.62);
+    leaves=mix(leaves,sod,.2);
     float drift=litter.x*(1.25+(scrub.g-.55)*1.3+(fine.r-.55)*1.2+(ragged-.55)*1.1+(broad.r-.55)*.5);
     float fallen=smoothstep(.3,.8,drift);
     fallen=clamp(fallen-(grain-.9)*1.6*fallen*(1.-fallen),0.,1.);
     vec3 soilTone=mix(sod,leaves,fallen);
+    // Single leaves: many on the forest floor, a few blown out over the grass and the cinders.
+    // Each lies in its own cell at its own angle. They melt into the average as they shrink.
+    float near=1.-smoothstep(16.,46.,length(vViewPosition));
+    float leafy=0.;
+    if(near>0.){
+      vec2 spot=st*3.1;
+      vec2 cell=floor(spot);
+      vec3 dice=fract(sin(vec3(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3)),dot(cell,vec2(419.2,371.9))))*43758.5453);
+      vec2 at=fract(spot)-.5-(dice.xy-.5)*.46;
+      float turn=dice.z*6.283;
+      at=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*at;
+      float lobe=.23+.05*cos(atan(at.y,at.x)*5.);
+      float shape=1.-smoothstep(lobe*.72,lobe,length(at*vec2(1.,1.35)));
+      leafy=shape*step(dice.x*.9+dice.y*.1,.1+.75*fallen+.35*smoothstep(.0,.3,litter.x))*near;
+      vec3 leaf=mix(${rgb(0xb4552a)},${rgb(0xd09a3c)},fract(dice.y*7.3));
+      leaf=mix(leaf,${rgb(0x7d3a22)},step(.7,fract(dice.z*5.1)));
+      soilTone=mix(soilTone,leaf*(.62+.5*fract(dice.x*9.7)),leafy*.8);
+    }
     // Moss in damp shade: slopes turned from the sun, and the banks of the stream.
     float shady=(1.-smoothstep(-.55,.15,dot(g.xz,vec2(.908,.418))))*(1.-g.y*.3);
     float damp=max(1.-smoothstep(.6,3.6,p.y),shady*.7);
@@ -299,8 +357,16 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 rockTex=texture2D(stone,tx).rgb*wh.x+texture2D(stone,ty).rgb*wh.y+texture2D(stone,tz).rgb*wh.z;
     float detail=dot(rockTex,${LUMA})/.073;
     float stoneWeight=1.-smoothstep(.7,.86,g.y+(scrub.g-.55)*.42);
+    #ifdef LAID
+     // Close by, the grain of the stone. Litter and moss settle where the ledge shelters them,
+     // toward the back of the bench and never on its lip.
+     float grit4=dot(texture2D(stone,tx*5.3).rgb*wh.x+texture2D(stone,ty*5.3).rgb*wh.y+texture2D(stone,tz*5.3).rgb*wh.z,${LUMA})/.073;
+     detail*=mix(1.,grit4,.62*near);
+     stoneWeight=1.-smoothstep(.34,.72,vColor.g+(scrub.g-.55)*.8+(ragged-.55)*.7+(grit4-1.)*.25);
+    #endif
     // Rock costs work only where rock shows, which on a forested board is a small share of it.
     vec3 sand=soilTone;
+    float bedding=log2(max(1.,fwidth(p.y)*${(1 / STRATA.step).toFixed(1)}));
     float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
     if(stoneWeight>.001){
       // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
@@ -312,10 +378,12 @@ function hollowGround(maps: Maps, seed: number) {
       float wav=swell(p+7.3,.37);
       float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
       float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
-      vec4 bed=textureLod(beds,vec2(u,.5),0.);
+      vec4 bed=textureLod(beds,vec2(u,.5),bedding);
       // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
       float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
-      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.3,.62,swell(vec3(p.x,id*97.,p.z),.07));
+      // It opens and closes along the face, and from far off the partings merge into the stone.
+      float open=swell(vec3(p.x,id*97.,p.z),.07)*.55+swell(vec3(p.z,id*31.,p.x),.23)*.45;
+      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.36,.62,open)*mix(1.,.38,smoothstep(120.,420.,length(vViewPosition)));
       tilt=(bed.b*2.-1.)*mix(.35,1.,gap);
       sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
       sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
@@ -329,6 +397,10 @@ function hollowGround(maps: Maps, seed: number) {
       vec2 seams=min(fract(cells),1.-fract(cells))*spacing;
       vec2 joints=1.-smoothstep(.01,.045,seams);
       present=(1.-bed.g)*step(.38,fract(id*31.7));
+      #ifdef LAID
+       // A modelled ledge has real joints, a real lip and a real shadow under it.
+       present=0.; tilt=0.; gap*=.25;
+      #endif
       joint=mix(joints.x,joints.y,side)*present;
       // Neighbouring blocks stand a little proud or back of each other and weather differently.
       vec2 blocks=floor(cells);
@@ -349,6 +421,18 @@ function hollowGround(maps: Maps, seed: number) {
       // Moss and leaf litter collect on the ledges.
       float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
       sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+      #ifdef LAID
+       // Masonry came from one good bed of the quarry, whatever the hill behind it is made of.
+       float own=inset.z;
+       if(abs(vColor.b-.5)<.1)
+        sand=mix(${rgb(0xb89a70)},${rgb(0x8f7a5c)},fract(own*5.3))*mix(1.,detail,.6)*(.86+.28*broad.b);
+       // No two blocks have weathered alike: some have bleached, some rusted, some gone grey.
+       sand*=.8+.42*fract(own*7.3);
+       sand=mix(sand,vec3(dot(sand,${LUMA}))*vec3(1.02,1.,.95),.55*smoothstep(.55,.95,fract(own*3.7)));
+       sand=mix(sand,sand*vec3(1.12,.86,.62),.6*smoothstep(.7,1.,fract(own*11.9)));
+       // Lichen and soot blacken the brows that the rain runs over.
+       sand*=1.-.38*smoothstep(.5,.8,scrub.r+(grit4-1.)*.22)*(1.-.5*own);
+      #endif
     }
     vec3 layer=mix(soilTone,sand,stoneWeight);
 
@@ -360,20 +444,49 @@ function hollowGround(maps: Maps, seed: number) {
     float sunk=1.-smoothstep(-.4,-.05,p.y);
     layer=mix(layer,mix(layer,grit*${rgb(0x4a4434)},.6),sunk);
     layer*=1.-.48*max(wetness,sunk);
-    // Cinders along the track, trodden earth on building sites, clay lanes, coal dust.
-    layer=mix(layer,grit*${rgb(0x6e665c)},mask.y*.8);
+    // The ballast spills past its toe in a ragged scatter over cinders, then weeds take over.
+    // Trodden earth lies on building sites, clay on the lanes, coal dust by the tipple.
+    vec3 cinder=mix(${rgb(0x4d453c)},${rgb(0x6b5a45)},smoothstep(.35,.7,fine.g))*(.55+.5*patchy);
+    float shoulder=smoothstep(.12,.62,mask.y+(fine.r-.55)*.55+(ragged-.55)*.4);
+    layer=mix(layer,cinder,shoulder*.86*(1.-leafy*.7));
+    float spill=smoothstep(.5,.72,mask.y*.78+(dot(grit,${LUMA})-1.)*.2+(ragged-.55)*.55);
+    layer=mix(layer,grit*${rgb(0x8a8178)},spill*.9);
     layer=mix(layer,mix(${rgb(0x7a6248)},grit*${rgb(0x6e665c)},.35)*(.8+.3*patchy),mask.z*.8);
     float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.55));
     layer=mix(layer,${rgb(0xa0704a)}*(.72+.36*patchy)*mix(.9,1.08,broad.r),lane*(1.-.9*mask.y));
-    layer=mix(layer,${rgb(0x2b2826)}*(.8+.4*grain),clamp(litter.y*(.75+.5*scrub.g),0.,1.)*(1.-stoneWeight*.5));
+    // Coal fines blacken the ground under a tipple and round the heaps. Wheels and boots pack the
+    // yard between them to a paler crust, where the rain stands in the low places.
+    float dusty=smoothstep(.06,.4,litter.y*(.7+.55*scrub.g))*(1.-stoneWeight*.5);
+    float black=smoothstep(.78,1.06,litter.y+(scrub.g-.54)*1.3+(fine.r-.56)*.9-lane*.3);
+    vec3 crust=mix(${rgb(0x6c573f)},${rgb(0xa0866a)},smoothstep(.5,.63,fine.r*.5+broad.r*.5+lane*.03));
+    layer=mix(layer,mix(crust,${rgb(0x352e27)},black)*(.5+.5*dot(grit,${LUMA})),dusty);
+    float hollow=sqrt(textureLod(mixedSoil,st*.031+.19,4.5).r);
+    hollow+=(fine.r-.56)*.05;
+    float low=smoothstep(.3,.6,litter.y)*smoothstep(.985,.997,g.y);
+    float pool=low*smoothstep(.6,.612,hollow);
+    layer*=1.-low*(.42*smoothstep(.584,.6,hollow)+.2*pool);
     diffuseColor.rgb*=layer;
+    #ifdef LAID
+     // Joints and the crease under the next bed lie in shade.
+     float shade=mix(vColor.r,vColor.r*vColor.r,.5);
+     shade*=1.-.5*step(.9,vColor.b)*smoothstep(inset.y-.5,inset.y,inset.x)*smoothstep(.3,.7,g.y);
+     diffuseColor.rgb*=shade;
+    #endif
+  `,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `
+    #ifndef LAID
+     #include <color_fragment>
+    #endif
   `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `
     #include <roughnessmap_fragment>
-    roughnessFactor=mix(roughnessFactor,.34,wetness);
+    roughnessFactor=mix(mix(roughnessFactor,.34,wetness),.05,pool);
   `,
         )
         .replace(
@@ -389,19 +502,33 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 acrossFace=normalize(cross(upFace,g)+vec3(.001,0.,0.));
     vec3 relief=(upFace*(tilt*.75+(block-.5)*.18*present)+acrossFace*(groove*.45+(block-.5)*.14*present))*stoneWeight;
     normal=normalize(normal+mat3(viewMatrix)*(roughFace*(.16+stoneWeight*.85)+relief));
+    // Turf and litter stand a few centimetres proud, which the low sun picks out. The slope is
+    // read from the map a step to each side; screen derivatives would weave a pattern into it.
+    float soft=(1.-stoneWeight)*(1.-sunk);
+    if(soft>.01){
+      vec2 pace=max(vec2(.035),fwidth(st));
+      float beside=dot(texture2D(sward,(st+vec2(pace.x,0.))*.215).rgb,${LUMA})/.13;
+      float beyond=dot(texture2D(sward,(st+vec2(0.,pace.y))*.215).rgb,${LUMA})/.13;
+      vec2 lean=vec2(beside,beyond)-grain;
+      normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*mix(.42,.2,thatch)*soft*(1.-.35*fallen));
+    }
+    normal=normalize(mix(normal,mat3(viewMatrix)*vec3(0.,1.,0.),pool));
   `,
         )
   }
-  return { material: mat, seam }
+  return { material: mat, laid, seam }
 }
 
-/** How far coal dust drifts from a tipple or a coal pile. */
-const DUST: Partial<Record<Kind, number>> = { tipple: 30, coalpile: 8 }
+/** How far coal dust lies round a tipple or a coal pile. */
+const DUST: Partial<Record<Kind, number>> = { tipple: 34, coalpile: 9 }
 
 /** Leaf and needle cards are alpha-tested; that is how a crown is told from a trunk or a rock. */
 const foliage = (m: Material | Material[]) => !Array.isArray(m) && (m.alphaTest > 0 || m.alphaHash)
 
-/** Every card crown that stands on the board, with its centre and its radius in metres. */
+/** A crown at least this tall, in metres, belongs to a tree and not to a shrub. */
+const TREE = 5.5
+
+/** Every tree's card crown that stands on the board, with its centre and its radius in metres. */
 function crowns(objects: Object3D[]) {
   const found: { x: number; z: number; r: number }[] = []
   const m = new Matrix4(),
@@ -417,6 +544,8 @@ function crowns(objects: Object3D[]) {
       const half = max(abs(b.min.x), abs(b.max.x), abs(b.min.z), abs(b.max.z))
       for (let k = 0; k < o.count; k++) {
         o.getMatrixAt(k, m).premultiply(o.matrixWorld).decompose(p, q, s)
+        // An evergreen thicket drops nothing worth seeing; only a tree lays a carpet.
+        if ((b.max.y - b.min.y) * abs(s.y) < TREE) continue
         found.push({ x: p.x, z: p.z, r: half * max(abs(s.x), abs(s.z)) })
       }
     })
@@ -446,20 +575,73 @@ function litter(
     })
   }
   for (let i = 0; i < density.length; i++) data[i * 2] = 1 - Math.exp(-2 * density[i])
+  closeGaps(field, data)
   duff.needsUpdate = true
 }
 
-/** Coal dust round each tipple and coal pile. */
+/** Half the widest gap between crowns, in cells of two metres, that leaves still blow across. */
+const DRIFT = 3
+/**
+ * Carry the litter across the small gaps inside a stand, so no lawn shows between the trees of a
+ * forest. A gap closes when crowns stand on every side of it within a few metres: the litter is
+ * spread and then drawn back by the same amount, which leaves a lone tree's skirt and the outer
+ * edge of a wood where they were. Worked on every second metre, since it runs at each edit.
+ */
+function closeGaps(field: Field, data: Float32Array) {
+  const { width, depth } = field.layout
+  // Room past the rim for the litter to spread into, or it would stay heaped along the edge.
+  const w = Math.floor(width / 2) + 1 + 2 * DRIFT,
+    h = Math.floor(depth / 2) + 1 + 2 * DRIFT
+  let grid = new Float32Array(w * h),
+    next = new Float32Array(w * h)
+  for (let j = 0; j <= depth / 2; j++)
+    for (let i = 0; i <= width / 2; i++)
+      grid[(j + DRIFT) * w + i + DRIFT] = data[(j * 2 * field.stride + i * 2) * 2]
+  const sweep = (pick: (a: number, b: number) => number, dx: number, dz: number) => {
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        let value = grid[j * w + i]
+        for (let k = -DRIFT; k <= DRIFT; k++) {
+          const u = clamp(i + k * dx, 0, w - 1),
+            v2 = clamp(j + k * dz, 0, h - 1)
+          value = pick(value, grid[v2 * w + u])
+        }
+        next[j * w + i] = value
+      }
+    }
+    ;[grid, next] = [next, grid]
+  }
+  for (const pick of [max, min]) {
+    sweep(pick, 1, 0)
+    sweep(pick, 0, 1)
+  }
+  for (let j = 0; j <= depth; j++) {
+    for (let i = 0; i <= width; i++) {
+      const a = (i >> 1) + DRIFT,
+        b = (j >> 1) + DRIFT
+      const c = a + (i & 1),
+        d = b + (j & 1)
+      const filled = (grid[b * w + a] + grid[b * w + c] + grid[d * w + a] + grid[d * w + c]) / 4
+      const k = (j * field.stride + i) * 2
+      data[k] = max(data[k], filled * 0.92)
+    }
+  }
+}
+
+/** Coal dust round each tipple and coal pile. It lies in the yard, and little of it blows uphill. */
 function dust(field: Field, duff: Float32BufferAttribute) {
   const data = duff.array as Float32Array
   for (let i = 1; i < data.length; i += 2) data[i] = 0
   for (const piece of field.layout.pieces) {
     const reach = (DUST[piece.kind] ?? 0) * (piece.kind === 'coalpile' ? piece.scale : 1)
-    if (reach)
-      field.each(piece.x, piece.z, reach, (i, dx, dz) => {
-        const f = smooth(reach, reach * 0.2, hypot(dx, dz)) * (0.6 + 0.4 * noise(dx * 0.3, dz * 0.3))
-        data[i * 2 + 1] = max(data[i * 2 + 1], f)
-      })
+    if (!reach) continue
+    const yard = field.at(piece.x, piece.z)
+    field.each(piece.x, piece.z, reach, (i, dx, dz) => {
+      const f =
+        smooth(reach, reach * 0.35, hypot(dx, dz) * (1 + 0.16 * noise(dx * 0.21, dz * 0.21))) *
+        (0.12 + 0.88 * smooth(yard + 3.4, yard + 1.2, field.heights[i]))
+      data[i * 2 + 1] = max(data[i * 2 + 1], f)
+    })
   }
   duff.needsUpdate = true
 }
@@ -497,6 +679,7 @@ export function topography(field: Field, maps: Maps) {
     ambient = new Float32Array(n),
     masks = new Float32Array(n * 3)
   const faces: number[] = []
+  const holes = new Uint8Array(n)
   const waterIndices: number[] = []
   const reaches: Box3[] = []
   const waterPositions = new Float32Array(n * 3)
@@ -537,7 +720,7 @@ export function topography(field: Field, maps: Maps) {
         ) {
           if ((i + j) % 2) faces.push(a, b, c, c, e, a)
           else faces.push(a, b, e, e, b, c)
-        }
+        } else holes[a] = 1
         if (min(y, heights[b], heights[c], heights[e]) < 0.3) {
           waterIndices.push(a, b, e, e, b, c)
           reach.min.set(min(reach.min.x, x), 0, z)
@@ -580,6 +763,7 @@ export function topography(field: Field, maps: Maps) {
   let table: Object3D | null | undefined
   const siblings: Object3D[] = []
   const members: Object3D[] = []
+  let paint = 0
   /**
    * Appalachian ground follows what actually stands on it: litter under the crowns that are
    * drawn, and churn and a wet band wherever a bridge, rock or anything else meets the river.
@@ -591,12 +775,25 @@ export function topography(field: Field, maps: Maps) {
     table = root
     keep(root?.children, siblings)
     keep(group.children, members)
-    const others = root ? root.children.filter((c) => c !== group) : []
-    const built = group.children.filter((c) => !own.has(c))
-    if (duff) litter(ground, crowns(others), duff)
+    // Loose stone and undergrowth come and go with the camera and mean nothing to the ground.
+    const fixed = (c: Object3D) => !(c instanceof Scatter)
+    const others = root ? root.children.filter((c) => c !== group && fixed(c)) : []
+    const built = group.children.filter((c) => !own.has(c) && fixed(c))
+    if (duff) {
+      litter(ground, crowns(others), duff)
+      paint++
+    }
     stream?.follow(built, others, ground)
   }
-  if (appalachian) surface.onBeforeRender = follow
+  if (appalachian) {
+    surface.onBeforeRender = follow
+    // This soil costs more than anything that stands on it. Drawn after the rest, it is worked out
+    // only where it shows.
+    surface.renderOrder = 2
+    const land = new Ground(surface, field, holes)
+    own.add(land)
+    group.add(land)
+  }
   // The cut surface can outlive many changes of planting. Repaint just its
   // vertex colours when an edit commits, leaving all other buffers resident.
   function shade(next: Field) {
@@ -613,7 +810,40 @@ export function topography(field: Field, maps: Maps) {
       hollow.seam.copy(seamAt(next))
     }
   }
-  return { group, waterMat, surface, shade, follow }
+  /** Counts the times the litter was laid, so what grows in it knows when to look again. */
+  const painted = () => paint
+  /** Tell the river which boulders stand in it. The meshes only show where, and are not drawn. */
+  function strew(stones: InstancedMesh[]) {
+    stream?.strew(stones, field)
+    table = undefined
+  }
+  return { group, waterMat, surface, shade, follow, painted, strew, laid: hollow?.laid }
+}
+
+/** Running gear, cab fittings, loads and track, which decks, girders and car sides hide from below. */
+const FROM_BELOW =
+  /Bogie$|Truck$|Instruments|DialGlass|Throttle|Reverser|Brake|^Load_|^(Ballast|Rail heads|Ties|Crossing planks|Fastenings|Spike heads|Steel fittings|Timber bolts)$/
+/**
+ * What a river cannot show, so its picture is drawn without it. A reflected ray climbs as steeply
+ * as the lens looks down, so it passes over a building that stands far from the banks for its
+ * height. A signal lamp is too small to find, and the board's frame lies below the water.
+ */
+export function unseen(thing: Object3D, reaches: Box3[]) {
+  const found: Object3D[] = []
+  thing.traverse((o) => {
+    if (FROM_BELOW.test(o.name)) found.push(o)
+    if (!(o instanceof Mesh) || o instanceof InstancedMesh) return
+    const { min: low, max: high } = new Box3().setFromObject(o)
+    const over = ({ min: a, max: b }: Box3) =>
+      high.y < 0.35 * hypot(max(0, low.x - b.x, a.x - high.x), max(0, low.z - b.z, a.z - high.z))
+    if (
+      high.y < 0 ||
+      (o === thing && low.distanceTo(high) < 1.5) ||
+      (/^(village|Tipple)/.test(o.name) && reaches.every(over))
+    )
+      found.push(o)
+  })
+  return found
 }
 
 /** Use the lake itself as the clipping plane. The dry vertices in the indexed
@@ -640,6 +870,18 @@ function mountLake(
   const frustum = new Frustum()
   const clip = new Matrix4()
   const reflected = lake.onBeforeRender
+  const known = new WeakMap<Object3D, { size: number; found: Object3D[] }>()
+  const without = (thing: Object3D) => {
+    let size = 0
+    thing.traverse(() => size++)
+    let kept = known.get(thing)
+    // A car grows once its full detail has loaded.
+    if (kept?.size !== size) {
+      kept = { size, found: unseen(thing, reaches) }
+      known.set(thing, kept)
+    }
+    return kept.found
+  }
   lake.onBeforeRender = (...args) => {
     const [renderer, scene, camera] = args
     // A river reflects whatever sky the scene is lit by, never a fixed panorama.
@@ -659,7 +901,11 @@ function mountLake(
       max(1, Math.round(width * min(1, ratio))),
       max(1, Math.round(width / max(1, ratio))),
     )
+    const hidden = skylit ? (group.parent?.children ?? []).flatMap(without) : []
+    const shown = hidden.filter((o) => o.visible)
+    for (const o of shown) o.visible = false
     reflected.apply(lake, args)
+    for (const o of shown) o.visible = true
     u.mirror.value = target.texture
     u.reflected.value = true
   }
@@ -807,8 +1053,10 @@ function water(maps: Maps, winter: boolean) {
 function river(maps: Maps) {
   return new ShaderMaterial({
     lights: true,
+    fog: true,
     uniforms: {
       ...UniformsUtils.clone(UniformsLib.lights),
+      ...UniformsUtils.clone(UniformsLib.fog),
       resolution: { value: 0 },
       reflected: { value: false },
       mirror: { value: null },
@@ -824,6 +1072,7 @@ function river(maps: Maps) {
     vertexShader: `
    #include <common>
    #include <shadowmap_pars_vertex>
+   #include <fog_pars_vertex>
    attribute float bottom;
    varying float bed;
    varying vec3 anchor;
@@ -838,6 +1087,7 @@ function river(maps: Maps) {
     reflectionCoord=textureMatrix*vec4(position,1.);
     vec3 transformedNormal=normalMatrix*vec3(0.,0.,1.);
     #include <shadowmap_vertex>
+    #include <fog_vertex>
    }`,
     fragmentShader: `
    #include <common>
@@ -845,6 +1095,7 @@ function river(maps: Maps) {
    #include <lights_pars_begin>
    #include <shadowmap_pars_fragment>
    #include <shadowmask_pars_fragment>
+   #include <fog_pars_fragment>
    uniform float seconds;
    uniform sampler2D normalTex,env,mirror,stones,churn;
    uniform vec4 churnBox;
@@ -875,28 +1126,36 @@ function river(maps: Maps) {
     vec3 a=texture2D(normalTex,uv*vec2(.025,.061)-vec2(.019,.034)*t).rgb;
     vec3 b=texture2D(normalTex,uv.yx*vec2(.121,.077)-vec2(.021,-.014)*t).rgb;
     vec3 f=texture2D(normalTex,uv*vec2(.37,.29)+vec2(.11,-.17)*t).rgb;
-    vec2 ripple=(a.xy+b.yx-1.)*.12+(f.xy-.5)*.55*rough;
+    vec2 ripple=(a.xy+b.yx-1.)*.12+(f.xy-.5)*(.05+.5*rough);
     vec3 n=normalize(vec3(ripple.x,1.,ripple.y));
     vec3 viewDir=normalize(cameraPosition-anchor);
     vec3 ray=reflect(-viewDir,n);
     ray.y=abs(ray.y);
-    vec3 gloss=texture2D(env,equirectUv(ray)).rgb*light;
-    float fresnel=.02+.98*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
+    // The painted sky already holds the colours of the hour. Only its strength follows the
+    // light, so pools mirror a blue sky and not a brown one.
+    float dim=dot(light,${LUMA})/.72;
+    vec3 gloss=texture2D(env,equirectUv(ray)).rgb*dim;
+    float fresnel=.03+.97*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
     if(reflected){
       vec2 st=reflectionCoord.xy/reflectionCoord.w;
-      vec2 rim=min(st,1.-st);
-      float blend=smoothstep(.0,.045,min(rim.x,rim.y));
-      gloss=mix(gloss,texture2D(mirror,st+ripple*vec2(.12,.29)*(1.+1.5*rough)).rgb,blend);
+      gloss=texture2D(mirror,clamp(st+ripple*vec2(.12,.29)*(1.+1.5*rough),.002,.998)).rgb;
     }
     float lit=getShadowMask();
     vec3 daylight=light*mix(vec3(.5,.56,.68),vec3(1.),lit);
-    // Olive-brown in the pools, lighter and clearer over the stones of the shallows.
+    // The modelled bed is a smooth trough. Ledges, holes and cobble bars break it up, so the
+    // river reads as pools and shallows from the overview too.
+    float relief=lump(uv*.052+9.)*.5+lump(uv*.15+2.)*.32+lump(uv*.41)*.18;
+    float sound=max(0.,depth*(.35+1.3*relief)-.2*shoal);
+    // Tea-brown water over stones: the blue goes first, then the bed itself. What is left in a
+    // pool is the water's own dark olive, a little deeper in the scour hole at a pier.
     vec3 cobble=texture2D(stones,uv*.42).rgb/.068;
-    // The water body itself scatters light, so pools keep their olive-brown in shade. The
-    // scour hole at the foot of a pier runs a little deeper and darker.
-    // The palette values are as seen in the warm opening light, so the body is a little bluer.
-    vec3 body=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.3,2.6,depth+ripple.x*2.))*vec3(2.85,3.3,4.);
-    body=mix(body,cobble*${rgb(0x4e4a3a, 1.8)},exp(-depth*3.)*.6);
+    float heap=dot(texture2D(stones,uv*.083+.4).rgb,${LUMA})/.068;
+    vec3 floorTone=cobble*mix(.6,1.35,clamp(heap*.8-.2,0.,1.))*${rgb(0x6a5c40)};
+    vec3 through=exp(-sound*vec3(1.35,1.5,2.9));
+    vec3 pool=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.15,1.5,sound));
+    // The palette is as seen. The warm key light and the film's curve take a share of each
+    // channel, which this returns to the shallows. The pools stay the darkest thing on the board.
+    vec3 body=mix(pool*mix(vec3(1.5,1.65,1.45),vec3(.84,.92,.86),smoothstep(.25,1.4,sound)),floorTone*vec3(1.25,1.25,1.05),through*.72);
     body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
     // White water: clumps of foam carried downstream and smeared a little along the current,
@@ -912,11 +1171,13 @@ function river(maps: Maps) {
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <fog_fragment>
    }`,
   })
 }
 
-type Waterline = { a: Vector3; b: Vector3; normal: Vector3 }[]
+/** `size` scales the white water a small stone raises. */
+type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number }[]
 /**
  * White water reaches this far beside and upstream of an obstacle, its wake stretches this
  * many times longer downstream, scour darkens the pool this close to the base, and the mask
@@ -934,6 +1195,7 @@ class Churn {
   private box: Vector4
   private current: Float32Array
   private piers?: Waterline
+  private stones: Waterline = []
   /** The skin last replaced, which the frame being drawn may still hold. */
   private retired?: BufferGeometry
   private mat: ShaderMaterial
@@ -967,13 +1229,17 @@ class Churn {
   follow(built: Object3D[], others: Object3D[], field: Field) {
     this.piers ??= waterline(built, field)
     const lines = [...this.piers, ...waterline(others, field)]
-    this.paint(lines)
+    this.paint([...lines, ...this.stones])
     // This runs while a frame is drawn, and that frame's list still holds the old skin. Freeing
     // it now would only make three upload it again, so it is freed at the next rebuild instead,
     // or with the river, when no frame can draw it.
     this.retired?.dispose()
     this.retired = this.band.geometry
     this.band.geometry = wetBand(lines)
+  }
+  /** Boulders that break the current. Their own material darkens them where they are wet. */
+  strew(stones: InstancedMesh[], field: Field) {
+    this.stones = waterline(stones, field).map((line) => ({ ...line, size: 0.42 }))
   }
   private paint(lines: Waterline) {
     const {
@@ -988,8 +1254,8 @@ class Churn {
     const cell = this.box.z / w
     const churn = new Float32Array(w * h),
       scour = new Float32Array(w * h)
-    const reach = CHURN.reach * CHURN.wake
-    for (const { a, b } of lines) {
+    for (const { a, b, size = 1 } of lines) {
+      const reach = CHURN.reach * CHURN.wake * size
       const i0 = max(0, Math.floor((min(a.x, b.x) - reach - this.box.x) / cell)),
         i1 = min(w - 1, Math.ceil((max(a.x, b.x) + reach - this.box.x) / cell))
       const j0 = max(0, Math.floor((min(a.z, b.z) - reach - this.box.y) / cell)),
@@ -1011,8 +1277,8 @@ class Churn {
           const along = dx * fx + dz * fz,
             across = dz * fx - dx * fz
           const stretched = hypot(along > 0 ? along / CHURN.wake : along / 0.9, across)
-          churn[k] = max(churn[k], (1 - clamp(stretched / CHURN.reach)) ** 1.5)
-          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / CHURN.scour)) ** 2)
+          churn[k] = max(churn[k], (1 - clamp(stretched / (CHURN.reach * size))) ** 1.5)
+          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / (CHURN.scour * size))) ** 2)
         }
       }
     }
@@ -1285,7 +1551,13 @@ function benchwork(group: Group, field: Field, maps: Maps) {
   edge(x, z, -x, z)
   edge(-x, z, -x, -z)
   side.mount(group, { map: maps.rock }, false)
-  if (waterSide.count) waterSide.mount(group, { color: 0x284846 }, false)
+  // The river in section: the lake's teal, or the dark olive of an Appalachian stream.
+  if (waterSide.count)
+    waterSide.mount(
+      group,
+      { color: field.layout.land === 'appalachian' ? 0x262c21 : 0x284846 },
+      false,
+    )
   const gold = new Batch()
   const frame = (length: number, depth: number, y: number, height: number, mat: Material) => {
     const board = addMesh(group, new BoxGeometry(length, height, depth), mat, false)

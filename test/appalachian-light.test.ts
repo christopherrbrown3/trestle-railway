@@ -7,11 +7,15 @@ import {
   Scene,
   type ShaderMaterial,
   Texture,
+  type Vector4,
   type WebGLRenderer,
 } from 'three'
+import { RailGraph } from '../src/rail/index.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { GOLDEN_HOUR, opening, openingHour } from '../src/view/operating.ts'
+import { v } from '../src/view/parts.ts'
 import { RIDGES, ridgeline, ridgePanorama, Sky } from '../src/view/sky.ts'
+import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
 import type { Landscape, Layout } from '../src/world/types.ts'
@@ -146,4 +150,38 @@ test('four ridges stand 1.5 to 5 degrees above the horizon, paler and higher wit
     return data[o] + data[o + 1] + data[o + 2]
   }
   assert.ok(at(0.5, 0.95) > at(0.5, 0.05), 'sky above, dark earth below')
+})
+
+test('the gallery cabinet stands under each board, whatever its size', () => {
+  const scene = new Scene()
+  const sky = new Sky(scene, maps, renderer)
+  for (const [width, depth] of [
+    [640, 440],
+    [280, 200],
+  ]) {
+    const layout: Layout = { ...emptyLayout(), land: 'appalachian', width, depth }
+    const field = new Field(layout, new RailGraph(layout.network))
+    sky.setLand('appalachian', field)
+    const table = backdrop(scene).uniforms.table.value as Vector4
+    assert.ok(table.x < width / 2 && table.x > width / 2 - 8, 'set back under the fascia')
+    assert.ok(table.y < depth / 2 && table.y > depth / 2 - 8)
+    assert.ok(table.z < field.floor && table.w < table.z - 40, 'a cabinet, then the floor')
+  }
+  sky.dispose()
+})
+
+test('the air takes the colour from far woods by day, never from the subject, and not by night', () => {
+  const sky = new Sky(new Scene(), maps, renderer)
+  sky.setLand('appalachian')
+  sky.setTime(GOLDEN_HOUR)
+  for (const radius of [21, 45, 130, 690]) {
+    sky.frame(v(), radius)
+    const { x: from, y: to, z: share } = sky.air
+    assert.ok(from >= radius * 0.9 && to > from + 200, `${from} to ${to} m from ${radius} m`)
+    assert.ok(share > 0.5 && share < 0.8, 'far woods keep a little of their colour')
+  }
+  sky.setTime(1.85)
+  sky.frame(v(), 45)
+  assert.ok(sky.air.z < 0.05, 'the lamps do that by night')
+  sky.dispose()
 })
