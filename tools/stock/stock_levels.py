@@ -233,7 +233,10 @@ def assemble(kind, files, texture, budgets, material_limit, *, raw=False):
     full,mid,far = [Export(path,b) for path,b in zip(files,budgets,strict=True)]
     if not full.rig==mid.rig==far.rig:
         raise ValueError(f"{kind} changed a pivot, marker or parent between levels")
-    if set(full.finishes)!=set(mid.finishes) or not set(far.finishes)<=set(mid.finishes):
+    # The Northern's middle level hangs its cab lining on the dials' draw, and nothing else.
+    folded = {"Interior"} if kind=="northern" else set()
+    if not (set(full.finishes)-folded<=set(mid.finishes)<=set(full.finishes)
+            and set(far.finishes)<=set(mid.finishes)):
         raise ValueError(f"{kind} changes finishes between packages")
     if len(full.finishes)>material_limit:
         raise ValueError(f"{kind} exceeds {material_limit} materials")
