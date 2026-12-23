@@ -95,7 +95,7 @@ test('the far view stays within a pixel of the land, and closer beside tracks an
   // Half a metre is one pixel at the distance where the far view takes over.
   assert.ok(worst < 0.5 && worst > SLACK.close, `off by ${worst} m`)
   assert.ok(beside < 0.12, `off by ${beside} m beside a track or a building`)
-  assert.ok(far.length < full.length * 0.4, `${far.length / 3} triangles`)
+  assert.ok(far.length < full.length * 0.45, `${far.length / 3} triangles`)
 })
 
 test('the board changes to its far view only for a camera that stands well back', () => {

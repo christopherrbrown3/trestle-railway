@@ -10,6 +10,7 @@ import {
   Group,
   InstancedMesh,
   LinearFilter,
+  LinearMipmapLinearFilter,
   type Material,
   Matrix4,
   Mesh,
@@ -205,7 +206,10 @@ export function strataMap(beds: Bed[]) {
     data[o + 3] = Math.round(clamp((bed.top - h) / 1.6) * 255)
   }
   const tex = new DataTexture(data, size, 1)
-  tex.magFilter = tex.minFilter = LinearFilter
+  tex.magFilter = LinearFilter
+  // From far off a parting is thinner than a pixel. Smaller copies keep it from turning into lines.
+  tex.minFilter = LinearMipmapLinearFilter
+  tex.generateMipmaps = true
   tex.needsUpdate = true
   return tex
 }
@@ -362,6 +366,7 @@ function hollowGround(maps: Maps, seed: number) {
     #endif
     // Rock costs work only where rock shows, which on a forested board is a small share of it.
     vec3 sand=soilTone;
+    float bedding=log2(max(1.,fwidth(p.y)*${(1 / STRATA.step).toFixed(1)}));
     float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
     if(stoneWeight>.001){
       // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
@@ -373,7 +378,7 @@ function hollowGround(maps: Maps, seed: number) {
       float wav=swell(p+7.3,.37);
       float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
       float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
-      vec4 bed=textureLod(beds,vec2(u,.5),0.);
+      vec4 bed=textureLod(beds,vec2(u,.5),bedding);
       // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
       float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
       // It opens and closes along the face, and from far off the partings merge into the stone.

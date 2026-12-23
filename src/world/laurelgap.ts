@@ -1462,7 +1462,9 @@ function grow(layout: Layout): Placement[] {
       lift: 0,
       seed: Math.floor(1e6 * rng()),
     })
-  const ground = laurelgapHeight
+  // The woods are laid out on the hills as they were planned. The cliffs then shed what stood in
+  // their way, and their benches are planted last, so the steps move no tree anywhere else.
+  const ground = (x: number, z: number) => blasted(x, z, laid(x, z))
   const water = (x: number, z: number) =>
     Math.min(Math.max(0, reach(RIVER, x, z).d - reach(RIVER, x, z).w), reach(HOLLOW, x, z).d)
   const spacing = 8.1
@@ -1589,5 +1591,40 @@ function grow(layout: Layout): Placement[] {
       }
     }
   }
-  return pieces
+
+  const slopeAt = (x: number, z: number) =>
+    Math.hypot(
+      laurelgapHeight(x + 1, z) - laurelgapHeight(x - 1, z),
+      laurelgapHeight(x, z + 1) - laurelgapHeight(x, z - 1),
+    ) / 2
+  const stands = pieces.filter((p) => slopeAt(p.x, p.z) < 1.3)
+  // Young trees of the wood above stand along the benches, and laurel holds on where a bench
+  // steepens into the next cliff.
+  const seeds = random(2502)
+  const { steep } = survey()
+  const older = stands.filter((p) => p.kind !== 'laurel' && p.kind !== 'outcrop')
+  pieces.length = 0
+  for (let gz = -depth / 2 + 6; gz < depth / 2 - 6; gz += 5) {
+    for (let gx = -width / 2 + 6; gx < width / 2 - 6; gx += 5) {
+      const x = gx + (seeds() - 0.5) * 3.6,
+        z = gz + (seeds() - 0.5) * 3.6,
+        dice = seeds()
+      if (coarse(steep, x, z) < 0.75 || free[cell(x, z)] < 1.5 || view[cell(x, z)] < 0) continue
+      const slope = slopeAt(x, z)
+      if (slope > 1.25 || laurelgapHeight(x, z) < 2) continue
+      let kin = older[0],
+        gap = Number.POSITIVE_INFINITY
+      for (const p of older) {
+        const d = (p.x - x) ** 2 + (p.z - z) ** 2
+        if (d < gap) {
+          gap = d
+          kin = p
+        }
+      }
+      if (slope < 0.6) {
+        if (gap > 27 && dice < 0.9) put(kin.kind, x, z, seeds() * 6.28, 0.66 + 0.3 * seeds())
+      } else if (dice < 0.45) put('laurel', x, z, seeds() * 6.28, 0.7 + 0.55 * seeds())
+    }
+  }
+  return stands.concat(pieces.map((p, i) => ({ ...p, id: `bench-${i}` })))
 }

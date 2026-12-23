@@ -96,6 +96,17 @@ test('no rock reaches into the way of a train, a street, a building site or a tu
     }
   }
   assert.ok(beside > 300, 'the cuts are faced with rock right beside the track')
+  // Nor does a ledge stick through the concrete a steel bridge ends on.
+  const steel = layout.network.tracks.find((t) => t.id === 'viaduct')
+  assert.ok(steel?.style === 'steel')
+  const length = graph.length('viaduct')
+  for (const s of [2.45, length - 2.45]) {
+    const { x, y, z } = graph.sample({ track: 'viaduct', s, dir: 1 }).position
+    assert.ok(ways.built(x, y - 3, z) < 0.5, 'the ways know the abutment')
+    for (const b of blocks)
+      for (const p of footprint(b))
+        assert.ok(b.y > y || Math.hypot(p.x - x, p.z - z) > 2.2, `a ledge in the abutment at ${p.x}`)
+  }
 })
 
 test('the hill over a tunnel and the gorge under the viaduct keep their rock', () => {

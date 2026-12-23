@@ -474,6 +474,14 @@ test('about 2,500 trees close the slopes in ecological drifts, clear of the line
     assert.ok(Math.abs(share(kind) - target) < 0.03, `${kind} ${share(kind)}`)
   assert.ok(layout.pieces.filter((p) => p.kind === 'laurel').length > 300)
   assert.ok(layout.pieces.filter((p) => p.kind === 'outcrop').length > 40)
+  // The steep hills climb in cliffs with benches between them, and the benches carry trees.
+  const ledge = layout.pieces.filter((p) => p.id.startsWith('bench-') && p.kind !== 'laurel')
+  assert.ok(ledge.length > 100, `${ledge.length} trees on the benches`)
+  for (const p of ledge) assert.ok(field.slope(p.x, p.z) < 1.05, `${p.id} stands on a cliff`)
+  let sheer = 0
+  for (let x = 170; x < 298; x += 2)
+    for (let z = -208; z < 20; z += 2) if (field.slope(x, z) > 1.7) sheer++
+  assert.ok(sheer > 400, `${sheer} cells of cliff on the eastern hill`)
   // Drifts: a tree's nearest neighbours share its species far more often than chance would give.
   let same = 0
   for (const a of trees) {

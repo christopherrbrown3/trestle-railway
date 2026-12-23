@@ -19,11 +19,17 @@ const keyOf = (i: number, j: number) => (i + 4096) * 8192 + j + 4096
 
 export class Ways {
   private readonly cells = new Map<number, Way[]>()
+  /** The concrete under each end of a steel bridge. */
+  private readonly abutments: Vector3[] = []
   private readonly tall: number
   constructor(field: Field, graph: Alignment) {
     this.tall = field.profile.clearHeight + 1
     for (const track of field.layout.network.tracks) {
       const { sample, length } = roadbed(graph, track)
+      if (track.structure === 'bridge' && track.style === 'steel') {
+        const inset = min(2.45, length * 0.18)
+        this.abutments.push(sample(inset).origin, sample(length - inset).origin)
+      }
       const n = Math.ceil(length)
       for (let i = 0; i <= n; i++) {
         const { origin, ahead } = sample((i / n) * length)
@@ -51,6 +57,12 @@ export class Ways {
           least = min(least, hypot(way.x - x, way.z - z))
         }
     return least <= FAR ? least : 1000
+  }
+  /** Metres across from the middle of the nearest abutment that stands as low as `y`. */
+  built(x: number, y: number, z: number) {
+    let least = 1000
+    for (const p of this.abutments) if (y < p.y) least = min(least, hypot(p.x - x, p.z - z))
+    return least
   }
   /**
    * The spot on the nearest open line that ground at `x`, `y`, `z` lies beside, how far across it
