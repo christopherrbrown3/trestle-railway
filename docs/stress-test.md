@@ -234,7 +234,7 @@ Live WebGL objects were counted by vehicle on Fine quality, on `c2312ef`. The tr
 
 These aren't 5.2 rows.
 - In some Safari captures of the passenger train's following view, maple canopy hid most of the train. The Chrome captures on `c2312ef` showed the train clearly, so it depends on where the train is (`src/view/cameras.ts`, `src/view/sight.ts`, `src/world/laurelgap.ts`).
-- The Northern's cab view shows large gauge faces with needles but no numbers or marks, on `c2312ef` too (`tools/stock/northern_cab.py`, `src/stock/cab.ts`).
+- On `c2312ef`, the Northern's cab view showed large gauge faces with needles but no numbers or marks (`tools/stock/northern_cab.py`, `src/stock/cab.ts`). #127 has since redrawn the middle-level dials, which wasn't checked here.
 
 ## Repeat the test
 
