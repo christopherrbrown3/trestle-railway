@@ -613,7 +613,10 @@ export class Sky {
     // After dark it closes in, so the woods behind the subject fall back into the night.
     const wide = smooth(90, 420, radius)
     this.mist.near = radius * 0.64
-    this.mist.far = this.mist.near + mix(mix(720, 1050, wide), mix(230, 900, wide), this.night)
+    this.mist.far = this.mist.near + mix(mix(720, 760, wide), mix(230, 900, wide), this.night)
+    // Seen whole, the board stands in a dim hall. There the air takes on the value of the forest
+    // itself: distance cools and mutes the colours but never lays a pale veil over the shadows.
+    this.mist.color.copy(this.haze.color).multiplyScalar(mix(1, 0.3, wide * (1 - this.night)))
     // The whole board by night is a longer exposure: its lamps are only points from up there.
     if (this.land === 'appalachian')
       this.renderer.toneMappingExposure = this.exposure * mix(1, 1.6, this.night * wide)
