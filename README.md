@@ -110,6 +110,7 @@ The complete **[player and builder guide](docs/guide.md)** covers every control 
 | Space | Pause or resume |
 | B | Brake |
 | Q | Horn |
+| N | Ring the bell |
 | L | Headlights |
 | M | Sound on or off |
 | 1 – 5 | Follow, Driver's cab, Trackside, Overview, Close-up |
