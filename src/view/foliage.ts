@@ -55,10 +55,14 @@ const PLANT = /* glsl */ `
 `
 /** One plant, in the instance attributes that whole trees and boughs read. */
 const OWN = /* glsl */ `
-  attribute vec4 site;   // foot of the plant, and its turn about the vertical
-  attribute vec4 build;  // width, height and the grade its skirt lies on
-  attribute vec4 hueA;   // autumn colour, and how closely other crowns press round this one
-  attribute vec4 hueB;   // second autumn colour, and the share of its pixels this level draws
+  // Foot of the plant, and its turn about the vertical.
+  attribute vec4 site;
+  // Width, height and the grade its skirt lies on.
+  attribute vec4 build;
+  // Autumn colour, and how closely other crowns press round this one.
+  attribute vec4 hueA;
+  // Second autumn colour, and the share of its pixels this level draws.
+  attribute vec4 hueB;
   ${PLANT}
   // A shrub lies on the slope it grows on. A tree stands upright and only its roots follow.
   vec3 stood(vec3 p) {
@@ -71,7 +75,8 @@ const OWN = /* glsl */ `
 /** One plant, looked up by its number. A list of numbers can be put in a new order every frame. */
 const LISTED = /* glsl */ `
   uniform highp sampler2D plants;
-  attribute vec2 listed;  // the plant, and the share of its pixels its picture draws
+  // The plant, and the share of its pixels its picture draws.
+  attribute vec2 listed;
   vec4 site, build, hueA, hueB;
   void find() {
     int n = int(listed.x + .5);
