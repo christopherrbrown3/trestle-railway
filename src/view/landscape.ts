@@ -791,6 +791,32 @@ export function topography(field: Field, maps: Maps) {
   return { group, waterMat, surface, shade, follow, painted, strew, laid: hollow?.laid }
 }
 
+/** Running gear, cab fittings, loads and track, which decks, girders and car sides hide from below. */
+const FROM_BELOW =
+  /Bogie$|Truck$|Instruments|DialGlass|Throttle|Reverser|Brake|^Load_|^(Ballast|Rail heads|Ties|Crossing planks|Fastenings|Spike heads|Steel fittings|Timber bolts)$/
+/**
+ * What a river cannot show, so its picture is drawn without it. A reflected ray climbs as steeply
+ * as the lens looks down, so it passes over a building that stands far from the banks for its
+ * height. A signal lamp is too small to find, and the board's frame lies below the water.
+ */
+export function unseen(thing: Object3D, reaches: Box3[]) {
+  const found: Object3D[] = []
+  thing.traverse((o) => {
+    if (FROM_BELOW.test(o.name)) found.push(o)
+    if (!(o instanceof Mesh) || o instanceof InstancedMesh) return
+    const { min: low, max: high } = new Box3().setFromObject(o)
+    const over = ({ min: a, max: b }: Box3) =>
+      high.y < 0.35 * hypot(max(0, low.x - b.x, a.x - high.x), max(0, low.z - b.z, a.z - high.z))
+    if (
+      high.y < 0 ||
+      (o === thing && low.distanceTo(high) < 1.5) ||
+      (/^(village|Tipple)/.test(o.name) && reaches.every(over))
+    )
+      found.push(o)
+  })
+  return found
+}
+
 /** Use the lake itself as the clipping plane. The dry vertices in the indexed
  * grid cover the whole table, so test just the wet reaches before a second pass. */
 function mountLake(
@@ -815,6 +841,18 @@ function mountLake(
   const frustum = new Frustum()
   const clip = new Matrix4()
   const reflected = lake.onBeforeRender
+  const known = new WeakMap<Object3D, { size: number; found: Object3D[] }>()
+  const without = (thing: Object3D) => {
+    let size = 0
+    thing.traverse(() => size++)
+    let kept = known.get(thing)
+    // A car grows once its full detail has loaded.
+    if (kept?.size !== size) {
+      kept = { size, found: unseen(thing, reaches) }
+      known.set(thing, kept)
+    }
+    return kept.found
+  }
   lake.onBeforeRender = (...args) => {
     const [renderer, scene, camera] = args
     // A river reflects whatever sky the scene is lit by, never a fixed panorama.
@@ -834,7 +872,11 @@ function mountLake(
       max(1, Math.round(width * min(1, ratio))),
       max(1, Math.round(width / max(1, ratio))),
     )
+    const hidden = skylit ? (group.parent?.children ?? []).flatMap(without) : []
+    const shown = hidden.filter((o) => o.visible)
+    for (const o of shown) o.visible = false
     reflected.apply(lake, args)
+    for (const o of shown) o.visible = true
     u.mirror.value = target.texture
     u.reflected.value = true
   }
