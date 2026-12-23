@@ -7,8 +7,8 @@ import type { Layout } from '../src/world/types.ts'
 import { expect, frames, recordNotices, test } from './fixture.ts'
 
 // The Appalachian look: a board on Appalachian land opens at golden hour under its own ridge
-// sky, its lamps light the ground after dark, and the next Alpine layout gets the Alps and its own
-// light back.
+// sky, and the next Alpine layout gets the Alps and its own light back. After dark its lamps light
+// the ground.
 
 test.setTimeout(240_000)
 
@@ -78,88 +78,96 @@ function porch(): Layout {
 }
 
 /**
- * The ground before the porch and thirteen metres to the side of it after dark, with the lamps and
- * with them taken away, and whether drawing left everything in the scene as visible as before.
+ * Put the porch board on the table after dark and read the ground before the porch and thirteen
+ * metres to the side of it, with the lamps and with them taken away. Also tells whether drawing
+ * left everything in the scene as visible as before.
  */
 const afterDark = (page: Page) =>
-  page.evaluate(async ({ x, z }) => {
-    type Spot = { x: number; y: number; set(x: number, y: number, z: number): Spot }
-    type Thing = { visible: boolean }
-    const game = window.trestle.game as unknown as {
-      setQuality(quality: string): void
-      draw(dt: number): void
-      time: number
-      hour: number
-      paused: boolean
-      scene: { traverse(visit: (o: Thing) => void): void }
-      sky: { setTime(time: number): void }
-      rig: { update?: unknown }
-      lamps: { still: unknown[] }
-      camera: {
-        fov: number
-        aspect: number
-        position: Spot & { clone(): Spot & { project(camera: unknown): Spot } }
-        lookAt(x: number, y: number, z: number): void
-        updateProjectionMatrix(): void
-        updateMatrixWorld(): void
+  page.evaluate(
+    async ({ layout, x, z }) => {
+      type Spot = { x: number; y: number; set(x: number, y: number, z: number): Spot }
+      type Thing = { visible: boolean }
+      const game = window.trestle.game as unknown as {
+        replace(layout: Layout, reset?: boolean): Promise<boolean>
+        table: { root: { children: Thing[] }; earth: { group: Thing }; village: { root: Thing } }
+        setQuality(quality: string): void
+        draw(dt: number): void
+        time: number
+        hour: number
+        paused: boolean
+        scene: { traverse(visit: (o: Thing) => void): void }
+        sky: { setTime(time: number): void }
+        rig: { update?: unknown }
+        lamps: { still: unknown[] }
+        camera: {
+          fov: number
+          aspect: number
+          position: Spot & { clone(): Spot & { project(camera: unknown): Spot } }
+          lookAt(x: number, y: number, z: number): void
+          updateProjectionMatrix(): void
+          updateMatrixWorld(): void
+        }
+        field: { at(x: number, z: number): number }
       }
-      field: { at(x: number, z: number): number }
-    }
-    const { camera } = game
-    const canvas = document.querySelector('canvas') as HTMLCanvasElement
-    const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
-    game.paused = true
-    game.time = game.hour = 1.85
-    game.sky.setTime(game.time)
-    // Economy prints straight to the screen. Lamplight and the river's mirror come with Fine.
-    game.setQuality('fine')
-    game.rig.update = () => {
-      camera.fov = 50
-      camera.aspect = canvas.width / canvas.height
-      camera.position.set(x + 5, 15, z + 24)
-      camera.lookAt(x + 5, 6.5, z + 5)
-      camera.updateProjectionMatrix()
-      camera.updateMatrixWorld()
-    }
-    const read = async () => {
-      // A software renderer skips a picture while it is still busy with the last one, so draw until
-      // one goes through and read it before the page shows it.
-      for (;;) {
-        const { drawn } = canvas.dataset
-        game.draw(0)
-        if (canvas.dataset.drawn !== drawn) break
-        await new Promise((r) => setTimeout(r, 60))
+      const { camera } = game
+      const canvas = document.querySelector('canvas') as HTMLCanvasElement
+      const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
+      await game.replace(layout, true)
+      game.paused = true
+      game.time = game.hour = 1.85
+      game.sky.setTime(game.time)
+      // Only the land and the house are drawn, because a software renderer compiles shaders slowly.
+      const { root, earth, village } = game.table
+      for (const part of root.children) part.visible = part === earth.group || part === village.root
+      // Economy prints straight to the screen. Lamplight and the river's mirror come with Fine.
+      game.setQuality('fine')
+      game.rig.update = () => {
+        camera.fov = 50
+        camera.aspect = canvas.width / canvas.height
+        camera.position.set(x + 5, 15, z + 24)
+        camera.lookAt(x + 5, 6.5, z + 5)
+        camera.updateProjectionMatrix()
+        camera.updateMatrixWorld()
       }
-      const side = 6
-      const pixels = new Uint8Array(side * side * 4)
-      return [x, x + 13].map((u) => {
-        const at = camera.position.clone()
-        at.set(u, game.field.at(u, z + 6.5), z + 6.5)
-        at.project(camera)
-        const left = ((at.x + 1) / 2) * canvas.width - side / 2,
-          low = ((at.y + 1) / 2) * canvas.height - side / 2
-        gl.readPixels(left, low, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-        const sum = [0, 0, 0]
-        for (let i = 0; i < pixels.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += pixels[i + k]
-        return sum.map((v) => v / (side * side))
-      })
-    }
-    const shown = () => {
-      const flags: boolean[] = []
-      game.scene.traverse((o) => flags.push(o.visible))
-      return flags.join()
-    }
-    const lit = await read()
-    const before = shown()
-    const lamps = game.lamps.still.splice(0).length
-    const dark = await read()
-    const kept = shown() === before
-    delete game.rig.update
-    game.setQuality('economy')
-    return { lit, dark, lamps, kept }
-  }, HOUSE)
+      const read = async () => {
+        // A software renderer skips a picture while it is still busy with the last one, so draw until
+        // one goes through and read it before the page shows it.
+        for (;;) {
+          const { drawn } = canvas.dataset
+          game.draw(0)
+          if (canvas.dataset.drawn !== drawn) break
+          await new Promise((r) => setTimeout(r, 60))
+        }
+        const side = 6
+        const pixels = new Uint8Array(side * side * 4)
+        return [x, x + 13].map((u) => {
+          const at = camera.position.clone()
+          at.set(u, game.field.at(u, z + 6.5), z + 6.5)
+          at.project(camera)
+          const left = ((at.x + 1) / 2) * canvas.width - side / 2,
+            low = ((at.y + 1) / 2) * canvas.height - side / 2
+          gl.readPixels(left, low, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+          const sum = [0, 0, 0]
+          for (let i = 0; i < pixels.length; i += 4)
+            for (let k = 0; k < 3; k++) sum[k] += pixels[i + k]
+          return sum.map((v) => v / (side * side))
+        })
+      }
+      const shown = () => {
+        const flags: boolean[] = []
+        game.scene.traverse((o) => flags.push(o.visible))
+        return flags.join()
+      }
+      const lit = await read()
+      const before = shown()
+      const lamps = game.lamps.still.splice(0).length
+      const dark = await read()
+      return { lit, dark, lamps, kept: shown() === before }
+    },
+    { layout: porch(), ...HOUSE },
+  )
 
-test('an Appalachian board opens at golden hour under its own sky, its lamps light the night, and Lichtensee gets the Alps back', async ({
+test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
   page,
   errors,
 }) => {
@@ -173,7 +181,7 @@ test('an Appalachian board opens at golden hour under its own sky, its lamps lig
   await (await chooser).setFiles({
     name: 'golden.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(encodeLayout(porch())),
+    buffer: Buffer.from(encodeLayout(hollow())),
   })
   await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
   await expect.poll(async () => (await look(page)).name).toBe('Golden hour')
@@ -184,20 +192,27 @@ test('an Appalachian board opens at golden hour under its own sky, its lamps lig
   expect(golden.elevation).toBeLessThanOrEqual(12)
   await frames(page, 4)
 
-  const { lit, dark, lamps, kept } = await afterDark(page)
-  expect(lamps, 'the bulb on the porch and the lit windows').toBeGreaterThan(3)
-  const [near, far] = lit.map((tone, i) => tone.map((v, k) => v - dark[i][k]))
-  expect(near[0], 'the ground before the porch is lit').toBeGreaterThan(dark[0][0] * 0.5)
-  expect(near[0], 'lamplight is warm').toBeGreaterThan(near[2] * 1.4)
-  expect(Math.abs(far[0]), 'thirteen metres off it stays dark').toBeLessThan(near[0] * 0.2)
-  expect(kept, 'the river puts back what it leaves out of its mirror').toBe(true)
-
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.locator('[data-choice=builtin][data-id="lichtensee"]').click()
   await expect(page.locator('#modal[open]')).toBeHidden({ timeout: 90_000 })
   await expect.poll(async () => (await look(page)).name).toBe('Lichtensee')
   expect(await look(page)).toEqual(alpine)
   await frames(page, 4)
+  expect(errors).toEqual([])
+})
+
+test('after dark a porch lamp lights the ground before it, and the river mirror puts back what it leaves out', async ({
+  page,
+  errors,
+}) => {
+  await expect(page.locator('#loading')).toBeHidden()
+  const { lit, dark, lamps, kept } = await afterDark(page)
+  expect(lamps, 'the bulb on the porch and the lit windows').toBeGreaterThan(3)
+  const [near, far] = lit.map((tone, i) => tone.map((v, k) => v - dark[i][k]))
+  expect(near[0], 'the ground before the porch is lit').toBeGreaterThan(dark[0][0] * 0.5)
+  expect(near[0], 'lamplight is warm').toBeGreaterThan(near[2] * 1.4)
+  expect(Math.abs(far[0]), 'thirteen metres off it stays dark').toBeLessThan(near[0] * 0.2)
+  expect(kept, 'everything in the scene is as visible as before').toBe(true)
   expect(errors).toEqual([])
 })
 
