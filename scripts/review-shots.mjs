@@ -10,7 +10,8 @@
 //
 // The engine (webkit or chrome) is optional and defaults to webkit. --bridge <arch|steel|
 // timber> styles the twin world's viaduct for a bridge pull request. The camera table and the
-// world builders are owned by A3; L1 adds the exact Laurel Gap camera numbers. It reuses
+// world builders are owned by A3; L1 adds the exact Laurel Gap camera numbers and levels the
+// bench, since Appalachian land now has Laurel Gap's relief. It reuses
 // scripts/renderer.mjs, which serves Vite on a free port and closes it afterwards.
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -46,9 +47,20 @@ const LAYOUT_CAMERAS = [
   { camera: 'night', eye: [-30, 32, 125], look: [0, 20, 76], fov: 38, time: NIGHT },
 ]
 
-// Laurel Gap's placed cameras are rules until L1 turns them into exact numbers (look section
-// 4). A3 leaves these rows for L1; the script records them as pending in shots.json.
-const LAURELGAP_PENDING = 'L1 writes the exact Laurel Gap numbers into this row (look section 4)'
+// Laurel Gap's cameras: the rules of look section 4 turned into exact numbers by L1, derived from
+// the layout's own viaduct, portal, deepest cut, tipple and depot, as docs/laurelgap.md explains.
+const LAURELGAP_CAMERAS = [
+  { camera: 'overview', rig: 'overview' },
+  { camera: 'gorge', eye: [-37.9, 12, 180], look: [-37.9, 23, 110], fov: 38 },
+  { camera: 'underdeck', eye: [-27, 4.9, 124], look: [-60, 25, 106], fov: 46 },
+  { camera: 'tunnel', eye: [-256.5, 26.9, -48], look: [-255, 31.2, -69.3], fov: 42 },
+  { camera: 'cut', eye: [-99.5, 22.3, -153.2], look: [-125.5, 23.8, -138.2], fov: 40 },
+  { camera: 'town', eye: [195.9, 36.7, -16.9], look: [149.5, 22.7, -89.5], fov: 40 },
+  { camera: 'depot', eye: [41, 21.4, -141], look: [41, 21.3, -157], fov: 42 },
+  { camera: 'cab', rig: 'cab' },
+  { camera: 'trackside', eye: [-192.5, 29.1, 111.8], look: [-120, 29.2, 110], fov: 38 },
+  { camera: 'night', eye: [-37.9, 12, 180], look: [-37.9, 23, 110], fov: 38, time: NIGHT },
+]
 
 // The bench worlds: the fifteen Appalachian kinds, one at a time (look section 4, "Worlds").
 // `aim` is the height of the piece's most telling detail above its ground; `lamps` marks the
@@ -167,6 +179,21 @@ const setup = async () => {
 
 const build = async ({ world: which, kind, bridge: style }) => {
   const { game, initializeLayout } = window.review
+  // An empty standard-gauge Appalachian board for the kit pieces. Appalachian land is Laurel Gap's
+  // valley since L1, so stacked flatten strokes level a patch round the origin for the bench.
+  const blank = (name) => ({
+    version: 2,
+    name,
+    land: 'appalachian',
+    gauge: 'standard',
+    seed: 1941,
+    width: 600,
+    depth: 420,
+    network: { nodes: [], tracks: [], switches: {} },
+    trains: [],
+    pieces: [],
+    strokes: Array.from({ length: 4 }, () => ({ x: 8, z: 15, radius: 120, target: 15, delta: 0 })),
+  })
   let layout
   if (which === 'lichtensee') {
     const { lichtensee } = await import('/src/world/lichtensee.ts')
@@ -206,8 +233,7 @@ const build = async ({ world: which, kind, bridge: style }) => {
     }
     layout = twin
   } else if (which === 'bench') {
-    const { laurelgap } = await import('/src/world/laurelgap.ts')
-    const bench = laurelgap()
+    const bench = blank('Bench')
     // One kit piece at a time at the origin, door to +Z, at seeds 1-4, 8 m apart.
     for (const seed of [1, 2, 3, 4]) {
       bench.pieces.push({
@@ -223,9 +249,8 @@ const build = async ({ world: which, kind, bridge: style }) => {
     }
     layout = bench
   } else if (which === 'stand') {
-    const { laurelgap } = await import('/src/world/laurelgap.ts')
     const { noise, random } = await import('/src/world/math.ts')
-    const stand = laurelgap()
+    const stand = blank('Stand')
     // A 30 x 30 m stand of 40 trees in the section 4.1 mix, in drifts rather than evenly.
     const rng = random(1941)
     const spots = []
@@ -265,7 +290,19 @@ const build = async ({ world: which, kind, bridge: style }) => {
   await game.replace(layout, true)
   // The simulation is paused in the layout's opening state, so trains stand where they open.
   game.paused = true
-  return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length }
+  // Keep drawing until every car that picks detail levels has grafted its full level, so no shot
+  // catches packed stock still loading (T13). Cars without levels are ready as they stand.
+  const cars = () => (game.table?.fleet ?? []).flatMap((stock) => stock.cars)
+  const waiting = () => cars().filter((car) => car.levelled && !car.levels().includes('full'))
+  for (let i = 0; i < 2000; i++) {
+    if (waiting().length === 0) break
+    game.draw(1 / 60)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  }
+  // A detail file that failed or timed out leaves its car on the middle level: report its kind,
+  // so the shots say so instead of passing for full detail.
+  const partial = [...new Set(waiting().map((car) => car.kind))].sort()
+  return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length, partial }
 }
 
 const capture = async (shot) => {
@@ -377,10 +414,9 @@ function plan() {
     groups.push({ world: 'stand', shots: [{ camera: 'stand', time: hour }] })
     return groups
   }
-  const shots = LAYOUT_CAMERAS.map((camera) => ({
+  const shots = (world === 'laurelgap' ? LAURELGAP_CAMERAS : LAYOUT_CAMERAS).map((camera) => ({
     ...camera,
     time: camera.time ?? hour,
-    ...(world === 'laurelgap' && camera.eye ? { pending: LAURELGAP_PENDING } : {}),
   }))
   return [{ world, shots }]
 }
@@ -403,6 +439,10 @@ await withRenderer(engine, { width: WIDTH, height: HEIGHT }, async (page, versio
   for (const group of plan()) {
     const summary = await page.evaluate(build, { world: group.world, kind: group.kind, bridge })
     console.log(`built ${summary.name}: ${summary.pieces} pieces, ${summary.trains} trains`)
+    if (summary.partial.length)
+      console.warn(
+        `warning: no full detail level loaded for ${summary.partial.join(', ')}; ${summary.name} shots show the middle level`,
+      )
     for (const shot of group.shots) {
       const file = fileName(shot)
       if (shot.pending) {
@@ -438,6 +478,7 @@ await withRenderer(engine, { width: WIDTH, height: HEIGHT }, async (page, versio
         calls: result.calls,
         triangles: result.triangles,
         distance: +result.distance.toFixed(1),
+        partial: summary.partial,
       })
       console.log(
         `${engine} ${version} - ${join(dir, file)} - ${result.calls} calls - ${result.triangles} triangles`,

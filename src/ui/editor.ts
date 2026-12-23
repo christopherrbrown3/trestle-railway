@@ -59,7 +59,7 @@ import {
   reshapeRail,
   setRailStructure,
 } from '../build/rail-tools.ts'
-import { pickAt, polyline, type Target } from '../editor/pick.ts'
+import { lengthCentre, pickAt, polyline, type Target } from '../editor/pick.ts'
 import { PRESETS, startCircuit } from '../editor/presets.ts'
 import {
   changePiece,
@@ -1251,7 +1251,8 @@ export class Editor {
       const ux = (f.x - r.x) / len,
         uz = (f.z - r.z) / len
       const half = STOCK[pose.vehicle].length / 2 - 0.35
-      const c = pose.position
+      // The outline centres on the length centre, which the origin sits `offset` ahead of.
+      const c = lengthCentre(pose)
       const y = c.y + 3.2
       const corner = (a: number, b: number) => ({
         x: c.x + ux * a - uz * b,
@@ -1346,8 +1347,10 @@ export class Editor {
       lift: restingLift(game.layout, kind, px, pz, game.field),
       seed: 1,
     }
-    const problem = siteProblem(game.layout, game.field, piece)
     const spec: NewPiece = { kind, x: px, z: pz, yaw: this.yaw }
+    // Preview and commit face a depot by the same rule: automatically, and
+    // only while the player has set no yaw of their own.
+    const problem = siteProblem(game.layout, game.field, piece, spec.yaw === undefined)
     this.preview = {
       marks: this.box(piece, problem ? 'bad' : 'ok'),
       label: {
