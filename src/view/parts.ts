@@ -152,6 +152,22 @@ export class Surface {
     for (let i = 0; i < 4; i++) this.tint.push(t.r, t.g, t.b)
     this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
+  /** A grid of points, row by row, that share their corners, so light runs smoothly across it. */
+  sheet(rows: { at: Vector3; u: number; v: number; color: Color }[][]) {
+    const base = this.xyz.length / 3,
+      n = rows[0].length
+    for (const { at, u, v, color } of rows.flat()) {
+      this.xyz.push(at.x, at.y, at.z)
+      this.uv.push(u, v)
+      this.tint.push(color.r, color.g, color.b)
+    }
+    for (let j = 1; j < rows.length; j++)
+      for (let i = 1; i < n; i++) {
+        const d = base + j * n + i,
+          b = d - n
+        this.indices.push(b - 1, b, d, b - 1, d, d - 1)
+      }
+  }
   get count() {
     return this.indices.length / 6
   }
