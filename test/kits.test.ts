@@ -29,7 +29,7 @@ const KITS = {
       Bramble: [1, 380, 96, 22],
       Leaves: [1, 240, 56, 0],
       Sticks: [1, 90, 36, 0],
-      Stones: [1, 260, 90, 0],
+      Stones: [1, 360, 100, 0],
     },
   },
 } as const

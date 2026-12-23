@@ -42,7 +42,7 @@ Three kits dress the ground of Appalachian land. Each is a list of named models 
 | --- | --- | --- | ---: | ---: |
 | `rock` | [rock.py](rock.py) | six ledges, two fallen blocks, two boulders, two patches of rubble and two of cobble | 181 KiB | 220 KiB |
 | `portal` | [portal.py](portal.py) | the tunnel portal, stone by stone, with soot over the crown | 303 KiB | 420 KiB |
-| `undergrowth` | [undergrowth.py](undergrowth.py) | broomsedge, grass, seedhead, fern, bramble, leaves, sticks and loose ballast, blade by blade | 122 KiB | 160 KiB |
+| `undergrowth` | [undergrowth.py](undergrowth.py) | broomsedge, grass, seedhead, fern, bramble, leaves, sticks and loose ballast, blade by blade | 132 KiB | 160 KiB |
 
 [land.py](land.py) holds what they share: repeatable random numbers, level reduction and the ambient light baked into the vertex colours. Each source file says what its vertex colours mean to the shader.
 

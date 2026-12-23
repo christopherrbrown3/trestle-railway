@@ -27,7 +27,7 @@ function plants(maps: Maps, air: Air) {
   mat.customProgramCacheKey = () => 'undergrowth'
   mat.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, { ...air, mixedSoil: { value: maps.scrub } })
-    program.vertexShader = `uniform float seconds, lines; uniform sampler2D mixedSoil; varying float thin;\n${program.vertexShader
+    program.vertexShader = `uniform float seconds, lines; uniform sampler2D mixedSoil; varying float thin; varying vec3 grit;\n${program.vertexShader
       .replace(
         '#include <beginnormal_vertex>',
         `
@@ -50,6 +50,7 @@ function plants(maps: Maps, air: Air) {
         vec3 root=instanceMatrix[3].xyz;
         float size2=dot(stand[0],stand[0]);
         vec3 leaf=stand*position;
+        grit=root+leaf;
         float gust=.62*sin(seconds*1.1+root.x*.13+root.z*.09)+.3*sin(seconds*2.7+root.x*.8-root.z*.6);
         vec3 bend=vec3(.05,0.,.034)*gust*leaf.y*leaf.y;
         // A blade never gets thinner than about a pixel, or a meadow would sparkle.
@@ -72,17 +73,26 @@ function plants(maps: Maps, air: Air) {
         vColor.rgb*=(.84+.3*own)*mix(vec3(1.),mix(vec3(1.05,.98,.9),vec3(.84,1.02,.74),smoothstep(.55,.85,broad.g+(own-.5)*.25)*.5),thin);
       `,
       )}`
-    program.fragmentShader = `varying float thin;\n${program.fragmentShader}`
-      .replace(
-        '#include <normal_fragment_begin>',
-        `
+    program.fragmentShader =
+      `uniform sampler2D mixedSoil; varying float thin; varying vec3 grit;\n${program.fragmentShader}`
+        .replace(
+          '#include <color_fragment>',
+          `
+        #include <color_fragment>
+        // Broken stone is mottled. A plant's colour is all in its blades.
+        if(thin<.5) diffuseColor.rgb*=.3+2.1*textureLod(mixedSoil,grit.xz*2.3+grit.y*vec2(1.9,-1.4),.5).r;
+      `,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `
         float faceDirection=1.;
         vec3 normal=normalize(vNormal);
       `,
-      )
-      .replace(
-        '#include <lights_fragment_end>',
-        `
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `
         #include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           // Dry blades and thin leaves let the low sun through. The light still carries the
@@ -91,7 +101,7 @@ function plants(maps: Maps, air: Air) {
           reflectedLight.directDiffuse+=diffuseColor.rgb*directLight.color*thin*(.05+.42*through*through*through);
         #endif
       `,
-      )
+        )
   }
   return mat
 }

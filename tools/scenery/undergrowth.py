@@ -14,6 +14,7 @@ through.
 """
 from math import cos, pi, radians, sin
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
@@ -23,9 +24,12 @@ from land import clamp, dice
 WIDE = .03
 BUDGET = {"Sedge": (480, 130, 22), "Grass": (420, 96, 22), "Tuft": (130, 16, 0),
           "Seedhead": (330, 84, 18), "Fern": (330, 70, 14), "Bramble": (380, 96, 22),
-          "Leaves": (240, 56, 0), "Sticks": (90, 36, 0), "Stones": (260, 90, 0)}
+          "Leaves": (240, 56, 0), "Sticks": (90, 36, 0), "Stones": (360, 100, 0)}
 # How far a patch of sward reaches from its middle.
 PATCH = .7
+# The twelve corners of an icosahedron.
+GOLD = (1+5**.5)/2
+EVEN = [Vector(way).normalized() for a in (-1, 1) for b in (-GOLD, GOLD) for way in ((0, a, b), (a, b, 0), (b, 0, a))]
 
 
 def linear(value):
@@ -359,27 +363,34 @@ def sticks(level):
 
 
 def stones(level):
-    """Crushed limestone, a hand's breadth across at most, tumbled from the ballast."""
+    """Crushed limestone, a few centimetres across, tumbled from the ballast. No two break alike."""
     p = Plant("Stones", level)
     r = p.r
-    box = (((0, 1, 3, 2), (0, 0, -1)), ((4, 6, 7, 5), (0, 0, 1)), ((0, 4, 5, 1), (0, -1, 0)),
-           ((2, 3, 7, 6), (0, 1, 0)), ((0, 2, 6, 4), (-1, 0, 0)), ((1, 5, 7, 3), (1, 0, 0)))
-    for i in range((24, 9)[level]):
-        a, d = r.uniform(0, 2*pi), .52*r.random()**.55
-        size = r.uniform(.022, .046)*(1, 1.45)[level]*(1.25 if r.random() < .12 else 1)
+    for i in range((30, 11)[level]):
+        a, d = r.uniform(0, 2*pi), .54*r.random()**.55
+        size = r.uniform(.019, .038)*(1, 1.5)[level]*(1.35 if r.random() < .12 else 1)
+        shape = Vector((r.uniform(1, 1.35), r.uniform(.75, 1.05), r.uniform(.6, .9)))*size
         turn = Matrix.Rotation(r.uniform(0, 2*pi), 3, "Z") @ Matrix.Rotation(r.uniform(-.5, .5), 3, "X")
-        half = Vector((1, r.uniform(.62, .95), r.uniform(.5, .8)))*size
-        at = Vector((cos(a)*d, sin(a)*d*.9, half.z*r.uniform(.35, .8)))
-        corner = [at+turn @ Vector(((-1, 1)[k & 1]*half.x*r.uniform(.62, 1.1), (-1, 1)[k >> 1 & 1]*half.y*r.uniform(.62, 1.1),
-                                    (-1, 1)[k >> 2]*half.z*r.uniform(.6, 1.1))) for k in range(8)]
-        tone = linear(r.choice(("857c6f", "978d7f", "7a7266", "8d8272", "a39a8c", "6b6258")))*r.uniform(.86, 1.12)
-        for quad, out in box[1:]:
-            p0, p1, p2, p3 = (corner[k] for k in quad)
-            n = (p2-p0).cross(p3-p1).normalized()
-            n = n if n.dot(turn @ Vector(out)) > 0 else -n
-            shade = tone*r.uniform(.9, 1.1)
-            v = [p.vertex(c, n, shade*(.5+.5*clamp((c.z-at.z)/half.z+.75)), 1) for c in (p0, p1, p2, p3)]
-            p.faces += [(v[0], v[1], v[2]), (v[0], v[2], v[3])]
+        at = Vector((cos(a)*d, sin(a)*d*.9, shape.z*r.uniform(.15, .65)))
+        roll = Matrix.Rotation(r.uniform(0, 2*pi), 3, "X") @ Matrix.Rotation(r.uniform(0, 2*pi), 3, "Z")
+        bm = bmesh.new()
+        # Corners in even directions at uneven depths, so a stone is angular but never a splinter.
+        for way in r.sample(EVEN, (9, 7)[level]):
+            v = (roll @ way)*r.uniform(.7, 1.12)
+            bm.verts.new(at+turn @ Vector((v.x*shape.x, v.y*shape.y, v.z*shape.z)))
+        bmesh.ops.convex_hull(bm, input=bm.verts[:])
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.normal_update()
+        tone = linear(r.choice(("8a857c", "9b968c", "7d7a74", "918b81", "a8a297", "6e6a64", "8d7c68")))*r.uniform(.72, 1)
+        for face in bm.faces:
+            corners = [v.co.copy() for v in face.verts]
+            # What lies in the ballast is never seen.
+            if max(c.z for c in corners) < .004 or face.normal.z < -.75:
+                continue
+            shade = tone*r.uniform(.86, 1.14)
+            p.faces.append(tuple(p.vertex(c, face.normal, shade*(.45+.55*clamp((c.z-at.z)/shape.z+.8)), 1)
+                                 for c in corners))
+        bm.free()
     return p.finish()
 
 
