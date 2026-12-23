@@ -373,6 +373,27 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
   }
 })
 
+test('the woods ship as a base file for every device and a detail file, whole and within their caps', () => {
+  assert.deepEqual(shelf('public/woodland'), ['woodland-detail.glb', 'woodland.glb'])
+  for (const [name, cap, levels] of [
+    ['woodland.glb', 3.2, /^(tree_middle|stone_near|stone_far|[a-z]+[12]_far)$/],
+    ['woodland-detail.glb', 1.9, /^(leaves|wood)_near$/],
+  ] as const) {
+    const bytes = read(`public/woodland/${name}`)
+    const json = glbJson(bytes)
+    assert.deepEqual(json.extensionsRequired?.sort(), [
+      'EXT_meshopt_compression',
+      'KHR_mesh_quantization',
+      'KHR_texture_basisu',
+    ])
+    assert.ok(json.buffers?.every((buffer) => buffer.uri === undefined))
+    assert.ok(json.images?.length && json.images.every((image) => image.bufferView !== undefined))
+    assert.ok(json.nodes?.length)
+    for (const node of json.nodes) assert.match(node.name ?? '', levels, name)
+    assert.ok(bytes.length <= cap * MiB, `${name} weighs ${(bytes.length / MiB).toFixed(2)} MiB`)
+  }
+})
+
 test('every shipped layout has a local model for each of its vehicles', () => {
   const models = shelf('public/stock')
   for (const layout of [lichtensee(), wintertal()]) {
@@ -446,9 +467,9 @@ test('the local asset store stays inside the distribution budget', () => {
   let total = 0
   for (const item of readdirSync(join(root, 'public'), { recursive: true, withFileTypes: true }))
     if (item.isFile()) total += statSync(join(item.parentPath, item.name)).size
-  // The expansion's stock and decoders fit under 42 MiB; the rest of the build keeps the remainder under the 46 MiB cap (plan decisions D7 and section 2.7).
+  // The expansion's stock, scenery, woods and decoders fit under 44 MiB; the rest of the build keeps the remainder under the 46 MiB cap (plan decisions D7 and section 2.7).
   assert.ok(
-    total <= 42 * MiB,
-    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 42 MiB budget`,
+    total <= 44 * MiB,
+    `public assets weigh ${(total / MiB).toFixed(1)} MiB, over the 44 MiB budget`,
   )
 })
