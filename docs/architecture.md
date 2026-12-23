@@ -45,7 +45,7 @@ Every build stamps its version from `package.json`, its full commit and its buil
 
 ## Testing
 
-`npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium in four shards, with the `@smoke` tests in Playwright WebKit in two shards beside them. Run `npm run e2e` locally for the whole suite in Chromium and WebKit.
+`npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium in four shards, with the `@smoke` tests in Playwright WebKit in three shards beside them. Run `npm run e2e` locally for the whole suite in Chromium and WebKit.
 
 A new feature needs behaviour tests. A visible change needs a capture inspected in a real browser. Record the browser, version and hardware, and keep automated WebKit and emulation separate from native Safari and physical devices. The [release checks](release-checks.md) distinguish a normal Safari 27 tab on the M2 from WebKit automation and emulated touch layouts.
 

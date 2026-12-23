@@ -114,10 +114,26 @@ export const villageFootprints = {
 // loads share their buffers, while each village keeps its own night controls.
 type Block = { batch: ReturnType<Workshop['finish']>; users: number }
 const built = new Map<string, Block>()
+
+// A tipple model file that has not arrived by now is given up on, so a stalled download
+// cannot hold up the village, and the board behind it. The procedural stand-in stays on
+// the table either way; a file that lands late still grafts on.
+export const TIPPLE_GRACE = 60_000
+
+/** Settle as `ready` does, or after `ms` milliseconds, whichever comes first. */
+function within(ready: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const grace = new Promise<void>((done) => {
+    timer = setTimeout(done, ms)
+  })
+  return Promise.race([ready, grace]).finally(() => clearTimeout(timer))
+}
+
 export function createVillage(
   placements: readonly VillagePlacement[],
   winter = false,
   loader: GLTFLoader | null = null,
+  grace = TIPPLE_GRACE,
 ) {
   const root = new Group()
   root.name = winter ? 'Wintertal' : 'Lichtensee'
@@ -172,7 +188,7 @@ export function createVillage(
     b.mount(root, paints, entry.batch)
   }
   const plant = loader && tipples.length ? mountTipples(root, tipples, loader) : undefined
-  if (plant) paints.pending.push(plant.ready)
+  if (plant) paints.pending.push(within(plant.ready, grace))
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),

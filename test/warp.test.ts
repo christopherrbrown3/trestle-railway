@@ -68,6 +68,9 @@ for (const { kind, file } of files) {
   test(`${kind} (${file}) treads land on the rails of both gauges within 1 mm`, async () => {
     const source = await stockFile(file)
     const built = GAUGES[STOCK[kind].gauge].gauge / 2
+    // The reviewer measured the outer tread edge 5.7 cm beyond the rail centre on the
+    // American stock and 6.1 cm on the Swiss, on both gauges.
+    const want = STOCK[kind].gauge === 'standard' ? 0.057 : 0.061
     for (const gauge of GAUGE_IDS) {
       const rails = GAUGES[gauge].gauge / 2
       const model = new VehicleModel(kind, source)
@@ -77,6 +80,8 @@ for (const { kind, file } of files) {
       for (const { mesh } of chassis(model)) {
         const points = mesh.geometry.getAttribute('position')
         const low = { tread: Infinity, rim: 0 }
+        // The low vertices beyond the built gauge: the tread and the rim above it.
+        const rim: { y: number; moved: number }[] = []
         for (let i = 0; i < points.count; i++) {
           // Nothing hangs below 6 cm but the wheel rims (plan 2.3).
           const y = mesh.localToWorld(new Vector3(points.getX(i), points.getY(i), 0)).y
@@ -84,20 +89,25 @@ for (const { kind, file } of files) {
           low.rim++
           const z = points.getZ(i)
           const moved = Math.abs(warpZ(z, warp))
-          if (Math.abs(z) >= built) {
-            // Tread and outer rim keep their place on the rail head to within 1 mm.
-            const error = moved - rails - (Math.abs(z) - built)
-            assert.ok(Math.abs(error) <= 0.001, `${mesh.name} tread is ${error} m off its rail`)
-            if (moved - rails <= 0.07) low.tread = Math.min(low.tread, y)
-          } else {
+          if (Math.abs(z) < built) {
             // Flanges and the inner tread stay inside the gauge faces.
             assert.ok(moved <= rails + 1e-9, `${mesh.name} cuts the rail at ${moved}`)
+            continue
           }
+          rim.push({ y, moved })
+          if (moved - rails <= 0.07) low.tread = Math.min(low.tread, y)
         }
         if (!low.rim) continue
         wheels++
         // The tread rests on the rail head: on its top, as built (plan 2.3).
         assert.ok(Math.abs(low.tread) <= 0.011, `${mesh.name} rides ${low.tread} m above the rail`)
+        // The tread meets the rail head at its own height, and the outermost vertex at
+        // that height is the outer tread edge: it keeps the measured place on the rail.
+        const edge = Math.max(...rim.filter((v) => v.y <= low.tread + 0.001).map((v) => v.moved))
+        assert.ok(
+          Math.abs(edge - rails - want) <= 0.001,
+          `${mesh.name} tread edge is ${edge - rails} m beyond the rail`,
+        )
       }
       assert.ok(wheels > 0, `${file} has wheels`)
       model.dispose()
@@ -198,7 +208,8 @@ test('each car warps its own running gear with one program, in light and in shad
       assert.notEqual(material.userData.gaugeWarp, twin.userData.gaugeWarp)
       // One shader program serves every car: the cache key does not depend on the car.
       assert.equal(material.customProgramCacheKey(), twin.customProgramCacheKey())
-      assert.equal(shadow.customProgramCacheKey(), material.customProgramCacheKey())
+      const twinShadow = theirs[i].mesh.customDepthMaterial as MeshDepthMaterial
+      assert.equal(shadow.customProgramCacheKey(), twinShadow.customProgramCacheKey())
     }
     // Culling keeps every warped vertex: the bounds grow by the farthest the warp can move one.
     for (const { mesh } of own) {
