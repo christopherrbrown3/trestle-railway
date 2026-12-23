@@ -5,7 +5,7 @@ import config from '../vite.config.ts'
 
 type Transform = (code: string, id: string) => string | undefined
 
-test('the build drops the notes inside shaders and nothing else', () => {
+test('the build drops the notes and indentation inside shaders and nothing else', () => {
   const { plugins } = (config as unknown as () => { plugins: Plugin[] })()
   const notes = plugins.find(({ name }) => name === 'trestle-notes')
   assert.equal(notes?.apply, 'build', 'the notes stay while developing')
@@ -19,7 +19,7 @@ test('the build drops the notes inside shaders and nothing else', () => {
     '`',
     "const home = 'https://example.org'",
   ]
-  const kept = source.map((line) => (line.trim().startsWith('//') ? '' : line))
+  const kept = source.map((line) => (line.trim().startsWith('//') ? '' : line.trimStart()))
   assert.equal(tidy(source.join('\n'), '/app/src/view/leaf.ts'), kept.join('\n'))
   assert.equal(tidy(source.join('\n'), '/app/node_modules/three/three.js'), undefined)
 })

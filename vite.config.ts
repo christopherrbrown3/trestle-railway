@@ -55,8 +55,8 @@ function sameOriginBasis(): Plugin {
 }
 
 /**
- * A shader is a string, so the minifier leaves the notes inside it in the download: about 5 KiB of
- * gzipped script. Lines that hold nothing but a // note go before the build sees them.
+ * A shader is a string, so the minifier leaves the notes and the indentation inside it in the
+ * download: about 6 KiB of gzipped script. They go before the build sees them.
  */
 function withoutNotes(): Plugin {
   return {
@@ -64,7 +64,7 @@ function withoutNotes(): Plugin {
     apply: 'build',
     enforce: 'pre',
     transform(code, id) {
-      if (/[\\/]src[\\/][^?]*\.ts$/.test(id)) return code.replace(/^[ \t]*\/\/.*$/gm, '')
+      if (/[\\/]src[\\/][^?]*\.ts$/.test(id)) return code.replace(/^[ \t]*(\/\/.*$)?/gm, '')
     },
   }
 }
