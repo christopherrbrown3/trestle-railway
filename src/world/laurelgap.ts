@@ -811,6 +811,18 @@ function sample(values: Float32Array, x: number, z: number) {
   )
 }
 
+/**
+ * The bed of the river, `t` from 0 in midstream to 1 at the foot of the bank. Pools run down to
+ * 2.3 m. The bed shoals between them, and where the current slackens a gravel bar slopes out of
+ * the water along the bank.
+ */
+function riverbed(x: number, z: number, t: number) {
+  const shoal = smooth(0, 0.6, noise(x / 17 - 7.1, z / 17 + 3.3))
+  const bed = -2.3 * (1 - t * t) * (1 - 0.66 * shoal)
+  const bar = smooth(-0.15, 0.4, noise(x / 29 + 2.9, z / 29 - 4.4)) * smooth(0.3, 0.62, t)
+  return bed + (1.02 * smooth(0.5, 1, t) - 0.52 - bed) * bar
+}
+
 /** Laurel Gap's ground before cuts and the player's sculpting. */
 export function laurelgapHeight(x: number, z: number) {
   const [outer, inner] = loops()
@@ -846,8 +858,7 @@ export function laurelgapHeight(x: number, z: number) {
   const rim = smooth(150, 128, z) * 17 * smooth(68, 104, out)
   const bank = 2.5 + (6 - 3 * gorge) * smooth(0, 8, out)
   const side = bank + out * (0.5 - 0.44 * gorge) + gorge * rim
-  const bottom = -2.3 * Math.max(0, 1 - (river.d / river.w) ** 2)
-  const valley = river.d < river.w ? bottom : side
+  const valley = river.d < river.w ? riverbed(x, z, river.d / river.w) : side
   h = smin(h, valley, 4)
   // A sandstone bluff on the downstream bank, where the gorge camera stands.
   h = Math.max(h, 10.3 - 0.016 * ((x + 36) ** 2 + (z - 183) ** 2))
@@ -1144,7 +1155,7 @@ function sights(layout: Layout): [number, number, number][] {
   // The gorge camera stands 70 m downstream of mid-span and looks through the viaduct to the narrows.
   const deck = PASSENGER.at((SPANS.viaduct[0] + SPANS.viaduct[1]) / 2)
   const circles = [
-    ...line(deck.x, deck.z + 68, deck.x, deck.z, 3, 30),
+    ...line(deck.x, deck.z + 72, deck.x, deck.z, 9, 34),
     ...line(deck.x - 22, deck.z - 4, deck.x - 22, deck.z - 36, 18, 18),
     ...line(deck.x + 22, deck.z - 4, deck.x + 22, deck.z - 36, 18, 18),
   ]
@@ -1161,8 +1172,14 @@ function sights(layout: Layout): [number, number, number][] {
     circles.push(...line(eye.x, eye.z, tipple.x, tipple.z, 8, 30))
     circles.push(...line(eye.x, eye.z, chapel.x, chapel.z, 8, 48).slice(0, 18))
   }
+  // Not a camera but the sun: late in the afternoon it shines low along the double track onto the
+  // front of the depot, across the pasture between the rails and the town.
+  circles.push(...line(60, -139, 106, -139, 6, 6), ...line(76, -129, 108, -122, 8, 8))
   return circles
 }
+
+/** How strongly a bank must invite laurel before a thicket closes over it. */
+const THICKET = 0.95
 
 let forest: Placement[] | undefined
 function woodland(layout: Layout): Placement[] {
@@ -1257,32 +1274,21 @@ function grow(layout: Layout): Placement[] {
       const slope = Math.hypot(gx1, gz1) / 4
       const ring =
         (ground(x + 15, z) + ground(x - 15, z) + ground(x, z + 15) + ground(x, z - 15)) / 4 - y
-      // Rock shows on the steepest banks and along the ridges, with laurel below the ledges.
+      // The steepest faces are bare bedrock, which the view lays ledge by ledge
+      // (src/view/bedrock.ts). Only laurel finds a hold there, and not on the sheer ones. Loose
+      // outcrops break through the forest floor along the ridges.
       const rock = noise(x / 19 + 3.3, z / 19 - 8.1)
       const seen = view[cell(x, z)] < 0
-      if (slope > 1.12 || (!seen && ring < -2.5 && rock > 0.72 && slope > 0.3)) {
-        if (room > 1.5 && rng() < 0.55)
-          put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.75 + 0.6 * rng())
-        else if (room > 1 && slope < 1.3 && rng() < 0.5)
+      if (slope > 1.05) {
+        if (room > 1 && slope < 1.2 && rng() < 0.4)
           put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
         continue
       }
-      if (seen) {
-        if (room < 1) continue
-        // Laurel and rhododendron thickets cover the banks in front of a camera, broken by rock.
-        if (slope > 0.45 && rng() < 0.15)
-          put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.7 + 0.5 * rng())
-        const n = 4 + Math.floor(rng() * 3)
-        for (let k = 0; k < n; k++) {
-          const a = rng() * 6.28,
-            r = 4.5 * Math.sqrt(rng())
-          const lx = x + Math.cos(a) * r,
-            lz = z + Math.sin(a) * r
-          if (free[cell(lx, lz)] > 0.5 && ground(lx, lz) > 0.8)
-            put('laurel', lx, lz, rng() * 6.28, 0.9 + 0.6 * rng())
-        }
+      if (!seen && ring < -1.4 && rock > 0.42 && slope > 0.25 && room > 1.5 && rng() < 0.6) {
+        put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.75 + 0.6 * rng())
         continue
       }
+      if (seen) continue
       if (room < 0 || edge < 7.5) {
         // Laurel grows into the edge of a clearing and the fascia, but no tree stands in either.
         if (room > -1 && slope > 0.35 && rng() < 0.3)
@@ -1309,6 +1315,38 @@ function grow(layout: Layout): Placement[] {
       })
     }
   }
+  // In front of a camera laurel and rhododendron close over whole banks, the steep ones first, and
+  // leave open broomsedge between one thicket and the next. A thicket is one dark mass: shoulder to
+  // shoulder at two metres, tallest at its heart. It keeps low in the middle of a sightline and
+  // crowds in from the sides, so it frames what the camera came for.
+  const brush = random(2501)
+  for (let gz = -depth / 2 + 3; gz < depth / 2 - 3; gz += 2) {
+    for (let gx = -width / 2 + 3; gx < width / 2 - 3; gx += 2) {
+      const x = gx + (brush() - 0.5) * 1.6,
+        z = gz + (brush() - 0.5) * 1.6
+      const inside = -view[cell(x, z)]
+      if (inside <= 0 || free[cell(x, z)] < 1 || ground(x, z) < 0.8) continue
+      const slope =
+        Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) / 2
+      if (slope > 1.25) continue
+      const flank = smooth(17, 2, inside)
+      const close =
+        noise(x / 21 + 5.7, z / 21 + 2.3) +
+        0.35 * noise(x / 7 - 3.1, z / 7) +
+        0.8 * smooth(0.25, 0.8, slope) +
+        0.55 * flank
+      const heart = smooth(THICKET, THICKET + 0.5, close)
+      if (close > THICKET)
+        put(
+          'laurel',
+          x,
+          z,
+          brush() * 6.28,
+          (0.62 + heart * (0.4 + 0.35 * flank)) * (0.9 + 0.2 * brush()),
+        )
+    }
+  }
+
   // Fit one bias per species so the forest holds the section 4.1 mix, then give each spot the
   // species that suits it best. Drifts come from the ground and from slow noise, never from chance.
   const KINDS: readonly Kind[] = ['maple', 'poplar', 'oak', 'pine', 'birch']
