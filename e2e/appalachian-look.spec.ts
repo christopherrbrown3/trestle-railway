@@ -171,8 +171,10 @@ const afterDark = (page: Page) =>
       const kept = shown() === before
       camera.lookAt(x + 5, 75, z - 36)
       camera.updateMatrixWorld()
+      // The test build may skip a picture on a software renderer. The film itself never does.
+      const { draw } = Object.getPrototypeOf(game.film) as typeof game.film
       const heavens = (aperture: number) => {
-        game.film.draw(game.scene, camera, 10, aperture)
+        draw.call(game.film, game.scene, camera, 10, aperture)
         const pixels = new Uint8Array(canvas.width * canvas.height * 4)
         gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
         return pixels
@@ -241,10 +243,12 @@ const throughTheLens = (page: Page) =>
     card(40, 60, 25, 60, 0.5)
     card(0.3, 0.3, -10, 50, 9)
     const camera = new game.camera.constructor(40, width / height, 0.1, 1000)
+    // The test build may skip a picture on a software renderer. The film itself never does.
+    const { draw } = Object.getPrototypeOf(film) as typeof film
     const take = (air: unknown) => {
       film.air = air
       film.lamps = undefined
-      film.draw(scene, camera, 10, 20)
+      draw.call(film, scene, camera, 10, 20)
       return film.calls
     }
     const elsewhere = take(undefined)
