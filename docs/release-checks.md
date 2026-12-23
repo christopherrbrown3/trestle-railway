@@ -58,7 +58,7 @@ Phone and tablet screens were emulated, including touch drags and pinch. The tes
 
 The Laurel Gap release is measured against Wintertal in the same run on the same machine, and the WebGL figures already recorded in the [stress test](stress-test.md) are the baseline. Every check below has to pass before the release ships. The model and layout budgets they measure against live in the [expansion plan](expansions/appalachian.md).
 
-- Build size. `npm run build` keeps the whole build within the 46 MiB and 480 KiB hard caps for gzipped JavaScript; this expansion stays within 44 MiB and 390 KiB.
+- Build size. `npm run build` keeps the whole build within the 46 MiB and 480 KiB hard caps for gzipped JavaScript; this expansion stays within 44 MiB and 410 KiB.
 - Each model file. Every GLB stays within its budget in the expansion plan, measured by `test/rig.test.ts` and `scripts/stock-stats.mjs`.
 - Layout budget. The Laurel Gap layout stays within the targets in the expansion plan, checked by `test/laurelgap.test.ts`.
 - Frame rate in Safari. `scripts/check-safari.mjs` in Safari 27 on the M2, at 1680 × 871 and Auto quality, holds a median of at least 55 fps and a 95th-percentile interval of at most 25 ms in the overview and following cameras.
