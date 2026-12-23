@@ -329,10 +329,10 @@ class Levels {
 }
 
 /**
- * How many pixels the picture of a tree has for each metre of it, if the tree keeps its levels
- * just as far as `WOODS` says. All pictures of a kind have the same size, so a taller tree has
- * fewer and keeps its boughs further out, and a shrub has more and lets go of them sooner. That
- * way every picture takes over when it is just as sharp.
+ * How many pixels the picture of a full-grown tree has for each metre of it. All pictures of a
+ * kind have the same size, so a young tree has more and lets go of its boughs sooner, when its
+ * picture is just as sharp. No tree keeps them further out than `WOODS` says: from there on a
+ * picture has more light and shade.
  */
 const SHARP = 9
 /** Boughs of fewer triangles than this, a shrub's or a sapling's, are kept twice as far. */
@@ -433,7 +433,7 @@ function mount(
       (across * sheet.width) / (2 * plant.radius),
       (up * sheet.height) / plant.height,
     )
-    pace[i] = pixels / GRID / SHARP
+    pace[i] = max(1, pixels / GRID / SHARP)
     reach[i] = (kit.middle.cuts.get(plant.model)?.count ?? 0) / 3 < CHEAP ? 2 : 1
     record(plant, views[kinds[i]], records, i * STRIDE)
   }

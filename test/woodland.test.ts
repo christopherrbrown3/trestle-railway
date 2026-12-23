@@ -356,7 +356,7 @@ test('trees near the camera are drawn whole, further ones with boughs, and the r
   assert.deepEqual(phone.asked, ['woodland.glb'])
 })
 
-test('a tree keeps its boughs until its picture is sharp, a tall one further out than a small one', async () => {
+test('a young tree lets go of its boughs as soon as its picture is sharp, a shrub twice as far out', async () => {
   const { views, pictures } = await kit()
   const sheet = pictures.map.image as { width: number; height: number }
   /** How far off a plant alone on the board loses its boughs, and how sharp its picture is there. */
@@ -380,16 +380,17 @@ test('a tree keeps its boughs until its picture is sharp, a tall one further out
     const { frame } = views.get(model) as View
     const across = (frame.z * sheet.width) / 8 / (2 * radius)
     const up = (frame.w * sheet.height) / 8 / height
-    return { near, height, sharp: Math.min(across, up) * near }
+    return { near, sharp: Math.min(across, up) * near }
   }
   const poplar = await border('poplar', 1)
-  const maple = await border('maple', 1)
-  const young = await border('maple', 0.5)
+  const maple = await border('maple', 0.5)
+  const hemlock = await border('pine', 0.5)
   const shrub = await border('laurel', 1)
-  assert.ok(poplar.height > maple.height && maple.height > young.height)
-  assert.ok(poplar.near > maple.near && maple.near > young.near)
-  // Pixels of the picture for each metre at the same distance: one measure for every tree.
-  for (const tree of [poplar, young]) assert.ok(Math.abs(tree.sharp / maple.sharp - 1) < 0.02)
+  // The tallest keep them as far as the setting says and no further.
+  assert.ok(Math.abs(poplar.near - WOODS.laptop.middle) < 1)
+  assert.ok(maple.near < poplar.near * 0.8 && hemlock.near < poplar.near * 0.8)
+  // Pixels of the picture for each metre at the same distance: one measure for every kind.
+  assert.ok(Math.abs(hemlock.sharp / maple.sharp - 1) < 0.02)
   // Few boughs cost little, so a shrub keeps them twice as far.
   assert.ok(Math.abs(shrub.sharp / maple.sharp - 2) < 0.04)
 })

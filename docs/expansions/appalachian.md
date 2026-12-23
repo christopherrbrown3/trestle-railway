@@ -369,7 +369,7 @@ K1 held the whole forest to 65,000 triangles at every setting. That is what a ph
 | Auto on a laptop, desktop or tablet | 380,000 | 90 m | 145 m | 65 m |
 | Economy, a phone on Auto, and Auto at 0.85 or lower | 65,000 | none | 75 m | 22 m |
 
-The distances hold for a tree of common height and a lens of 40°. A longer lens carries them further in proportion. What decides is how sharp the picture of a plant still is. All pictures of a kind have the same number of pixels, so a tall poplar keeps its boughs further out and a young tree lets go of them sooner. Shrubs and saplings have so few boughs that they keep them twice as far as that.
+The distances hold for a full-grown tree and a lens of 40°. A longer lens carries them further in proportion. All pictures of a kind have the same number of pixels, so the picture of a young tree is sharp sooner, and the tree changes its levels nearer to the camera. Shrubs and saplings have so few boughs that they keep them twice as far as that.
 
 - **Three levels.** A whole tree has every limb and a card for each spray of leaves, 2,800–6,300 triangles. A tree of boughs has a card for each leafy branch, 680–960. Everything further off is one square, two triangles, that shows a picture of the whole tree with its depth, so crowns still meet and shade one another. A tree that changes level in view crosses over pixel by pixel within a third of a second. One that comes into view, or a camera that jumps, finds the right level at once.
 - **Where they change.** Boughs end at 145 m, not further out, because there the pictures look better: every leaf of the tree was in front of the camera that took them, and boughs of 128 pixels show as flat pads. Much nearer than that, a picture comes apart into its layers.
