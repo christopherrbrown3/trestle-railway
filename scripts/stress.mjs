@@ -931,7 +931,7 @@ try {
       }
     }
     await after(4000)
-    const base = await sample('churn-start')
+    const base = await sample('churn-start', { collect: true })
     for (let i = 0; i < cycles; i++) {
       const [id, name] = tables[i % tables.length]
       await openLayout(id, name)
@@ -947,9 +947,10 @@ try {
         break
       }
     }
-    await openCard('[data-choice=builtin][data-id="lichtensee"]', 'Lichtensee')
+    // Compare like with like: finish on the layout the warm-up finished on.
+    await openLayout(...tables.at(-1))
     await after(4000)
-    const end = await sample('churn-end')
+    const end = await sample('churn-end', { collect: true })
     const grew = Object.fromEntries(Object.keys(base.gl).map((k) => [k, end.gl[k] - base.gl[k]]))
     ok(
       Math.abs(grew.textures) <= 8 && Math.abs(grew.buffers) <= 40 && Math.abs(grew.programs) <= 6,
