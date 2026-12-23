@@ -29,6 +29,7 @@ import { clamp, max, mix, smooth } from '../world/math.ts'
 import type { Layout } from '../world/types.ts'
 import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
+import { Dressing } from './dressing.ts'
 import { structures } from './engineering.ts'
 import { forest, grass } from './forest.ts'
 import { Lamplight } from './lamplight.ts'
@@ -100,6 +101,7 @@ class Table {
   readonly layout: Layout
   readonly root = new Group()
   readonly earth: ReturnType<typeof topography>
+  readonly dressing?: Dressing
   readonly rails: Group
   readonly alignment: string
   readonly weather: Weather
@@ -118,10 +120,15 @@ class Table {
     const winter = layout.land === 'winter'
     if (previous && this.field.heights === previous.field.heights) {
       this.earth = previous.earth
+      this.dressing = previous.dressing
     } else {
       this.earth = topography(this.field, maps)
-      this.earth.group.add(structures(this.field, this.graph, maps))
-      grass(this.field, this.earth.group)
+      const appalachian = layout.land === 'appalachian'
+      const ground = appalachian ? this.earth.surface.material : undefined
+      const built = structures(this.field, this.graph, maps, ground)
+      this.earth.group.add(built)
+      if (appalachian) this.dressing = new Dressing(this.field, this.graph, this.earth, built, maps)
+      else grass(this.field, this.earth.group)
       this.root.add(this.earth.group)
     }
     this.alignment = JSON.stringify([
@@ -159,6 +166,7 @@ class Table {
   // borrowed groups on the live table until the replacement actually commits.
   install() {
     this.earth.shade(this.field)
+    this.dressing?.follow(this.field)
     this.root.add(this.earth.group, this.rails, this.village.root)
   }
   async load() {
@@ -174,7 +182,11 @@ class Table {
         return car
       }),
     )
-    const ready = await Promise.allSettled([this.village.ready, ...requests.flat()])
+    const ready = await Promise.allSettled([
+      this.village.ready,
+      this.dressing?.ready,
+      ...requests.flat(),
+    ])
     const problem = ready.find((x) => x.status === 'rejected')
     if (problem) {
       for (const car of loaded) car.dispose()
@@ -527,6 +539,8 @@ export class Railway {
         cars.map(({ kind, body }) => ({ kind, body, driven: train.id === this.active })),
       )
     }
+    const lines = this.film.renderer.domElement.height
+    this.table.dressing?.frame(this.seconds, lines, this.film.quality === 'economy' ? 0.6 : 1)
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {

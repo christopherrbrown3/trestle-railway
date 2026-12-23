@@ -22,6 +22,7 @@ import {
   UniformsUtils,
   Vector3,
   Vector4,
+  type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
@@ -29,6 +30,7 @@ import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/mat
 import type { Kind } from '../world/types.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
+import { Scatter } from './scatter.ts'
 
 function soil(maps: Maps, winter: boolean) {
   const mat = material({ roughness: 0.98, vertexColors: true })
@@ -221,9 +223,15 @@ function hollowGround(maps: Maps, seed: number) {
   const beds = strataMap(strata(seed))
   const seam = new Vector4()
   const mat = material({ roughness: 0.98, vertexColors: true })
-  mat.customProgramCacheKey = () => 'turf-appalachian'
+  // The same ground on the models that lie in it: ledges, fallen blocks and rubble. They read
+  // the beds by where they lie, so every ledge continues the strata painted behind it. Their
+  // vertex colours are data: the light that reaches the stone, how readily litter settles there,
+  // the kind (1 a ledge, a half dressed masonry, 0 anything loose) and a number for each stone.
+  const laid = material({ roughness: 0.98, vertexColors: true })
+  laid.defines = { ...laid.defines, LAID: '' }
+  mat.customProgramCacheKey = laid.customProgramCacheKey = () => 'turf-appalachian'
   mat.addEventListener('dispose', () => beds.dispose())
-  mat.onBeforeCompile = (program) => {
+  mat.onBeforeCompile = laid.onBeforeCompile = (program: WebGLProgramParametersWithUniforms) => {
     Object.assign(program.uniforms, {
       stone: { value: maps.rock },
       stoneN: { value: maps['rock-n'] },
@@ -235,14 +243,28 @@ function hollowGround(maps: Maps, seed: number) {
     })
     program.vertexShader =
       `
-  attribute float pavement; varying float paved; attribute vec3 ground; attribute vec2 duff;
-  varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  varying float paved; varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  #ifdef LAID
+   varying vec3 inset;
+  #else
+   attribute float pavement; attribute vec3 ground; attribute vec2 duff;
+  #endif
   ` +
       program.vertexShader.replace(
         '#include <begin_vertex>',
         `
     #include <begin_vertex>
-    localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
+    #ifdef LAID
+     mat3 lie=mat3(instanceMatrix);
+     localPosition=(instanceMatrix*vec4(position,1.)).xyz;
+     gradient=normalize(lie*(normal/vec3(dot(lie[0],lie[0]),dot(lie[1],lie[1]),dot(lie[2],lie[2]))));
+     mask=vec3(.5,0.,0.); paved=0.; litter=vec2(.62,0.);
+     // How far in from its face, how far the next bed stands back, and a number of its own.
+     inset=vec3(-position.z*length(lie[2]),length(lie[2])-.5,
+      abs(color.b-.5)<.1?color.a:fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453));
+    #else
+     localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
+    #endif
   `,
       )
     program.fragmentShader =
@@ -250,6 +272,9 @@ function hollowGround(maps: Maps, seed: number) {
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
    varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
    uniform vec4 seam;
+   #ifdef LAID
+    varying vec3 inset;
+   #endif
    // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
    // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
    // than hashed noise on a phone.
@@ -278,12 +303,16 @@ function hollowGround(maps: Maps, seed: number) {
     // Open ground on a worked hillside: dead grass and tawny broomsedge in drifts, worn through
     // to earth here and there. It greens only in damp hollows, and never into a lawn.
     float swathe=broad.r+(scrub.r-.55)*.7+(fine.r-.55)*.35;
-    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xb18a52)},smoothstep(.44,.68,swathe));
-    sod=mix(sod,${rgb(0x6f7a3a)},smoothstep(.6,.86,broad.g+mask.x*.12+(scrub.b-.5)*.3)*.45);
+    vec3 sod=mix(${rgb(0x9a8a4f)},${rgb(0xb18a52)},smoothstep(.38,.64,swathe));
+    sod=mix(sod,${rgb(0x6f7a3a)},smoothstep(.6,.86,broad.g+mask.x*.12+(scrub.b-.5)*.3)*.34);
     float worn=smoothstep(.6,.8,scrub.g*.6+fine.g*.45+(ragged-.5)*.3);
     float blades=clamp(.34+.66*grain+(ragged-.55)*.5,.3,1.7);
     sod*=blades;
     sod=mix(sod,${rgb(0x7b6243)}*(.6+.45*patchy),worn*.62);
+    // Where the modelled sward stands near the camera (src/view/undergrowth.ts), this is the
+    // thatch in the shade at its foot.
+    float thatch=1.-smoothstep(48.,108.,length(vViewPosition));
+    sod*=1.-.36*thatch;
     // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
     // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
     // thins, so a tree never leaves a disc. Where no crown stands there is none.
@@ -323,6 +352,13 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 rockTex=texture2D(stone,tx).rgb*wh.x+texture2D(stone,ty).rgb*wh.y+texture2D(stone,tz).rgb*wh.z;
     float detail=dot(rockTex,${LUMA})/.073;
     float stoneWeight=1.-smoothstep(.7,.86,g.y+(scrub.g-.55)*.42);
+    #ifdef LAID
+     // Close by, the grain of the stone. Litter and moss settle where the ledge shelters them,
+     // toward the back of the bench and never on its lip.
+     float grit4=dot(texture2D(stone,tx*5.3).rgb*wh.x+texture2D(stone,ty*5.3).rgb*wh.y+texture2D(stone,tz*5.3).rgb*wh.z,${LUMA})/.073;
+     detail*=mix(1.,grit4,.62*near);
+     stoneWeight=1.-smoothstep(.34,.72,vColor.g+(scrub.g-.55)*.8+(ragged-.55)*.7+(grit4-1.)*.25);
+    #endif
     // Rock costs work only where rock shows, which on a forested board is a small share of it.
     vec3 sand=soilTone;
     float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
@@ -339,7 +375,9 @@ function hollowGround(maps: Maps, seed: number) {
       vec4 bed=textureLod(beds,vec2(u,.5),0.);
       // Each bed's own identity, unfiltered, so its joints never flicker where two beds meet.
       float id=texelFetch(beds,ivec2(clamp(u*${STRATA.size}.,0.,${STRATA.size - 1}.),0),0).r;
-      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.3,.62,swell(vec3(p.x,id*97.,p.z),.07));
+      // It opens and closes along the face, and from far off the partings merge into the stone.
+      float open=swell(vec3(p.x,id*97.,p.z),.07)*.55+swell(vec3(p.z,id*31.,p.x),.23)*.45;
+      float gap=mix(.3,1.,fract(id*71.3))*smoothstep(.36,.62,open)*mix(1.,.38,smoothstep(120.,420.,length(vViewPosition)));
       tilt=(bed.b*2.-1.)*mix(.35,1.,gap);
       sand=mix(${rgb(0xc2a57a)},${rgb(0xa88760)},smoothstep(.13,.85,bed.r));
       sand=mix(sand,${rgb(0x9a6a45)},smoothstep(.86,.97,bed.r)*.8);
@@ -353,6 +391,10 @@ function hollowGround(maps: Maps, seed: number) {
       vec2 seams=min(fract(cells),1.-fract(cells))*spacing;
       vec2 joints=1.-smoothstep(.01,.045,seams);
       present=(1.-bed.g)*step(.38,fract(id*31.7));
+      #ifdef LAID
+       // A modelled ledge has real joints, a real lip and a real shadow under it.
+       present=0.; tilt=0.; gap*=.25;
+      #endif
       joint=mix(joints.x,joints.y,side)*present;
       // Neighbouring blocks stand a little proud or back of each other and weather differently.
       vec2 blocks=floor(cells);
@@ -373,6 +415,18 @@ function hollowGround(maps: Maps, seed: number) {
       // Moss and leaf litter collect on the ledges.
       float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
       sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+      #ifdef LAID
+       // Masonry came from one good bed of the quarry, whatever the hill behind it is made of.
+       float own=inset.z;
+       if(abs(vColor.b-.5)<.1)
+        sand=mix(${rgb(0xb89a70)},${rgb(0x8f7a5c)},fract(own*5.3))*mix(1.,detail,.6)*(.86+.28*broad.b);
+       // No two blocks have weathered alike: some have bleached, some rusted, some gone grey.
+       sand*=.8+.42*fract(own*7.3);
+       sand=mix(sand,vec3(dot(sand,${LUMA}))*vec3(1.02,1.,.95),.55*smoothstep(.55,.95,fract(own*3.7)));
+       sand=mix(sand,sand*vec3(1.12,.86,.62),.6*smoothstep(.7,1.,fract(own*11.9)));
+       // Lichen and soot blacken the brows that the rain runs over.
+       sand*=1.-.38*smoothstep(.5,.8,scrub.r+(grit4-1.)*.22)*(1.-.5*own);
+      #endif
     }
     vec3 layer=mix(soilTone,sand,stoneWeight);
 
@@ -396,6 +450,20 @@ function hollowGround(maps: Maps, seed: number) {
     layer=mix(layer,${rgb(0xa0704a)}*(.72+.36*patchy)*mix(.9,1.08,broad.r),lane*(1.-.9*mask.y));
     layer=mix(layer,${rgb(0x2b2826)}*(.8+.4*grain),clamp(litter.y*(.75+.5*scrub.g),0.,1.)*(1.-stoneWeight*.5));
     diffuseColor.rgb*=layer;
+    #ifdef LAID
+     // Joints and the crease under the next bed lie in shade.
+     float shade=mix(vColor.r,vColor.r*vColor.r,.5);
+     shade*=1.-.5*step(.9,vColor.b)*smoothstep(inset.y-.5,inset.y,inset.x)*smoothstep(.3,.7,g.y);
+     diffuseColor.rgb*=shade;
+    #endif
+  `,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `
+    #ifndef LAID
+     #include <color_fragment>
+    #endif
   `,
         )
         .replace(
@@ -426,12 +494,12 @@ function hollowGround(maps: Maps, seed: number) {
       float beside=dot(texture2D(sward,(st+vec2(pace.x,0.))*.215).rgb,${LUMA})/.13;
       float beyond=dot(texture2D(sward,(st+vec2(0.,pace.y))*.215).rgb,${LUMA})/.13;
       vec2 lean=vec2(beside,beyond)-grain;
-      normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*.42*soft*(1.-.35*fallen));
+      normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*mix(.42,.2,thatch)*soft*(1.-.35*fallen));
     }
   `,
         )
   }
-  return { material: mat, seam }
+  return { material: mat, laid, seam }
 }
 
 /** How far coal dust drifts from a tipple or a coal pile. */
@@ -504,12 +572,14 @@ const DRIFT = 3
  */
 function closeGaps(field: Field, data: Float32Array) {
   const { width, depth } = field.layout
-  const w = Math.floor(width / 2) + 1,
-    h = Math.floor(depth / 2) + 1
+  // Room past the rim for the litter to spread into, or it would stay heaped along the edge.
+  const w = Math.floor(width / 2) + 1 + 2 * DRIFT,
+    h = Math.floor(depth / 2) + 1 + 2 * DRIFT
   let grid = new Float32Array(w * h),
     next = new Float32Array(w * h)
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) grid[j * w + i] = data[(j * 2 * field.stride + i * 2) * 2]
+  for (let j = 0; j <= depth / 2; j++)
+    for (let i = 0; i <= width / 2; i++)
+      grid[(j + DRIFT) * w + i + DRIFT] = data[(j * 2 * field.stride + i * 2) * 2]
   const sweep = (pick: (a: number, b: number) => number, dx: number, dz: number) => {
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) {
@@ -530,10 +600,10 @@ function closeGaps(field: Field, data: Float32Array) {
   }
   for (let j = 0; j <= depth; j++) {
     for (let i = 0; i <= width; i++) {
-      const a = Math.min(w - 1, i >> 1),
-        b = Math.min(h - 1, j >> 1)
-      const c = Math.min(w - 1, (i + 1) >> 1),
-        d = Math.min(h - 1, (j + 1) >> 1)
+      const a = (i >> 1) + DRIFT,
+        b = (j >> 1) + DRIFT
+      const c = a + (i & 1),
+        d = b + (j & 1)
       const filled = (grid[b * w + a] + grid[b * w + c] + grid[d * w + a] + grid[d * w + c]) / 4
       const k = (j * field.stride + i) * 2
       data[k] = max(data[k], filled * 0.92)
@@ -672,6 +742,7 @@ export function topography(field: Field, maps: Maps) {
   let table: Object3D | null | undefined
   const siblings: Object3D[] = []
   const members: Object3D[] = []
+  let paint = 0
   /**
    * Appalachian ground follows what actually stands on it: litter under the crowns that are
    * drawn, and churn and a wet band wherever a bridge, rock or anything else meets the river.
@@ -683,9 +754,14 @@ export function topography(field: Field, maps: Maps) {
     table = root
     keep(root?.children, siblings)
     keep(group.children, members)
-    const others = root ? root.children.filter((c) => c !== group) : []
-    const built = group.children.filter((c) => !own.has(c))
-    if (duff) litter(ground, crowns(others), duff)
+    // Loose stone and undergrowth come and go with the camera and mean nothing to the ground.
+    const fixed = (c: Object3D) => !(c instanceof Scatter)
+    const others = root ? root.children.filter((c) => c !== group && fixed(c)) : []
+    const built = group.children.filter((c) => !own.has(c) && fixed(c))
+    if (duff) {
+      litter(ground, crowns(others), duff)
+      paint++
+    }
     stream?.follow(built, others, ground)
   }
   if (appalachian) surface.onBeforeRender = follow
@@ -705,7 +781,14 @@ export function topography(field: Field, maps: Maps) {
       hollow.seam.copy(seamAt(next))
     }
   }
-  return { group, waterMat, surface, shade, follow }
+  /** Counts the times the litter was laid, so what grows in it knows when to look again. */
+  const painted = () => paint
+  /** Tell the river which boulders stand in it. The meshes only show where, and are not drawn. */
+  function strew(stones: InstancedMesh[]) {
+    stream?.strew(stones, field)
+    table = undefined
+  }
+  return { group, waterMat, surface, shade, follow, painted, strew, laid: hollow?.laid }
 }
 
 /** Use the lake itself as the clipping plane. The dry vertices in the indexed
@@ -1000,8 +1083,8 @@ function river(maps: Maps) {
     vec3 through=exp(-sound*vec3(1.35,1.5,2.9));
     vec3 pool=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.15,1.5,sound));
     // The palette is as seen. The warm key light and the film's curve take a share of each
-    // channel, which this returns.
-    vec3 body=mix(pool*vec3(1.75,1.95,1.7),floorTone*vec3(1.35,1.35,1.15),through*.72);
+    // channel, which this returns to the shallows. The pools stay the darkest thing on the board.
+    vec3 body=mix(pool*mix(vec3(1.5,1.65,1.45),vec3(.84,.92,.86),smoothstep(.25,1.4,sound)),floorTone*vec3(1.25,1.25,1.05),through*.72);
     body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
     // White water: clumps of foam carried downstream and smeared a little along the current,
@@ -1022,7 +1105,8 @@ function river(maps: Maps) {
   })
 }
 
-type Waterline = { a: Vector3; b: Vector3; normal: Vector3 }[]
+/** `size` scales the white water a small stone raises. */
+type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number }[]
 /**
  * White water reaches this far beside and upstream of an obstacle, its wake stretches this
  * many times longer downstream, scour darkens the pool this close to the base, and the mask
@@ -1040,6 +1124,7 @@ class Churn {
   private box: Vector4
   private current: Float32Array
   private piers?: Waterline
+  private stones: Waterline = []
   /** The skin last replaced, which the frame being drawn may still hold. */
   private retired?: BufferGeometry
   private mat: ShaderMaterial
@@ -1073,13 +1158,17 @@ class Churn {
   follow(built: Object3D[], others: Object3D[], field: Field) {
     this.piers ??= waterline(built, field)
     const lines = [...this.piers, ...waterline(others, field)]
-    this.paint(lines)
+    this.paint([...lines, ...this.stones])
     // This runs while a frame is drawn, and that frame's list still holds the old skin. Freeing
     // it now would only make three upload it again, so it is freed at the next rebuild instead,
     // or with the river, when no frame can draw it.
     this.retired?.dispose()
     this.retired = this.band.geometry
     this.band.geometry = wetBand(lines)
+  }
+  /** Boulders that break the current. Their own material darkens them where they are wet. */
+  strew(stones: InstancedMesh[], field: Field) {
+    this.stones = waterline(stones, field).map((line) => ({ ...line, size: 0.42 }))
   }
   private paint(lines: Waterline) {
     const {
@@ -1094,8 +1183,8 @@ class Churn {
     const cell = this.box.z / w
     const churn = new Float32Array(w * h),
       scour = new Float32Array(w * h)
-    const reach = CHURN.reach * CHURN.wake
-    for (const { a, b } of lines) {
+    for (const { a, b, size = 1 } of lines) {
+      const reach = CHURN.reach * CHURN.wake * size
       const i0 = max(0, Math.floor((min(a.x, b.x) - reach - this.box.x) / cell)),
         i1 = min(w - 1, Math.ceil((max(a.x, b.x) + reach - this.box.x) / cell))
       const j0 = max(0, Math.floor((min(a.z, b.z) - reach - this.box.y) / cell)),
@@ -1117,8 +1206,8 @@ class Churn {
           const along = dx * fx + dz * fz,
             across = dz * fx - dx * fz
           const stretched = hypot(along > 0 ? along / CHURN.wake : along / 0.9, across)
-          churn[k] = max(churn[k], (1 - clamp(stretched / CHURN.reach)) ** 1.5)
-          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / CHURN.scour)) ** 2)
+          churn[k] = max(churn[k], (1 - clamp(stretched / (CHURN.reach * size))) ** 1.5)
+          scour[k] = max(scour[k], (1 - clamp(hypot(dx, dz) / (CHURN.scour * size))) ** 2)
         }
       }
     }
