@@ -54,6 +54,21 @@ function sameOriginBasis(): Plugin {
   }
 }
 
+/**
+ * A shader is a string, so the minifier leaves the notes inside it in the download: about 5 KiB of
+ * gzipped script. Lines that hold nothing but a // note go before the build sees them.
+ */
+function withoutNotes(): Plugin {
+  return {
+    name: 'trestle-notes',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (/[\\/]src[\\/][^?]*\.ts$/.test(id)) return code.replace(/^[ \t]*\/\/.*$/gm, '')
+    },
+  }
+}
+
 /** The decoders load only when a layout first shows packed stock, so keep them out of three's chunk. */
 const decoders =
   /three[\\/]examples[\\/]jsm[\\/](?:libs|math|utils[\\/]WorkerPool|loaders[\\/]KTX2Loader)/
@@ -63,7 +78,7 @@ export default defineConfig(() => {
   return {
     base: './',
     define: { __TRESTLE_BUILD__: JSON.stringify(info) },
-    plugins: [stamp(info), sameOriginBasis()],
+    plugins: [stamp(info), sameOriginBasis(), withoutNotes()],
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: 800,
