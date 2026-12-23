@@ -175,6 +175,82 @@ test('every gauge the cab reads turns a needle of its own at the full and middle
   }
 })
 
+test('the middle level prints every gauge in mph or psi, with a tick at each figure', async () => {
+  // Phones and Economy never draw the full level, so its engraved faces are no help there.
+  const figures: Record<keyof typeof SCALES, number[]> = {
+    Speedometer: [0, 20, 40, 60, 80, 100],
+    BoilerGauge: [0, 100, 200, 300, 400],
+    BrakeGauge: [0, 40, 80, 120, 160],
+    AirGauge: [0, 40, 80, 120, 160],
+  }
+  const luminance = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  for (const kind of ['northern', 'widecab'] as const) {
+    const base = await stockFile(`${kind}.glb`)
+    base.updateMatrixWorld(true)
+    const face = base.getObjectByName('Body_Instruments_Mid')
+    assert.ok(face instanceof Mesh, `${kind} has no dial faces at the middle level`)
+    const { position, color } = face.geometry.attributes
+    for (const name of Object.keys(SCALES) as (keyof typeof SCALES)[]) {
+      const pivot = base.getObjectByName(name)
+      if (!pivot) continue
+      const needle = pivot.getObjectByName(`${name}_Instruments_Mid`) as Mesh
+      needle.geometry.computeBoundingBox()
+      // The needle is 0.826 of the dial's radius long.
+      const radius = (needle.geometry.boundingBox?.max.y ?? 0) / 0.826
+      const paint: { angle: number; out: number; y: number; light: number }[] = []
+      for (let i = 0; i < position.count; i++) {
+        const p = pivot.worldToLocal(
+          face.localToWorld(new Vector3().fromBufferAttribute(position, i)),
+        )
+        const out = Math.hypot(p.x, p.y) / radius
+        if (out > 0.97 || Math.abs(p.z) > 0.03) continue
+        const light = luminance([color.getX(i), color.getY(i), color.getZ(i)])
+        paint.push({ angle: Math.atan2(-p.x, p.y), out, y: p.y / radius, light })
+      }
+      const ground = Math.min(...paint.map((v) => v.light))
+      const ink = paint.filter((v) => (v.light + 0.05) / (ground + 0.05) > 4.5)
+      const about = (v: { angle: number }, angle: number, within: number) =>
+        Math.abs(Math.atan2(Math.sin(v.angle - angle), Math.cos(v.angle - angle))) < within
+      for (const value of figures[name]) {
+        const at = `${kind} ${name} at ${value}`
+        const angle = dial(value / SCALES[name])
+        // The needle points along the tick when it reads the figure beside it.
+        const tick = ink.filter((v) => v.out > 0.68 && about(v, angle, 0.05))
+        assert.ok(tick.length >= 4, `${at} has no tick`)
+        // A nought alone takes eight strokes of four corners.
+        const figure = ink.filter((v) => v.out > 0.25 && v.out < 0.72 && about(v, angle, 0.6))
+        assert.ok(figure.length >= 32, `${at} has no figure`)
+      }
+      // A phone 390 px wide needs figures this tall against the dial.
+      const nought = ink.filter((v) => v.out > 0.3 && v.out < 0.75 && about(v, dial(0), 0.3))
+      const heights = nought.map((v) => v.y)
+      const height = Math.max(...heights) - Math.min(...heights)
+      assert.ok(height >= 0.19 && height < 0.28, `${kind} ${name} has figures ${height} tall`)
+      // Auto may draw a phone at one pixel to a CSS pixel with no multisampling, where strokes
+      // much thinner than this fall between the pixels.
+      const at = (i: number) =>
+        pivot.worldToLocal(face.localToWorld(new Vector3().fromBufferAttribute(position, i)))
+      const { index } = face.geometry
+      assert.ok(index)
+      const strokes: number[] = []
+      for (let i = 0; i < index.count; i += 3) {
+        const corners = [0, 1, 2].map((j) => at(index.getX(i + j)))
+        const far = corners.map((p) => Math.hypot(p.x, p.y) / radius)
+        if (Math.min(...far) < 0.3 || Math.max(...far) > 0.75) continue
+        if (corners.some((p) => Math.abs(p.z) > 0.03)) continue
+        const sides = corners.map((p, j) => p.distanceTo(corners[(j + 1) % 3]))
+        const [a, b, c] = corners
+        const area = b.clone().sub(a).cross(c.clone().sub(a)).length()
+        strokes.push(area / Math.max(...sides) / radius)
+      }
+      assert.ok(strokes.length > 100 && Math.min(...strokes) > 0.03, `${kind} ${name} is too fine`)
+      // The unit sits under the hub, in the gap below the scale.
+      const unit = ink.filter((v) => v.y < -0.53 && about(v, Math.PI, 0.5))
+      assert.ok(unit.length >= 40, `${kind} ${name} does not name its unit`)
+    }
+  }
+})
+
 test('the levers and the water glass follow the controls', async () => {
   const source = await stockFile('northern.glb')
   const rest = source.getObjectByName('Body') as Object3D

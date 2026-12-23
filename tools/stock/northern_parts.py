@@ -57,7 +57,8 @@ def simplify_fittings():
         groups = {"Alloy":"Satin"}
     else:
         # Keep the moving needles, water level, controls and all axles working.
-        groups = {"Alloy":"Satin","DialGlass":"Glass","Instruments":"Interior"}
+        # The lining joins the dials, which their panel lamps light by day as well.
+        groups = {"Alloy":"Satin","DialGlass":"Glass","Interior":"Instruments"}
     for source,target in groups.items():
         detail = body.pop(source)
         batch = body[target]
