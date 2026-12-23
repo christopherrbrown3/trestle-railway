@@ -1347,8 +1347,10 @@ export class Editor {
       lift: restingLift(game.layout, kind, px, pz, game.field),
       seed: 1,
     }
-    const problem = siteProblem(game.layout, game.field, piece)
     const spec: NewPiece = { kind, x: px, z: pz, yaw: this.yaw }
+    // Preview and commit face a depot by the same rule: automatically, and
+    // only while the player has set no yaw of their own.
+    const problem = siteProblem(game.layout, game.field, piece, spec.yaw === undefined)
     this.preview = {
       marks: this.box(piece, problem ? 'bad' : 'ok'),
       label: {
