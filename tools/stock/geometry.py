@@ -53,6 +53,9 @@ class Part:
         self.pivot = Vector(pivot)
         self.parent = parent
         self.basis = None
+        # Parts of different swings pass each other in motion, so they take no baked shade
+        # from one another in the pose they rest in.
+        self.swing = None
         self.batches = {}
 
 

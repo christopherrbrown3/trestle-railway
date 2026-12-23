@@ -196,6 +196,21 @@ export const RIG: Readonly<Record<Vehicle, Rig>> = {
       'ExpansionLinkLEnd',
       'ExpansionLinkRDie',
       'ExpansionLinkLDie',
+      'ReverseYoke',
+      'ReverseYokeHanger',
+      'ReverseYokeEnd',
+      'ReachRod',
+      'ReachRodEnd',
+      'SwingLinkR',
+      'SwingLinkL',
+      'SwingLinkREnd',
+      'SwingLinkLEnd',
+      'BellCrankR',
+      'BellCrankL',
+      'BellCrankRIn',
+      'BellCrankLIn',
+      'BellCrankREnd',
+      'BellCrankLEnd',
       'RadiusRodR',
       'RadiusRodL',
       'RadiusRodREnd',
@@ -204,6 +219,14 @@ export const RIG: Readonly<Record<Vehicle, Rig>> = {
       'CombinationLeverL',
       'CombinationLeverREnd',
       'CombinationLeverLEnd',
+      'CombinationLeverRPin',
+      'CombinationLeverLPin',
+      'ValveStemR',
+      'ValveStemL',
+      'UnionLinkR',
+      'UnionLinkL',
+      'UnionLinkREnd',
+      'UnionLinkLEnd',
     ],
     markers: [
       'Eye',
@@ -257,7 +280,7 @@ export const RIG: Readonly<Record<Vehicle, Rig>> = {
     ],
     budgets: {
       full: { triangles: 300_000, drawCalls: 96 },
-      middle: { triangles: 45_000, drawCalls: 40 },
+      middle: { triangles: 46_000, drawCalls: 42 },
       far: { triangles: 10_000, drawCalls: 16 },
     },
     bytes: { base: 1.8, detail: 5.75 },
@@ -598,6 +621,10 @@ export function standin(kind: Vehicle): Group {
         'RadiusRod',
         'EccentricRod',
         'CombinationLever',
+        'SwingLink',
+        'BellCrank',
+        'ValveStem',
+        'UnionLink',
       ])
         placed.add(`${part}${side}`)
       for (const part of [
@@ -606,12 +633,22 @@ export function standin(kind: Vehicle): Group {
         'ExpansionLink',
         'RadiusRod',
         'CombinationLever',
+        'SwingLink',
+        'BellCrank',
+        'UnionLink',
       ])
         placed.add(`${part}${side}End`)
       placed.add(`ExpansionLink${side}Die`)
+      placed.add(`BellCrank${side}In`)
+      placed.add(`CombinationLever${side}Pin`)
       placed.add(`Crank${side}`)
       placed.add(`Eccentric${side}`)
     }
+    for (const name of ['ReverseYoke', 'ReachRod']) {
+      placed.add(name)
+      placed.add(`${name}End`)
+    }
+    placed.add('ReverseYokeHanger')
   }
 
   // The body box stands on the rails between the pivots.
@@ -682,6 +719,24 @@ export function standin(kind: Vehicle): Group {
       pivot.add(mesh(`${name}_Alloy`, new BoxGeometry(w, h, d), 'Alloy', 0, 0, 0))
       body.add(pivot)
     }
+    /** A marker in the frame of the part it rides on. */
+    const joint = (part: string, name: string, x: number, y: number) => {
+      at(nodes, name).position.set(x, y, 0)
+      at(nodes, part).add(at(nodes, name))
+    }
+    // The two yokes and reach rods turn together, each pair as one centre-line part.
+    for (const [name, x, y] of [
+      ['ReverseYoke', 2.6, 1.3],
+      ['ReachRod', 2.6, 2],
+    ] as const) {
+      const pivot = at(nodes, name)
+      pivot.position.set(x, y, 0)
+      pivot.add(mesh(`${name}_Chassis`, new BoxGeometry(0.1, 0.1, 2.8), 'Chassis', 0, 0, 0))
+      body.add(pivot)
+    }
+    joint('ReverseYoke', 'ReverseYokeHanger', 0, 0.4)
+    joint('ReverseYoke', 'ReverseYokeEnd', 0, 0.7)
+    joint('ReachRod', 'ReachRodEnd', -6, 0)
     for (const side of ['R', 'L'] as const) {
       const z = side === 'R' ? 1.1 : -1.1
       const zz = side === 'R' ? 1.33 : -1.33
@@ -700,6 +755,15 @@ export function standin(kind: Vehicle): Group {
       rod(`RadiusRod${side}`, 2.6, 1.6, zz, 2.5, 0.1, 0.1)
       rod(`EccentricRod${side}`, 1.4, 1.07, zz, 1.6, 0.1, 0.1)
       rod(`CombinationLever${side}`, 5.1, 1.7, zz, 0.1, 1.0, 0.1)
+      rod(`SwingLink${side}`, 2.6, 1.7, zz, 0.1, 0.4, 0.1)
+      rod(`BellCrank${side}`, 3, 1.9, zz, 0.4, 0.4, 0.1)
+      rod(`ValveStem${side}`, 5.1, 1.6, zz, 0.5, 0.1, 0.1)
+      rod(`UnionLink${side}`, first.position.x + 1.9, DRIVERS.radius, zz, 0.6, 0.1, 0.1)
+      joint(`BellCrank${side}`, `BellCrank${side}In`, -0.4, -0.2)
+      joint(`BellCrank${side}`, `BellCrank${side}End`, 0, -0.5)
+      joint(`SwingLink${side}`, `SwingLink${side}End`, 0, -0.4)
+      joint(`UnionLink${side}`, `UnionLink${side}End`, 0.6, -0.1)
+      joint(`CombinationLever${side}`, `CombinationLever${side}Pin`, 0, -0.16)
       for (const part of [
         'MainRod',
         'EccentricRod',
@@ -711,7 +775,7 @@ export function standin(kind: Vehicle): Group {
         end.position.set(0.3, -0.2, 0)
         at(nodes, `${part}${side}`).add(end)
       }
-      at(nodes, `ExpansionLink${side}Die`).position.set(0, 0, 0)
+      at(nodes, `ExpansionLink${side}Die`).position.set(0.2, -0.13, 0)
       at(nodes, `ExpansionLink${side}`).add(at(nodes, `ExpansionLink${side}Die`))
       const crank = at(nodes, `Crank${side}`)
       crank.position.set(0.4, 0, z)
