@@ -238,11 +238,10 @@ export class Scatter extends LOD {
         // Nothing asks where a slot is: the cells are culled, never the batch.
         geometry.boundingSphere = new Sphere(new Vector3(), Infinity)
         const mesh = new InstancedMesh(geometry, material, 0)
-        mesh.instanceMatrix = new InterleavedBufferAttribute(
-          this.shared as never,
-          16,
-          start * 16,
-        ) as never
+        // The renderer frees the shared rows with the first of these meshes to go. A view of them
+        // holds nothing of its own, but a mesh asks its matrices to go too.
+        const rows = new InterleavedBufferAttribute(this.shared as never, 16, start * 16)
+        mesh.instanceMatrix = Object.assign(rows, { dispose() {} }) as never
         mesh.name = model.name + LEVELS[i]
         mesh.frustumCulled = false
         mesh.visible = false

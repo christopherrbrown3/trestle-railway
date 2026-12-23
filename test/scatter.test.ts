@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   BufferAttribute,
   BufferGeometry,
+  Group,
   type InstancedMesh,
   type InterleavedBufferAttribute,
   Matrix4,
@@ -12,6 +13,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three'
+import { release } from '../src/view/parts.ts'
 import { Heap, pack, Scatter, type Scattering } from '../src/view/scatter.ts'
 
 /** A triangle standing in for a model: enough to follow where its vertices go. */
@@ -274,4 +276,18 @@ test('smaller things are worked out only within their own short reach', () => {
   scatter.update(camera())
   assert.deepEqual(drawn(scatter), [1, 0, 1])
   assert.ok(close.length > 0 && close.length <= 16)
+})
+
+test('a table that leaves takes its scatter with it', () => {
+  const { scatter } = field({}, [[0, -5]])
+  scatter.update(camera())
+  const gone: string[] = []
+  for (const mesh of scatter.children as InstancedMesh[]) {
+    mesh.addEventListener('dispose', () => gone.push(mesh.name))
+    mesh.geometry.addEventListener('dispose', () => gone.push(`${mesh.name} geometry`))
+  }
+  const table = new Group().add(scatter)
+  release(table)
+  const names = ['Tuft', 'Tuft_Mid', 'Tuft_Far']
+  assert.deepEqual(gone.sort(), [...names, ...names.map((n) => `${n} geometry`)].sort())
 })
