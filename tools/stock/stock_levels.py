@@ -79,7 +79,8 @@ class Export:
         for parent,finish,index in self.draws:
             if finish=="Chassis":
                 z = self.rig[parent][1].get("translation",(0,0,0))[2]
-                if z!=0 or not parent.startswith(("Body","Driver","Front","Rear","Pilot","Trailing")):
+                if z!=0 or not parent.startswith(("Body","Driver","Front","Rear","Pilot","Trailing",
+                                                         "ReverseYoke","ReachRod")):
                     raise ValueError(f"Chassis attached to {parent} at z={z}")
         calls = len(self.draws)
         print(f"{path.name} {path.parent.name}: {triangles:,} triangles, {calls} draws")
