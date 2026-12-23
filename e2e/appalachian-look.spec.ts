@@ -92,6 +92,7 @@ const afterDark = (page: Page) =>
         table: { root: { children: Thing[] }; earth: { group: Thing }; village: { root: Thing } }
         setQuality(quality: string): void
         draw(dt: number): void
+        closed: boolean
         time: number
         hour: number
         paused: boolean
@@ -112,6 +113,9 @@ const afterDark = (page: Page) =>
       const { camera } = game
       const canvas = document.querySelector('canvas') as HTMLCanvasElement
       const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
+      // The page stops drawing. Only the pictures read below are drawn, since each takes a software
+      // renderer several seconds.
+      game.closed = true
       await game.replace(layout, true)
       game.paused = true
       game.time = game.hour = 1.85
@@ -130,8 +134,8 @@ const afterDark = (page: Page) =>
         camera.updateMatrixWorld()
       }
       const read = async () => {
-        // A software renderer skips a picture while it is still busy with the last one, so draw until
-        // one goes through and read it before the page shows it.
+        // The test build skips a picture while the last one is still being drawn, so ask until one
+        // goes through and read it before the page shows it.
         for (;;) {
           const { drawn } = canvas.dataset
           game.draw(0)
