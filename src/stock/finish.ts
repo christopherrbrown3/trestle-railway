@@ -7,6 +7,26 @@ export const firelight = (): Firelight => ({
   firelight: { value: new Color(0, 0, 0) },
 })
 type Warp = { value: Vector3 }
+type Pose = { value: Float32Array }
+
+/** The most moving parts one vehicle file may have. The Northern's full level has 43. */
+export const MAX_PARTS = 48
+/** Every part where the file has it. */
+const AT_REST = new Float32Array(MAX_PARTS * 8)
+for (let i = 3; i < AT_REST.length; i += 4) AT_REST[i] = 1
+
+/**
+ * How a bundled car's vertices follow their pivots (see `bundle.ts`): `rig` names the part, and
+ * `pose` holds its rotation, its place and its stretch along y, in the frame of the body.
+ */
+const RIG_PARS = /* glsl */ `#include <common>
+attribute float rig;
+uniform vec4 pose[${MAX_PARTS * 2}];
+uniform vec3 gaugeWarp;
+vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }`
+const RIG_VERTEX = /* glsl */ `
+transformed.y *= pose[part + 1].w;
+transformed = spin(pose[part], transformed) + pose[part + 1].xyz;`
 
 /** Inside the built gauge z stretches, beyond it everything moves out rigidly (plan 2.5). */
 const WARP_VERTEX = /* glsl */ `#include <begin_vertex>
@@ -25,6 +45,19 @@ export function warpChassis(this: Material, shader: WebGLProgramParametersWithUn
     .replace('#include <begin_vertex>', WARP_VERTEX)
 }
 
+/** The shadow of a whole bundled car. Only its running gear, marked by `GEAR`, is warped. */
+export function shadowRig(this: Material, shader: WebGLProgramParametersWithUniforms) {
+  shader.uniforms.gaugeWarp = this.userData.gaugeWarp
+  shader.uniforms.pose = this.userData.pose
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', RIG_PARS).replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+if (rig >= 64.) {${WARP_VERTEX.replace('#include <begin_vertex>', '')}
+}
+int part = 2 * int(mod(rig, 64.) + .5);${RIG_VERTEX}`,
+  )
+}
+
 /** The ballast under the ashpan, below the `FireboxGlow` marker, where its light lands. */
 const BED = 1.15
 /** A car with no fire is never lit by one, and a part that is not running gear keeps its shape. */
@@ -39,25 +72,36 @@ type Needs = {
   gaugeWarp?: Warp
   /** Whether it glows through its own paint, so white figures light up on a black dial. */
   through?: boolean
+  /** Where the parts of a bundled car are. */
+  pose?: Pose
 }
 
-const dressed = new WeakMap<Material, Firelight & { gaugeWarp: Warp; through: { value: number } }>()
+const dressed = new WeakMap<
+  Material,
+  Firelight & { gaugeWarp: Warp; through: { value: number }; pose: Pose }
+>()
 
 /**
- * The one patch of the American finishes. It warps the running gear to the rails, glows a
+ * The one patch of the American finishes. It moves each part with its pivot, warps the running gear to the rails, glows a
  * cab's dials and lining through their own colours, and lights a steam engine from its fire:
  * straight from the ashpan onto what faces it, and back up from the glowing ballast onto the
  * wheels, rods and skirts. The light is part of the finish, so it adds none to the scene
  * (plan 4.3) and works in Economy.
  *
- * It is one function for all three uses, because three.js compiles a program for each
+ * It is one function for every use, because three.js compiles a program for each
  * function and each set of maps, and a layout may hold few (plan 5.2).
  */
 function american(this: Material, shader: WebGLProgramParametersWithUniforms) {
   Object.assign(shader.uniforms, dressed.get(this))
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 gaugeWarp;')
-    .replace('#include <begin_vertex>', WARP_VERTEX)
+    .replace('#include <common>', RIG_PARS)
+    .replace(
+      '#include <beginnormal_vertex>',
+      `#include <beginnormal_vertex>
+int part = 2 * int(mod(rig, 64.) + .5);
+objectNormal = spin(pose[part], objectNormal);`,
+    )
+    .replace('#include <begin_vertex>', WARP_VERTEX + RIG_VERTEX)
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <common>',
@@ -83,8 +127,8 @@ function american(this: Material, shader: WebGLProgramParametersWithUniforms) {
 /** Dress a finish of the American stock in the patch, once. */
 export function dress(material: Material, needs: Needs = {}) {
   if (dressed.has(material)) return
-  const { fire = UNLIT, gaugeWarp = STILL, through = false } = needs
-  dressed.set(material, { ...fire, gaugeWarp, through: { value: through ? 1 : 0 } })
+  const { fire = UNLIT, gaugeWarp = STILL, through = false, pose = { value: AT_REST } } = needs
+  dressed.set(material, { ...fire, gaugeWarp, pose, through: { value: through ? 1 : 0 } })
   material.onBeforeCompile = american
   material.needsUpdate = true
 }

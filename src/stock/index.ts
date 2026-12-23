@@ -15,8 +15,9 @@ import {
   Vector3,
 } from 'three'
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
+import { Bundle, bundle, Rigging } from './bundle.ts'
 import { AmericanCab, FIRELIT } from './cab.ts'
-import { dress, type Firelight, firelight, warpChassis } from './finish.ts'
+import { dress, type Firelight, firelight, shadowRig, warpChassis } from './finish.ts'
 import { gltf } from './loader.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
@@ -32,6 +33,7 @@ type Pivot = { position: Point; tangent: Point }
 type Source = {
   model: string
   asset: Promise<Group>
+  merge: (scene: Group) => Group
   references: number
   cars: Set<VehicleModel>
   /** Settles once the detail file has arrived or failed, if it was ever asked for. */
@@ -48,11 +50,13 @@ let fetching = false
 export async function loadVehicle(kind: Vehicle): Promise<VehicleModel> {
   // A vehicle that shares another's model, such as the empty hopper, loads that file.
   const model = STOCK[kind].model ?? kind
+  // The American stock draws each finish of a car once. The five Swiss models stay as they are.
+  const merge = (scene: Group) => (STOCK[kind].gauge === 'standard' ? bundle(scene) : scene)
   let entry = sources.get(model)
   if (!entry) {
     const url = `${import.meta.env.BASE_URL}stock/${model}.glb`
-    const asset = gltf.loadAsync(url).then(({ scene }) => scene)
-    entry = { model, asset, references: 0, cars: new Set() }
+    const asset = gltf.loadAsync(url).then(({ scene }) => merge(scene))
+    entry = { model, asset, merge, references: 0, cars: new Set() }
     sources.set(model, entry)
   }
   const source = entry
@@ -113,7 +117,7 @@ export function fetchDetail(car: VehicleModel) {
       // The last car of this model left while its detail file was on the way.
       if (sources.get(source.model) !== source) return disposeSource(scene)
       // Validate the whole graft before any car takes it, so no car switches part by part.
-      const pivots = graftable(base, scene)
+      const pivots = graftable(base, source.merge(scene))
       if (pivots) throw new Error(`${pivots} has no pivot in ${source.model}.glb`)
       source.full = scene
       upgrade(base, scene)
@@ -203,13 +207,14 @@ function upgrade(base: Group, detail: Group) {
   for (const texture of replaced) texture.dispose()
 }
 
-/** The name of the first detail mesh whose pivot the base file lacks, if any. */
+/** The first pivot a detail mesh hangs from or rides that the base file lacks, if any. */
 function graftable(base: Object3D, detail: Group) {
   let missing: string | undefined
   detail.traverse((item) => {
     if (missing || !(item instanceof Mesh)) return
-    const pivot = item.parent?.name
-    if (!pivot || !base.getObjectByName(pivot)) missing = item.name
+    const pivots = item instanceof Bundle ? item.details.parts : []
+    for (const pivot of [item.parent?.name ?? '', ...pivots])
+      if (!pivot || !base.getObjectByName(pivot)) missing ??= pivot || item.name
   })
   return missing
 }
@@ -376,6 +381,11 @@ export class VehicleModel {
   private wanted: Level = 'full'
   private color?: string
   private readonly shadow: MeshDepthMaterial
+  /** Where the parts of each bundled file are, and the material that casts them all. */
+  private readonly rigs = new Map<
+    readonly string[],
+    { rigging: Rigging; shadow: MeshDepthMaterial }
+  >()
   private readonly gaugeWarp = { value: new Vector3(1, 0, 0.5) }
   private readonly flares = new Map<string, Sprite[]>()
   private readonly needle: Object3D | undefined
@@ -433,6 +443,12 @@ export class VehicleModel {
     this.shadow = new MeshDepthMaterial()
     this.shadow.userData.gaugeWarp = this.gaugeWarp
     this.shadow.onBeforeCompile = warpChassis
+    // Three.js places the pivots just before it draws, so the bundled parts follow them there.
+    const place = this.root.updateMatrixWorld
+    this.root.updateMatrixWorld = (force) => {
+      place.call(this.root, force)
+      this.rigs.get(this.riding)?.rigging.update()
+    }
     this.root.traverse((item) => {
       if (item instanceof Mesh) this.adopt(item)
     })
@@ -488,12 +504,19 @@ export class VehicleModel {
     // A mesh adopted twice already wears this car's copy.
     if (this.mine.has(material)) return
     const finish = material.name
+    const bundled = item instanceof Bundle ? item.details : undefined
     if (finish === 'Glass' || finish === 'DialGlass') {
       material.depthWrite = false
       material.envMapIntensity = 1.45
     } else {
-      item.castShadow = true
+      item.castShadow = !bundled || !!bundled.casts
       item.receiveShadow = true
+    }
+    if (bundled) {
+      const { rigging, shadow } = this.rig(bundled.parts)
+      item.customDepthMaterial = shadow
+      item.material = this.copy(material, rigging)
+      return
     }
     if (finish === 'Chassis' && material.userData.gaugeWarp !== this.gaugeWarp) {
       item.material = this.copy(material)
@@ -513,12 +536,35 @@ export class VehicleModel {
     else if (finish !== 'Chassis' && !finish.endsWith('Glass')) this.dress(material)
   }
 
+  /** The rigging of one file's bundled parts, made once. */
+  private rig(parts: readonly string[]) {
+    let rig = this.rigs.get(parts)
+    if (!rig) {
+      const rigging = new Rigging(
+        this.body,
+        parts.map((name) => requireNode(this.root, name)),
+      )
+      const shadow = new MeshDepthMaterial()
+      Object.assign(shadow.userData, { gaugeWarp: this.gaugeWarp, pose: rigging.pose })
+      shadow.onBeforeCompile = shadowRig
+      rig = { rigging, shadow }
+      this.rigs.set(parts, rig)
+    }
+    return rig
+  }
+
+  /** The parts of the level drawn now, if it is bundled. */
+  private get riding() {
+    const [mesh] = this.meshes[this.level]
+    return mesh instanceof Bundle ? mesh.details.parts : []
+  }
+
   /**
    * This car's copy of a source material, made once. Copies are kept per source rather than
    * per finish, because two files or levels may bind different maps under one finish name:
    * the hopper's far body has no maps, and the full lettering is geometry with no atlas.
    */
-  private copy(material: MeshStandardMaterial) {
+  private copy(material: MeshStandardMaterial, rigging?: Rigging) {
     let own = this.copies.get(material)
     if (own) return own
     own = material.clone()
@@ -526,7 +572,7 @@ export class VehicleModel {
       own.userData.gaugeWarp = this.gaugeWarp
       own.onBeforeCompile = warpChassis
     }
-    this.dress(own)
+    this.dress(own, rigging)
     if (own.name === 'Enamel' && this.color) own.color.set(this.color)
     this.copies.set(material, own)
     this.mine.add(own)
@@ -541,13 +587,15 @@ export class VehicleModel {
    * program and the plain one for its mapless parts. The mapped ones stay plain, as scenery
    * from the same finishes is (plan 5.2).
    */
-  private dress(material: MeshStandardMaterial) {
+  private dress(material: MeshStandardMaterial, rigging?: Rigging) {
     if (STOCK[this.kind].gauge !== 'standard') return
     const { name, map } = material
     const { gaugeWarp } = material.userData
     const fire = (FIRELIT as readonly string[]).includes(name) ? this.fire : undefined
     const through = this.american && (name === 'Instruments' || name === 'Interior')
-    if (gaugeWarp || fire || through || !map) dress(material, { fire, gaugeWarp, through })
+    const pose = rigging?.pose
+    if (pose || gaugeWarp || fire || through || !map)
+      dress(material, { fire, gaugeWarp, through, pose })
   }
 
   /** Every copy of one finish this car has made, across its files and levels. */
@@ -646,8 +694,9 @@ export class VehicleModel {
       for (let node = mesh.parent; node && node !== this.root; node = node.parent)
         open &&= node.visible
       if (!open) continue
-      const { index, attributes } = mesh.geometry
-      cost.triangles += (index ? index.count : attributes.position.count) / 3
+      const { index, attributes, drawRange } = mesh.geometry
+      const all = index ? index.count : attributes.position.count
+      cost.triangles += Math.min(all, drawRange.count) / 3
       cost.calls++
     }
     this.costs.set(shown, cost)
@@ -751,6 +800,7 @@ export class VehicleModel {
     this.glow?.dispose()
     for (const material of this.copies.values()) material.dispose()
     this.shadow.dispose()
+    for (const { shadow } of this.rigs.values()) shadow.dispose()
     this.release()
   }
 }
