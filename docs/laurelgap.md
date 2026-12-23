@@ -71,6 +71,7 @@ What is an object is a Blender model, loaded as a kit from `public/scenery/` ([h
 - **Should a kit fail to load,** the land stands without it, and the tunnels keep the masonry that `engineering.ts` builds.
 - **The river** leaves out of its reflection what cannot show in it: running gear, loads, track, and low buildings far from the banks.
 - **Distance** takes the colour from the woods before it takes their light, and by day only. From the overview the board stands on a panelled cabinet over a dark oak floor, lit from the sun's side.
+- **The lens** gathers whatever lies out of focus into a picture half the size (`camera-film.ts`), so a soft tree melts into the ridge behind it, a far lamp becomes an even disc, and nothing leaks out of the subject. A star is a point on any lens: the sky leaves the star's brightness out of its alpha, so the blur can leave it out and the print put it back. Other lands and Economy keep the plain print.
 - **The follow view** starts on the side of the train that the low sun lights.
 
 ## Review cameras

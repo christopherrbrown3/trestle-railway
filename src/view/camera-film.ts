@@ -4,6 +4,7 @@ import {
   DepthTexture,
   HalfFloatType,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   OrthographicCamera,
   PCFShadowMap,
@@ -11,6 +12,7 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  type Texture,
   UnsignedIntType,
   Vector2,
   type Vector3,
@@ -63,6 +65,75 @@ export class AutoResolution {
   }
 }
 
+// What a surface shows by night is the shade it stands in times its own colour, so dividing by the
+// shade gives the colour the lamplight falls on. Whatever is far brighter than the shade could make
+// it is a lamp or a lit window itself, and catches nothing.
+const LIT = `
+      vec3 lit(vec3 c,vec2 xy){
+        vec4 pool=texture2D(pools,xy);
+        vec3 own=c/shade;
+        float glows=smoothstep(4.,9.,max(own.r,max(own.g,own.b)));
+        return c+min(own,.8)*pool.rgb*(1.-glows)+vec3(1.,.6,.29)*pool.a;
+      }`
+/** The colour of a star. The sky leaves a star's brightness out of its alpha, for the lens to find. */
+export const STARLIGHT = 'vec3(.93,.95,1.)'
+const DEPTH = `
+      float distanceFromEye(vec2 xy){
+        float d=texture2D(depths,xy).r;
+        return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
+      }`
+
+/**
+ * What lies out of focus, at half the size of the picture. A lens spreads each point into a disc.
+ * So each pixel gathers from its surroundings and keeps what has a disc wide enough to reach it: a
+ * soft tree melts into the ridge behind it, a lamp becomes a round glow, and nothing leaks out of
+ * the subject. The alpha is how much of the pixel lies under something in front of the focus. A star
+ * is a point on any lens, so the stars are left out here and the print puts them back.
+ */
+const MELT = `
+      varying vec2 st;
+      uniform vec2 clip,pixel;
+      uniform sampler2D photo,depths,pools;
+      uniform vec3 shade;
+      uniform float focus,blur,dark;
+      ${LIT}
+      ${DEPTH}
+      float spread(float z){ return min(1.,max(0.,abs(1.-focus/z)-.055)*1.7)*blur; }
+      void main(){
+        const mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
+        float z=distanceFromEye(st), own=spread(z), reach=own;
+        vec2 way=vec2(1.,0.);
+        for(int i=0;i<8;i++){
+          way=turn*way;
+          float d=blur*(i<4 ? .4:.85);
+          float r=spread(distanceFromEye(st+way*pixel*d));
+          if(r>d) reach=max(reach,r);
+        }
+        gl_FragColor=vec4(0.);
+        if(reach<.3) return;
+        // Each look takes in as much of the picture as lies between it and the next.
+        float level=log2(max(1.,reach*.45));
+        vec3 sum=vec3(0.);
+        float all=.0001, over=0.;
+        for(int i=0;i<24;i++){
+          way=turn*way;
+          float d=reach*sqrt((float(i)+.5)/24.);
+          vec2 xy=st+way*pixel*d;
+          float zz=distanceFromEye(xy), r=spread(zz);
+          // What stands farther off is hidden behind this point, unless this point is soft too.
+          if(own>.5 && zz>z*1.04) r=min(r,own);
+          float w=r<.3 ? .01:clamp(r-d+1.,0.,1.);
+          vec4 look=textureLod(photo,xy,level);
+          vec3 c=look.rgb;
+          if(dark>0.) c=lit(c-${STARLIGHT}*max(0.,1.-look.a),xy);
+          if(zz<focus) over+=w;
+          w*=1.+.25*min(3.,c.g);
+          sum+=c*w;
+          all+=w;
+        }
+        gl_FragColor=vec4(sum/all,over/24.);
+      }`
+
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
 export class Film {
   readonly renderer: WebGLRenderer
@@ -74,6 +145,9 @@ export class Film {
   private page: Mesh<PlaneGeometry, ShaderMaterial>
   /** The same print with a valley's air in it, by day and with the lamps lit. */
   private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
+  /** What lies out of focus in a print with air, and the pass that gathers it. */
+  private soft?: WebGLRenderTarget
+  private melt?: ShaderMaterial
   private hdr: boolean
   private allowedSamples = 0
   private auto = new AutoResolution()
@@ -132,28 +206,18 @@ export class Film {
       uniform float focus,blur,darken,filmGrain;
       #ifdef AIR
       uniform vec3 air;
+      uniform sampler2D soft;
       #endif
       #ifdef LAMPS
       uniform sampler2D pools;
       uniform vec3 shade;
       uniform float dark;
-      // What a surface shows by night is the shade it stands in times its own colour, so
-      // dividing by the shade gives the colour the lamplight falls on. Whatever is far brighter
-      // than the shade could make it is a lamp or a lit window itself, and catches nothing.
-      vec3 photograph(vec2 xy){
-        vec3 c=texture2D(photo,xy).rgb;
-        vec4 lit=texture2D(pools,xy);
-        vec3 own=c/shade;
-        float glows=smoothstep(4.,9.,max(own.r,max(own.g,own.b)));
-        return c+min(own,.8)*lit.rgb*(1.-glows)+vec3(1.,.6,.29)*lit.a;
-      }
+      ${LIT}
+      #define photograph(xy) lit(texture2D(photo,xy).rgb,xy)
       #else
       #define photograph(xy) texture2D(photo,xy).rgb
       #endif
-      float distanceFromEye(vec2 xy){
-        float d=texture2D(depths,xy).r;
-        return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
-      }
+      ${DEPTH}
       float hash(vec2 p){return fract(52.982*(fract(dot(p,vec2(.06711056,.00583715)))));}
       void main(){
         float z=distanceFromEye(st);
@@ -162,19 +226,15 @@ export class Film {
         float seed=hash(gl_FragCoord.xy);
         vec2 rad=vec2(cos(seed*6.28),sin(seed*6.28));
         mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
-        #ifdef LAMPS
-        // A star is a point, so open sky keeps its focus. Sky between leaves blurs with them.
-        if(z>clip.y*.96 && radius>.36){
-          float open=1.;
-          for(int i=0;i<4;i++){
-            rad=turn*rad;
-            open*=step(clip.y*.9,distanceFromEye(st+rad*pixel*radius));
-          }
-          radius*=1.-open;
-        }
-        #endif
         vec3 base=photograph(st);
         vec3 c=base;
+        #ifdef AIR
+        vec4 melted=texture2D(soft,st);
+        #ifdef LAMPS
+        melted.rgb+=${STARLIGHT}*max(0.,1.-texture2D(photo,st).a);
+        #endif
+        c=mix(base,melted.rgb,max(smoothstep(.3,1.5,radius),min(1.,melted.a*1.6)));
+        #else
         float weight=1.;
         if(radius>.36){
           for(int i=0;i<16;i++){
@@ -189,6 +249,7 @@ export class Film {
           }
         }
         c/=weight;
+        #endif
         // Paired depth comparisons suppress occlusion on uniformly sloping planes.
         float shade=0.;
         if(z<160. && radius<2.){
@@ -258,8 +319,9 @@ export class Film {
     if (this.hdr && q !== 'economy') {
       this.target = new WebGLRenderTarget(w, h, {
         type: HalfFloatType,
-        minFilter: LinearFilter,
+        minFilter: this.air ? LinearMipmapLinearFilter : LinearFilter,
         magFilter: LinearFilter,
+        generateMipmaps: !!this.air,
         depthTexture: new DepthTexture(w, h, UnsignedIntType),
         samples: q !== 'auto' || this.auto.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
       })
@@ -280,28 +342,42 @@ export class Film {
   draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
     const r = this.renderer
     r.info.reset()
+    // Only a print with air looks at smaller copies of the picture.
+    if (this.target && this.target.texture.generateMipmaps !== !!this.air) this.resize(true)
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {
       const { lamps, air } = this
-      this.page.material = air ? this.print(lamps?.power ? 'LAMPS' : 'AIR') : this.material
-      const { uniforms } = this.page.material
-      if (air) uniforms.air.value = air
-      if (air && lamps?.power) {
-        uniforms.pools.value = lamps.draw(r, camera, this.target)
-        uniforms.shade.value = lamps.shade
-        uniforms.dark.value = lamps.power
-      }
-      r.setRenderTarget(null)
-      // The lamplit print shares every other setting with the plain one.
+      // Every print shares its settings with the plain one.
       const u = this.material.uniforms
       u.focus.value = focus
       u.blur.value = aperture * clamp(this.target.height / 950, 0.6, 2)
       u.clip.value.set(camera.near, camera.far)
+      this.page.material = this.material
+      if (air) {
+        const { extra } = this
+        extra.air.value = air
+        extra.dark.value = lamps?.power ?? 0
+        if (lamps?.power) {
+          extra.pools.value = lamps.draw(r, camera, this.target)
+          extra.shade.value = lamps.shade
+        }
+        extra.soft.value = u.blur.value ? this.gather(this.target) : null
+        this.page.material = this.print(lamps?.power ? 'LAMPS' : 'AIR')
+      }
+      r.setRenderTarget(null)
       r.render(this.output, this.projection)
     }
     this.calls = r.info.render.calls
     this.triangles = r.info.render.triangles
+  }
+  /** What a print with air needs beside the plain one's settings. */
+  private readonly extra = {
+    air: { value: null as Vector3 | null },
+    pools: { value: null as Texture | null },
+    soft: { value: null as Texture | null },
+    shade: { value: new Color() },
+    dark: { value: 0 },
   }
   private print(kind: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
@@ -309,23 +385,44 @@ export class Film {
       depthWrite: false,
       depthTest: false,
       defines: { AIR: '', [kind]: '' },
-      uniforms: {
-        ...uniforms,
-        air: { value: null },
-        pools: { value: null },
-        shade: { value: new Color() },
-        dark: { value: 0 },
-      },
+      uniforms: { ...uniforms, ...this.extra },
       vertexShader,
       fragmentShader,
     })
     return this.prints[kind]
+  }
+  /** Gather what lies out of focus into a picture half the size. */
+  private gather({ width, height }: WebGLRenderTarget) {
+    const { uniforms, vertexShader } = this.material
+    const { soft: _, ...extra } = this.extra
+    this.melt ??= new ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      uniforms: { ...uniforms, ...extra },
+      vertexShader,
+      fragmentShader: MELT,
+    })
+    const w = Math.ceil(width / 2),
+      h = Math.ceil(height / 2)
+    this.soft ??= new WebGLRenderTarget(w, h, {
+      type: HalfFloatType,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      depthBuffer: false,
+    })
+    this.soft.setSize(w, h)
+    this.page.material = this.melt
+    this.renderer.setRenderTarget(this.soft)
+    this.renderer.render(this.output, this.projection)
+    return this.soft.texture
   }
   dispose() {
     this.target?.dispose()
     this.material.dispose()
     this.prints.AIR?.dispose()
     this.prints.LAMPS?.dispose()
+    this.soft?.dispose()
+    this.melt?.dispose()
     this.screen.dispose()
     this.renderer.dispose()
   }

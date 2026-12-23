@@ -8,7 +8,7 @@ import { expect, frames, recordNotices, test } from './fixture.ts'
 
 // The Appalachian look: a board on Appalachian land opens at golden hour under its own ridge
 // sky, and the next Alpine layout gets the Alps and its own light back. After dark its lamps light
-// the ground.
+// the ground. Whatever lies out of focus melts away behind the subject, and stars stay points.
 
 test.setTimeout(240_000)
 
@@ -80,7 +80,8 @@ function porch(): Layout {
 /**
  * Put the porch board on the table after dark and read the ground before the porch and thirteen
  * metres to the side of it, with the lamps and with them taken away. Also tells whether drawing
- * left everything in the scene as visible as before.
+ * left everything in the scene as visible as before, and how far the night sky through a wide lens
+ * is from the sky through a pinhole.
  */
 const afterDark = (page: Page) =>
   page.evaluate(
@@ -100,6 +101,7 @@ const afterDark = (page: Page) =>
         sky: { setTime(time: number): void }
         rig: { update?: unknown }
         lamps: { still: unknown[] }
+        film: { draw(scene: unknown, camera: unknown, focus: number, aperture: number): void }
         camera: {
           fov: number
           aspect: number
@@ -166,10 +168,108 @@ const afterDark = (page: Page) =>
       const before = shown()
       const lamps = game.lamps.still.splice(0).length
       const dark = await read()
-      return { lit, dark, lamps, kept: shown() === before }
+      const kept = shown() === before
+      camera.lookAt(x + 5, 75, z - 36)
+      camera.updateMatrixWorld()
+      const heavens = (aperture: number) => {
+        game.film.draw(game.scene, camera, 10, aperture)
+        const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      }
+      const pinhole = heavens(0),
+        wide = heavens(12)
+      const stars = { brightest: 0, darkest: 255, off: 0 }
+      for (let i = 1; i < pinhole.length; i += 4) {
+        stars.brightest = Math.max(stars.brightest, pinhole[i])
+        stars.darkest = Math.min(stars.darkest, pinhole[i])
+        stars.off = Math.max(stars.off, Math.abs(wide[i] - pinhole[i]))
+      }
+      return { lit, dark, lamps, kept, stars }
     },
     { layout: porch(), ...HOUSE },
   )
+
+/**
+ * Photograph three cards that stand in for a scene: a dark post in focus, a bright wall far behind
+ * it, and a small lamp just as far off beside them. Returns the lamp and the post as the lens shows
+ * them, and how many draw calls the picture took here and on land without this lens.
+ */
+const throughTheLens = (page: Page) =>
+  page.evaluate(() => {
+    type Made = { position: { set(x: number, y: number, z: number): void } }
+    type Make<T, A extends unknown[]> = { constructor: new (...a: A) => T }
+    type Stage = { add(...things: unknown[]): void }
+    const game = window.trestle.game as unknown as {
+      closed: boolean
+      scene: Make<Stage, []>
+      camera: Make<unknown, [number, number, number, number]>
+      sky: { air: { clone(): { set(x: number, y: number, z: number): unknown } }; back: unknown }
+      film: {
+        air?: unknown
+        lamps?: unknown
+        calls: number
+        screen: unknown
+        material: unknown
+        setQuality(quality: string): void
+        draw(scene: unknown, camera: unknown, focus: number, aperture: number): void
+      }
+    }
+    const { film, sky } = game
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement
+    const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
+    // The page stops drawing, and the few cards leave time for a picture at full size.
+    game.closed = true
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true })
+    film.setQuality('studio')
+    const { width, height } = canvas
+    const Mesh = (sky.back as Make<Made, [unknown, unknown]>).constructor,
+      Card = (film.screen as Make<unknown, [number, number]>).constructor,
+      Paint = (film.material as Make<unknown, [object]>).constructor
+    const scene = new game.scene.constructor()
+    const card = (w: number, h: number, x: number, z: number, tone: number) => {
+      const paint = new Paint({
+        vertexShader:
+          'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        fragmentShader: `void main(){ gl_FragColor=vec4(vec3(${tone.toFixed(3)}),1.); }`,
+      })
+      const mesh = new Mesh(new Card(w, h), paint)
+      mesh.position.set(x, 0, -z)
+      scene.add(mesh)
+    }
+    card(0.4, 9, 1.8, 10, 0.03)
+    card(40, 60, 25, 60, 0.5)
+    card(0.3, 0.3, -10, 50, 9)
+    const camera = new game.camera.constructor(40, width / height, 0.1, 1000)
+    const take = (air: unknown) => {
+      film.air = air
+      film.lamps = undefined
+      film.draw(scene, camera, 10, 20)
+      return film.calls
+    }
+    const elsewhere = take(undefined)
+    const here = take(sky.air.clone().set(500, 900, 0))
+    const pixels = new Uint8Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const tone = (x: number, y: number) =>
+      pixels[(Math.round(y) * width + Math.round(x)) * 4 + 1] ?? -1
+    // One metre across, this far from the lens, in pixels.
+    const metre = (z: number) => height / 2 / Math.tan(Math.PI / 9) / z
+    const middle = { x: width / 2 - 0.5, y: height / 2 - 0.5 }
+    const lamp = { x: middle.x - 10 * metre(50), y: middle.y }
+    const radius = (20 * height) / 950
+    const inside: number[] = [],
+      outside: number[] = []
+    for (let y = -40; y <= 40; y++)
+      for (let x = -40; x <= 40; x++) {
+        const off = Math.hypot(x, y) / radius
+        if (off < 0.7) inside.push(tone(lamp.x + x, lamp.y + y))
+        else if (off > 1.5) outside.push(tone(lamp.x + x, lamp.y + y))
+      }
+    const edge = middle.x + 1.6 * metre(10)
+    const across = Array.from({ length: 25 }, (_, i) => tone(edge - 12 + i, middle.y))
+    return { elsewhere, here, inside, outside, across, radius }
+  })
 
 test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
   page,
@@ -205,18 +305,41 @@ test('an Appalachian board opens at golden hour under its own sky, and Lichtense
   expect(errors).toEqual([])
 })
 
+test('out of focus a far lamp melts into an even disc, and the subject before it keeps its edge', async ({
+  page,
+  errors,
+}) => {
+  await expect(page.locator('#loading')).toBeHidden()
+  const { elsewhere, here, inside, outside, across, radius } = await throughTheLens(page)
+  expect(here - elsewhere, 'only Appalachian land pays for the half-size pass').toBe(1)
+  expect(radius, 'the disc is wide enough to judge').toBeGreaterThan(10)
+  const least = Math.min(...inside),
+    most = Math.max(...inside)
+  expect(least, 'the lamp fills its disc').toBeGreaterThan(60)
+  expect(most / least, 'and fills it evenly, with no dots').toBeLessThan(1.35)
+  expect(Math.max(...outside), 'nothing is left beyond its rim').toBeLessThan(least * 0.35)
+  // The wall runs up to the post and stops there. The post's own face takes no light from it.
+  const wall = across.slice(0, 10),
+    post = across.slice(15)
+  expect(Math.min(...wall), 'the wall is as bright beside the post').toBeGreaterThan(across[0] * 0.92)
+  expect(Math.max(...post), 'and nothing of it leaks over the edge').toBeLessThan(across[0] * 0.25)
+  expect(errors).toEqual([])
+})
+
 test('after dark a porch lamp lights the ground before it, and the river mirror puts back what it leaves out', async ({
   page,
   errors,
 }) => {
   await expect(page.locator('#loading')).toBeHidden()
-  const { lit, dark, lamps, kept } = await afterDark(page)
+  const { lit, dark, lamps, kept, stars } = await afterDark(page)
   expect(lamps, 'the bulb on the porch and the lit windows').toBeGreaterThan(3)
   const [near, far] = lit.map((tone, i) => tone.map((v, k) => v - dark[i][k]))
   expect(near[0], 'the ground before the porch is lit').toBeGreaterThan(dark[0][0] * 0.5)
   expect(near[0], 'lamplight is warm').toBeGreaterThan(near[2] * 1.4)
   expect(Math.abs(far[0]), 'thirteen metres off it stays dark').toBeLessThan(near[0] * 0.2)
   expect(kept, 'everything in the scene is as visible as before').toBe(true)
+  expect(stars.brightest, 'there are stars').toBeGreaterThan(stars.darkest + 70)
+  expect(stars.off, 'and a wide lens leaves them as they are').toBeLessThan(24)
   expect(errors).toEqual([])
 })
 

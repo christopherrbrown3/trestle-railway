@@ -22,7 +22,7 @@ import {
 import type { Field } from '../world/field.ts'
 import { clamp, cos, fbm, max, mix, noise, PI, sin, smooth } from '../world/math.ts'
 import type { Landscape } from '../world/types.ts'
-import type { Quality } from './camera-film.ts'
+import { type Quality, STARLIGHT } from './camera-film.ts'
 import type { Maps } from './materials.ts'
 import { GOLDEN_HOUR } from './operating.ts'
 import { v } from './parts.ts'
@@ -373,11 +373,11 @@ function ridgedSky(ridges: Texture) {
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
      vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4));
-     float pixel=max(length(dFdx(d)),length(dFdy(d)));
+     float pixel=max(length(dFdx(d)),length(dFdy(d))),star=0.;
      if(stars>0.){
        vec4 crest=texture2D(ridges,vec2(uv.x,.5))*${((TOP * PI) / 180).toFixed(6)};
        float skyline=max(max(crest.x,crest.y),max(crest.z,crest.w));
-       c+=vec3(.93,.95,1.)*starlight(d,pixel)*stars*smoothstep(skyline,skyline+.12,d.y);
+       star=starlight(d,pixel)*stars*smoothstep(skyline,skyline+.12,d.y);
      }
      // The museum hall round the table darkens with the hour, so the lamps on the table show.
      vec2 back=wall(d);
@@ -387,10 +387,13 @@ function ridgedSky(ridges: Texture) {
      // table or leaves it.
      float indoors=max(room,smoothstep(0.,30.,max(off.x,off.y)));
      c*=mix(1.,.3,smoothstep(.15,.6,-d.y));
-     c*=mix(1.,smoothstep(table.w-60.,table.w+200.,back.y),indoors);
+     float dim=mix(1.,smoothstep(table.w-60.,table.w+200.,back.y),indoors);
      indoors*=smoothstep(blur,-blur,back.y-table.w);
-     if(indoors>0.) c=mix(c,gallery(d,pixel)*hall,indoors);
-     gl_FragColor=vec4(c,1.);
+     star*=dim*(1.-indoors);
+     c=c*dim*(1.-indoors)+${STARLIGHT}*star;
+     if(indoors>0.) c+=gallery(d,pixel)*hall*indoors;
+     // The lens spreads everything out of focus but a star, so tell it how bright the star is.
+     gl_FragColor=vec4(c,1.-star);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
     }`,
