@@ -9,6 +9,7 @@ import { signal } from './appalachian/signal.ts'
 import { store } from './appalachian/store.ts'
 import { tank } from './appalachian/tank.ts'
 import { mountTipples, tipple } from './appalachian/tipple.ts'
+import { isTrackside, mountTrackside, type TracksidePlacement } from './appalachian/trackside.ts'
 import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
@@ -89,23 +90,23 @@ export const villageFootprints = {
     height: 16.1,
   },
   tank: {
-    width: 8,
-    depth: 8,
+    width: 7.2,
+    depth: 9.6,
     height: 12,
   },
   signal: {
-    width: 0.8,
-    depth: 0.8,
-    height: 6,
+    width: 2.4,
+    depth: 1.2,
+    height: 6.4,
   },
   mailcart: {
     width: 2.4,
     depth: 1.2,
-    height: 1.3,
+    height: 1.75,
   },
   crossbuck: {
     width: 1.5,
-    depth: 0.3,
+    depth: 0.5,
     height: 3.8,
   },
 } as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
@@ -115,9 +116,9 @@ export const villageFootprints = {
 type Block = { batch: ReturnType<Workshop['finish']>; users: number }
 const built = new Map<string, Block>()
 
-// A tipple model file that has not arrived by now is given up on, so a stalled download
-// cannot hold up the village, and the board behind it. The procedural stand-in stays on
-// the table either way; a file that lands late still grafts on.
+// A tipple or trackside model file that has not arrived by now is given up on, so a stalled
+// download cannot hold up the village, and the board behind it. The procedural stand-in stays
+// on the table either way; a file that lands late still grafts on.
 export const TIPPLE_GRACE = 60_000
 
 /** Settle as `ready` does, or after `ms` milliseconds, whichever comes first. */
@@ -142,11 +143,16 @@ export function createVillage(
   // Spatial batches keep unseen neighbourhoods cullable while sharing materials across the scene.
   const blocks = new Map<string, VillagePlacement[]>()
   const tipples: VillagePlacement[] = []
+  const trackside: TracksidePlacement[] = []
   for (const p of placements) {
     // With the shared decoder-ready loader, tipples show B6's model; without one, as in the
     // Node tests, they batch the procedural stand-in like every other piece.
     if (loader && p.kind === 'tipple') {
       tipples.push(p)
+      continue
+    }
+    if (loader && isTrackside(p)) {
+      trackside.push(p)
       continue
     }
     const key = `${Math.round(p.x / 128)},${Math.round(p.z / 128)}`
@@ -189,16 +195,27 @@ export function createVillage(
   }
   const plant = loader && tipples.length ? mountTipples(root, tipples, loader) : undefined
   if (plant) paints.pending.push(within(plant.ready, grace))
+  const yard =
+    loader && trackside.length ? mountTrackside(root, trackside, loader, paints) : undefined
+  if (yard) paints.pending.push(within(yard.ready, grace))
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
     setNight(blend: number) {
       paints.setNight(blend)
       plant?.setNight(blend)
+      yard?.setNight(blend)
     },
+    /** Once a picture: the drawing buffer's height, and whether this device may show close detail. */
+    setDetail(height: number, full: boolean) {
+      yard?.setDetail(height, full)
+    },
+    /** Resolves once no close detail is on its way. */
+    settled: () => yard?.settled() ?? Promise.resolve(),
     dispose() {
       root.removeFromParent()
       plant?.dispose()
+      yard?.dispose()
       for (const [key, entry] of occupied) {
         if (--entry.users === 0) {
           built.delete(key)
