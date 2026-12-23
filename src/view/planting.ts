@@ -55,8 +55,6 @@ export type Plant = {
   hue: [Color, Color]
   /** How closely other crowns press round it, 0 to 1. */
   crowd: number
-  /** How much sooner it may lose detail than a full-grown tree. */
-  pace: number
 }
 
 /** What stands for a kind of piece on this land, if the woods draw it at all. */
@@ -226,7 +224,6 @@ function planted(field: Field, pieces: readonly Placement[]) {
       grade: piece.lift ? [0, 0] : lie(field, x, z, shrub ? scale : ROOTS),
       hue,
       crowd: 0,
-      pace: shrub ? 3.2 : 1,
     }
     plants.push(plant)
     standing.push({ plant, species, rng })
@@ -384,7 +381,6 @@ function sapling(
       radius: min(open, tall * slim * (0.9 + 0.3 * own())),
       height: tall,
       hue,
-      pace: grown ? 1.4 : 2,
     },
   ]
 }
@@ -415,7 +411,6 @@ function mantle(
         height: SIZE.laurel.height * size * (0.8 + 0.3 * own()),
         grade: lie(field, x, z, 1),
         hue: hues('laurel', own),
-        pace: 3.2,
       },
     ]
   }
@@ -433,7 +428,6 @@ function mantle(
       radius: min(open, tall * (evergreen ? 0.26 : 0.38) * (0.9 + 0.3 * own())),
       height: tall,
       hue,
-      pace: 2,
     },
   ]
 }

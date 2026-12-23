@@ -28,7 +28,7 @@ import { ALLOWANCES, type Allowance } from '../stock/levels.ts'
 import type { Field } from '../world/field.ts'
 import { hypot, max, min } from '../world/math.ts'
 import type { Placement } from '../world/types.ts'
-import { bark, type Eye, eye, leaves, pictures, SHELF } from './foliage.ts'
+import { bark, type Eye, eye, GRID, leaves, pictures, SHELF } from './foliage.ts'
 import { buffers, fetchDetail, fetchKit, type Kit, type Shelf, share, type View } from './kit.ts'
 import { type Plant, planting, SHRUBS, SPREAD } from './planting.ts'
 import { type Grain, type Rock, rockery, rocks } from './stones.ts'
@@ -54,7 +54,7 @@ export type Woods = {
 /** The woods' share of plan 2.7.2's three rows. */
 export const WOODS = {
   studio: { triangles: 600_000, near: 90, middle: 145, stone: 90, shade: 190 },
-  laptop: { triangles: 380_000, near: 66, middle: 115, stone: 65, shade: 150 },
+  laptop: { triangles: 380_000, near: 90, middle: 145, stone: 65, shade: 150 },
   phone: { triangles: 65_000, near: 0, middle: 75, stone: 22, shade: 60 },
 } as const satisfies Record<string, Woods>
 export const woodsFor = (row: Allowance): Woods =>
@@ -151,6 +151,10 @@ class Level {
       first += counts[k]
       return new Stand(first - counts[k], meshes)
     })
+  }
+  /** Triangles of one plant of a model the table has. */
+  cost(model: number) {
+    return (this.stands[model] as Stand).triangles
   }
   clear() {
     for (const stand of this.stands) if (stand) stand.count = 0
@@ -290,13 +294,13 @@ class Levels {
   get busy() {
     return this.crossing.size > 0
   }
-  /** Give the plants in view their levels, by their rank. The others go back to pictures. */
-  set(inView: readonly number[], level: (rank: number) => number, cut: boolean) {
+  /** Give the plants in view their levels, one after another. The others go back to pictures. */
+  set(inView: readonly number[], level: (plant: number) => number, cut: boolean) {
     const { now, past, come, crossing, seen: before } = this
     this.seen = new Uint8Array(before.length)
-    for (const [rank, i] of inView.entries()) {
+    for (const i of inView) {
       this.seen[i] = 1
-      const next = level(rank)
+      const next = level(i)
       if (next !== now[i]) {
         // On its way back it starts from where it has got to.
         come[i] = come[i] < 1 && next === past[i] ? 1 - come[i] : 0
@@ -324,6 +328,15 @@ class Levels {
   }
 }
 
+/**
+ * How many pixels the picture of a tree has for each metre of it, if the tree keeps its levels
+ * just as far as `WOODS` says. All pictures of a kind have the same size, so a taller tree has
+ * fewer and keeps its boughs further out, and a shrub has more and lets go of them sooner. That
+ * way every picture takes over when it is just as sharp.
+ */
+const SHARP = 9
+/** Boughs of fewer triangles than this, a shrub's or a sapling's, are kept twice as far. */
+const CHEAP = 200
 /** What a lens of 40 degrees makes of a height at its own distance. */
 const LENS = 1 / Math.tan((20 * Math.PI) / 180)
 
@@ -408,9 +421,20 @@ function mount(
   const records = new Float32Array(stock.length * STRIDE)
   const kinds = new Uint8Array(stock.length)
   const counts = names.map(() => 0)
+  /** How many times further off each plant counts than it is, and how far it keeps its boughs. */
+  const pace = new Float32Array(stock.length)
+  const reach = new Float32Array(stock.length)
+  const sheet = kit.pictures.map.image as { width: number; height: number }
   for (const [i, plant] of stock.entries()) {
     kinds[i] = names.indexOf(plant.model)
     counts[kinds[i]]++
+    const { z: across, w: up } = views[kinds[i]].frame
+    const pixels = min(
+      (across * sheet.width) / (2 * plant.radius),
+      (up * sheet.height) / plant.height,
+    )
+    pace[i] = pixels / GRID / SHARP
+    reach[i] = (kit.middle.cuts.get(plant.model)?.count ?? 0) / 3 < CHEAP ? 2 : 1
     record(plant, views[kinds[i]], records, i * STRIDE)
   }
   listed.set(records)
@@ -451,7 +475,7 @@ function mount(
   const middle = level({
     shelf: kit.middle,
     suffix: '-middle',
-    material: leaves(kit.pictures, 'boughs', gaze, 1.5),
+    material: leaves(kit.pictures, 'boughs', gaze, 1.5, 1.25),
     turn: 'boughs',
   })
   let near: Level | undefined
@@ -460,7 +484,7 @@ function mount(
       {
         shelf: sprays,
         suffix: '-near',
-        material: leaves(sheet, 'sprays', gaze, 1.75),
+        material: leaves(sheet, 'sprays', gaze, 1.75, 1),
         turn: 'leaves',
       },
       { shelf: wood, suffix: '-wood-near', material: bark(sheet, gaze), turn: 'trunks' },
@@ -512,30 +536,31 @@ function mount(
   /** Spend the triangles on the plants in view, the nearest first. `lens` makes them look nearer. */
   function choose(limit: Woods, cut: boolean, lens: number) {
     seen.length = 0
-    for (const [i, { x, y, z, height, pace }] of stock.entries()) {
+    for (const [i, { x, y, z, height }] of stock.entries()) {
       away[i] = hypot(x - eyeAt.x, y + height / 2 - eyeAt.y, z - eyeAt.z)
       // A plant keeps the level it has a little longer, or it would flicker at the border.
-      gaps[i] = (away[i] / lens) * pace * (cut ? 1 : STAY[levels.now[i]])
-      if (gaps[i] < limit.middle * 1.1 && inView(i, 1, 0.03)) seen.push(i)
+      gaps[i] = (away[i] / lens) * pace[i] * (cut ? 1 : STAY[levels.now[i]])
+      if (gaps[i] < limit.middle * reach[i] * 1.1 && inView(i, 1, 0.03)) seen.push(i)
     }
     seen.sort((a, b) => gaps[a] - gaps[b])
     ranked(away, order)
-    // The far squares are always there. What is left of the budget goes to the nearest first,
-    // up to half of it for whole trees, then to boughs.
+    // The far squares are always there. What is left of the budget goes to the nearest first, up
+    // to half of it for whole trees and the rest for boughs.
     let left = limit.triangles - 2 * stock.length
-    let rank = 0
-    const spend = (most: number, purse: number, { stands }: Level) => {
-      for (; rank < seen.length && gaps[seen[rank]] < most; rank++) {
-        const { triangles } = stands[kinds[seen[rank]]] as Stand
-        if (triangles > purse) break
-        purse -= triangles
-        left -= triangles
+    let whole = left / 2
+    const level = (i: number) => {
+      const full = near && gaps[i] < limit.near ? near.cost(kinds[i]) : Infinity
+      if (full <= min(whole, left)) {
+        whole -= full
+        left -= full
+        return WHOLE
       }
-      return rank
+      const boughs = gaps[i] < limit.middle * reach[i] ? middle.cost(kinds[i]) : Infinity
+      if (boughs > left) return PICTURE
+      left -= boughs
+      return BOUGHS
     }
-    const whole = near ? spend(limit.near, left / 2, near) : 0
-    const boughs = spend(limit.middle, left, middle)
-    levels.set(seen, (at) => (at < whole ? WHOLE : at < boughs ? BOUGHS : PICTURE), cut)
+    levels.set(seen, level, cut)
   }
   /** Choose which crowns shade themselves. Those the camera cannot see only throw shadows. */
   function shadow(limit: Woods) {

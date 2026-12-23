@@ -225,7 +225,7 @@ const vertex = (unfold: string) => /* glsl */ `
  */
 const CARD = /* glsl */ `
   if (tone.b < .5) {
-    vec2 span = (vec2(corner.x, 1. - corner.y) - .5) * ${(2 * REACH).toFixed(1)} * build.x;
+    vec2 span = (vec2(corner.x, 1. - corner.y) - .5) * ${(2 * REACH).toFixed(1)} * build.x * spread;
     float turning = length(along) * 2. - 1.;
     vec3 toward = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - transformed);
     vec3 twig = normalize(turned(along)), away = normalize(turned(vec3(position.x, .5, position.z)));
@@ -242,9 +242,16 @@ const CARD = /* glsl */ `
 
 /**
  * The leaves of near trees, a card for each spray, or whole middle trees, a card for each bough
- * and their limbs in the same mesh. `contrast` gives back what the size of the cards takes.
+ * and their limbs in the same mesh. `contrast` gives back what the size of the cards takes, and
+ * `spread` makes them larger than they grew, to close the gaps a tree of few cards would show.
  */
-export function leaves(sheet: Sheet, name: 'sprays' | 'boughs', gaze: Eye, contrast: number) {
+export function leaves(
+  sheet: Sheet,
+  name: 'sprays' | 'boughs',
+  gaze: Eye,
+  contrast: number,
+  spread: number,
+) {
   const mat = new MeshLambertMaterial({ map: sheet.map, side: DoubleSide, alphaTest: 0.5 })
   mat.alphaToCoverage = true
   mat.name = name
@@ -252,10 +259,11 @@ export function leaves(sheet: Sheet, name: 'sprays' | 'boughs', gaze: Eye, contr
   mat.onBeforeCompile = (s: Shader) => {
     Object.assign(s.uniforms, gaze, {
       contrast: { value: contrast },
+      spread: { value: spread },
       toRelief: { value: beside(sheet, name, `${name}Relief`) },
     })
     s.vertexShader = patch(
-      `${OWN}${HEAD}attribute vec2 corner;\nattribute vec3 along;\n${s.vertexShader}`,
+      `${OWN}${HEAD}attribute vec2 corner;\nattribute vec3 along;\nuniform float spread;\n${s.vertexShader}`,
       {
         beginnormal_vertex: 'vec3 objectNormal = turned(normal);',
         begin_vertex: vertex(CARD),
