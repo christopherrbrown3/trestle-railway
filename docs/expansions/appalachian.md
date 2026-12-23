@@ -367,7 +367,7 @@ K1 held the whole forest to 65,000 triangles at every setting. That is what a ph
 | --- | ---: | ---: | ---: | ---: |
 | Studio, Fine | 600,000 | 90 m | 145 m | 90 m |
 | Auto on a laptop, desktop or tablet | 380,000 | 90 m | 145 m | 65 m |
-| Economy, a phone on Auto, and Auto at 0.85 or lower | 65,000 | none | 75 m | 22 m |
+| Economy, a phone on Auto, and Auto at 0.85 or lower | 65,000 | none | 145 m | 22 m |
 
 The distances hold for a full-grown tree and a lens of 40°. A longer lens carries them further in proportion. All pictures of a kind have the same number of pixels, so the picture of a young tree is sharp sooner, and the tree changes its levels nearer to the camera. Shrubs and saplings have so few boughs that they keep them twice as far as that.
 

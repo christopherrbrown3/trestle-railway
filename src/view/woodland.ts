@@ -55,7 +55,7 @@ export type Woods = {
 export const WOODS = {
   studio: { triangles: 600_000, near: 90, middle: 145, stone: 90, shade: 190 },
   laptop: { triangles: 380_000, near: 90, middle: 145, stone: 65, shade: 150 },
-  phone: { triangles: 65_000, near: 0, middle: 75, stone: 22, shade: 60 },
+  phone: { triangles: 65_000, near: 0, middle: 145, stone: 22, shade: 60 },
 } as const satisfies Record<string, Woods>
 export const woodsFor = (row: Allowance): Woods =>
   row === ALLOWANCES.studio ? WOODS.studio : row === ALLOWANCES.phone ? WOODS.phone : WOODS.laptop
