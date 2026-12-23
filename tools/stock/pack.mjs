@@ -211,14 +211,17 @@ function bindAtlases(id, doc, detail) {
 async function encodeMaps(id, doc, detail) {
   for (const texture of doc.getRoot().listTextures()) {
     const name = texture.getName()
-    const normal = doc
+    const slots = doc
       .getGraph()
       .listParentEdges(texture)
-      .some((edge) => edge.getName() === 'normalTexture')
+      .map((edge) => edge.getName())
+    const normal = slots.includes('normalTexture')
+    // Relief and roughness are measurements, not colours: half size and never sRGB.
+    const linear = normal || slots.includes('metallicRoughnessTexture')
     const lettering = /letter|herald|board/i.test(name)
     if (detail && lettering) throw new Error(`${id}: ${name} belongs in the base file`)
     const size = id === 'tipple' ? 512 : id === 'hopper' ? 1024 : 2048
-    const full = normal || name === 'Lining' ? size / 2 : size
+    const full = linear || name === 'Lining' ? size / 2 : size
     const limit = lettering ? (id === 'northern' ? 1024 : 512) : detail ? full : full / 2
     const image = texture.getImage()
     if (!image || texture.getMimeType() !== 'image/png')
@@ -226,8 +229,8 @@ async function encodeMaps(id, doc, detail) {
     const encoded = await encodeToKTX2(image, {
       isUASTC: normal,
       isNormalMap: normal,
-      isPerceptual: !normal,
-      isSetKTX2SRGBTransferFunc: !normal,
+      isPerceptual: !linear,
+      isSetKTX2SRGBTransferFunc: !linear,
       needSupercompression: true,
       generateMipmap: true,
       qualityLevel: 255,
@@ -249,7 +252,7 @@ async function encodeMaps(id, doc, detail) {
       header.supercompressionScheme !==
         (normal ? KTX.KHR_SUPERCOMPRESSION_ZSTD : KTX.KHR_SUPERCOMPRESSION_BASISLZ) ||
       format.colorModel !== (normal ? KTX.KHR_DF_MODEL_UASTC : KTX.KHR_DF_MODEL_ETC1S) ||
-      format.transferFunction !== (normal ? KTX.KHR_DF_TRANSFER_LINEAR : KTX.KHR_DF_TRANSFER_SRGB)
+      format.transferFunction !== (linear ? KTX.KHR_DF_TRANSFER_LINEAR : KTX.KHR_DF_TRANSFER_SRGB)
     )
       throw new Error(
         `${id}: unexpected KTX2 dimensions, mip chain, encoding or transfer function for ${name}`,
