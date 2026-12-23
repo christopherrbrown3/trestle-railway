@@ -15,6 +15,7 @@
 //   --phases <list>       any of load,retest,operate,build,library,save,stale,churn,run,q1
 //                         (default all but run and q1)
 //   --laurelgap           add Laurel Gap to the library, stale, churn and run phases
+//   --layouts <list>      only these of wintertal,lichtensee,laurelgap in those phases
 //   --quality <level>     auto, economy, fine or studio for the run and q1 phases, picked in
 //                         Picture settings (default: the build's own, which is economy for a
 //                         browser-test build and auto otherwise)
@@ -89,11 +90,12 @@ const headless = !args.includes('--headed')
 const quality = option('quality', '')
 const withLaurel = args.includes('--laurelgap') || phases.includes('q1')
 /** The layouts the switching phases rotate through. */
+const only = option('layouts', '')
 const tables = [
   ['wintertal', 'Wintertal'],
   ['lichtensee', 'Lichtensee'],
   ...(withLaurel ? [['laurelgap', 'Laurel Gap']] : []),
-]
+].filter(([id]) => !only || only.split(',').includes(id))
 /** Laurel Gap as an exported layout file, for a build whose gallery does not list it yet. */
 async function laurelFile() {
   const { laurelgap } = await import('../src/world/laurelgap.ts')
