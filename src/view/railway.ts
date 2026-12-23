@@ -563,7 +563,9 @@ export class Railway {
       )
     }
     const lines = this.film.renderer.domElement.height
-    this.table.dressing?.frame(this.seconds, lines, this.film.quality === 'economy' ? 0.6 : 1)
+    const { quality } = this.film
+    const small = quality === 'economy' || (quality === 'auto' && phoneLike())
+    this.table.dressing?.frame(this.seconds, lines, small ? 0.6 : 1)
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
