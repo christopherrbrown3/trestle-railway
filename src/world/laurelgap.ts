@@ -871,7 +871,9 @@ export function laurelgapHeight(x: number, z: number) {
   // A knoll across the hollow from the tipple, where the town camera stands.
   h = -smin(-h, -(35.4 - 0.012 * ((x - 216) ** 2 + (z + 14) ** 2)), 3)
   h = terraced(x, z, h)
+  h = yarded(x, z, h)
   h = benched(x, z, h)
+  h = graded(x, z, h)
   const rail = formation()
   const low = sample(rail.low, x, z),
     high = sample(rail.high, x, z)
@@ -945,9 +947,11 @@ export function laurelgap(): Layout {
 }
 
 // ---- The town -------------------------------------------------------------------------------
-// The brick depot faces the double track from the north. Across the tracks a street climbs over
-// the town hill and down three terraces of company houses to the store and the tipple, which
-// straddles the end of the branch. The chapel stands at the head of the top terrace.
+// The brick depot faces the double track from the north. The street leaves its yard over the
+// double track, climbs through a notch in the rock of the town hill and runs down between three
+// terraces of company houses. The lowest lane ends at the porch of the store. Below it the tipple
+// straddles the end of the branch, in a coal yard that opens on the creek, and the chapel stands
+// at the head of the top terrace, above the notch.
 
 /** The formation level along the double track. */
 const YARD = DEPOT - 0.51
@@ -957,51 +961,68 @@ const ALONG = { x: Math.cos(SIDING.heading), z: Math.sin(SIDING.heading) }
 const UPHILL = { x: ALONG.z, z: -ALONG.x }
 /** Houses face down the hill toward the hollow, the siding and the evening sun. */
 const FACING = Math.atan2(-UPHILL.x, -UPHILL.z)
+/** The town's own measure: metres along the siding from its points, and uphill of it. */
+const along = (x: number, z: number) => (x - SIDING.x) * ALONG.x + (z - SIDING.z) * ALONG.z
+const uphill = (x: number, z: number) => (x - SIDING.x) * UPHILL.x + (z - SIDING.z) * UPHILL.z
+const onHill = (u: number, v: number) => ({
+  x: SIDING.x + ALONG.x * u + UPHILL.x * v,
+  z: SIDING.z + ALONG.z * u + UPHILL.z * v,
+})
 /** Rows of company houses: distance uphill of the siding, level, and the houses along it. The
  * top terrace runs on to the chapel. */
 const TERRACES = [
-  { offset: 20, level: 20.6, at: [4, 20, 36, 52], end: 52 },
-  { offset: 45, level: 24.1, at: [-10, 6, 22, 38], end: 42 },
-  { offset: 70, level: 27.6, at: [-25, -9, 7], end: 31 },
+  { offset: 20, level: 20.6, at: [-10, 14, 36, 52], end: 52 },
+  { offset: 45, level: 24.1, at: [-12, 13.5, 26, 38], end: 46 },
+  { offset: 70, level: 27.6, at: [-40.5, -27, -13.2], end: 31 },
 ]
-/**
- * The town hill cut into the terraces: a level bench 15 m deep for each row of houses, their
- * yards and lane, and a grassed bank 10 m wide between benches, fading into the hill at the ends.
- */
+/** How far each bench is level before its row, with room for a lane, and behind it. */
+const FRONT = 11.2
+const BACK = 7.5
+/** The town hill cut into the terraces, with a steep bank between benches, fading into the hill at
+ * the ends. */
 function terraced(x: number, z: number, h: number) {
-  const u = (x - SIDING.x) * ALONG.x + (z - SIDING.z) * ALONG.z,
-    v = (x - SIDING.x) * UPHILL.x + (z - SIDING.z) * UPHILL.z
-  const bench = 7.5,
-    fade = 10
-  const along = TERRACES.map(({ at, end }) => {
+  const u = along(x, z),
+    v = uphill(x, z)
+  const fade = 10
+  const ends = TERRACES.map(({ at, end }) => {
     const a = at[0] - 12,
       b = end + 12
     return smooth(a - fade, a, u) * smooth(b + fade, b, u)
   })
   const first = TERRACES[0],
     last = TERRACES[TERRACES.length - 1]
-  if (v < first.offset - bench)
-    return (
-      h + (first.level - h) * along[0] * smooth(first.offset - bench - fade, first.offset - bench, v)
-    )
-  if (v > last.offset + bench)
+  if (v < first.offset - FRONT)
+    return h + (first.level - h) * ends[0] * smooth(first.offset - FRONT - 5, first.offset - FRONT, v)
+  if (v > last.offset + BACK)
     return (
       h +
       (last.level - h) *
-        along[TERRACES.length - 1] *
-        smooth(last.offset + bench + fade, last.offset + bench, v)
+        ends[TERRACES.length - 1] *
+        smooth(last.offset + BACK + fade, last.offset + BACK, v)
     )
   for (let k = 0; k < TERRACES.length; k++) {
     const row = TERRACES[k]
-    if (Math.abs(v - row.offset) <= bench) return h + (row.level - h) * along[k]
+    if (v <= row.offset + BACK) return h + (row.level - h) * ends[k]
     const next = TERRACES[k + 1]
-    if (v < next.offset - bench) {
-      const t = (v - row.offset - bench) / (next.offset - row.offset - 2 * bench)
+    if (v < next.offset - FRONT) {
+      const t = (v - row.offset - BACK) / (next.offset - row.offset - FRONT - BACK)
       const level = row.level + (next.level - row.level) * smooth(0, 1, t)
-      return h + (level - h) * (along[k] + (along[k + 1] - along[k]) * t)
+      return h + (level - h) * (ends[k] + (ends[k + 1] - ends[k]) * t)
     }
   }
   return h
+}
+
+/** The coal yard: level with the siding from the foot of the lowest terrace to the creek, so the
+ * tipple stands in the open and the trains under it can be seen from across the hollow. */
+const COALYARD = { west: 0, east: 62, front: -25, level: 16.2, slope: 0.5 }
+function yarded(x: number, z: number, h: number) {
+  const v = uphill(x, z)
+  if (v > 0) return h
+  const u = along(x, z)
+  const { west, east, front, level, slope } = COALYARD
+  const d = Math.hypot(Math.max(0, west - u, u - east), Math.max(0, front - v))
+  return Math.min(h, level + slope * (d < 4 ? (d * d) / 8 : d - 2))
 }
 
 /** The bench behind the double track, cut back into the foot of the back ridge: level from the
@@ -1015,6 +1036,97 @@ function benched(x: number, z: number, h: number) {
   const bank = YARD + BENCH.slope * rise
   // Only behind the track: the town hill across it keeps its own cut.
   return h + (Math.min(h, bank) - h) * smooth(-146, -154, z)
+}
+
+/** The town's streets, lanes and paths as [x, z, level] along the middle. */
+type Way = { width: number; points: readonly (readonly [number, number, number])[] }
+const onWay = (u: number, v: number, level: number): [number, number, number] => {
+  const { x, z } = onHill(u, v)
+  return [Math.round(x * 10) / 10, Math.round(z * 10) / 10, level]
+}
+const WAYS: readonly Way[] = [
+  // A lane before each row of houses. The lowest runs from the store to the end of its terrace.
+  {
+    width: 3,
+    points: [
+      onWay(-18.5, 12.6, 20.2),
+      onWay(-9, 12.6, 20.5),
+      onWay(3, 12.6, 20.6),
+      onWay(58, 12.6, 20.6),
+    ],
+  },
+  {
+    width: 3,
+    points: [
+      onWay(-20, 36.2, 24.1),
+      onWay(-8, 35.8, 24.1),
+      onWay(2, 35.8, 23.77),
+      onWay(12, 35.8, 24.1),
+      onWay(53, 35.8, 24.1),
+    ],
+  },
+  // The top lane stops short of the notch. A cart track joins it to the next one round the west end.
+  {
+    width: 3,
+    points: [onWay(-8, 60.8, 27.6), onWay(-45, 60.8, 27.6)],
+  },
+  {
+    width: 2.6,
+    points: [
+      onWay(-33, 60.8, 27.6),
+      onWay(-32, 52, 26.8),
+      onWay(-27.5, 43.5, 25.4),
+      onWay(-20, 36.2, 24.1),
+    ],
+  },
+  // The path up to the chapel.
+  {
+    width: 1.6,
+    points: [
+      onWay(31, 55.4, 27.6),
+      onWay(27, 55.2, 27.6),
+      onWay(21, 54.4, 26.6),
+      onWay(14, 53, 25.2),
+      onWay(8, 51.2, 24.1),
+      onWay(2, 49.5, 23.9),
+    ],
+  },
+  // The street climbs from the crossing at 11 % and falls between the houses at 15 %. It comes last,
+  // so it keeps its own level where a lane joins it.
+  {
+    width: 4,
+    points: [
+      [99.5, -174, YARD],
+      [98.6, -162, YARD],
+      [95.8, -151.5, YARD],
+      [94.6, -143.5, YARD],
+      [96.4, -139.6, YARD],
+      onWay(2, 86, 19.8),
+      onWay(2, 76, 20.9),
+      onWay(2, 64, 22.25),
+      onWay(2, 48, 24.05),
+      onWay(2, 38, 24.1),
+      onWay(2.5, 14.5, 20.6),
+      onWay(3, 12.6, 20.6),
+    ],
+  },
+]
+/**
+ * Streets are dug and filled to their own level. The side of a cut starts gently, where spoil lies
+ * at its foot, and steepens into rock. The side of a fill lies at the slope loose earth keeps.
+ */
+function graded(x: number, z: number, h: number) {
+  if (x < 60 || x > 200 || z < -180 || z > -30) return h
+  for (const { width, points } of WAYS) {
+    const { d, w: level } = reach(points, x, z)
+    const out = d - width / 2 - 0.5
+    if (out > 10) continue
+    h =
+      out <= 0
+        ? level
+        : Math.max(level - 0.6 * out, Math.min(h, level + 0.55 * out + 0.28 * out * out))
+  }
+  return h
 }
 
 function town(layout: Layout) {
@@ -1051,59 +1163,47 @@ function town(layout: Layout) {
     flatten(x, -164, 11, YARD)
     place('camphouse', x, -164, yaw)
   }
-  // Searchlight signals guard each end of the double track. Crossbucks stand at both places where
-  // the street crosses the line: over the double track by the depot, and over the tipple lead
-  // below the store, each on the right of the road about 4 m from the rails.
+  // Searchlight signals guard each end of the double track. Crossbucks stand either side of it
+  // where the street crosses, each on the right of the road about 4 m from the rails.
   place('signal', -2, -153.8)
   place('signal', -2, -141.2, Math.PI)
   place('signal', 118, -153.8)
   place('signal', 118, -141.2, Math.PI)
-  place('crossbuck', 95.5, -153.9)
-  place('crossbuck', 104.5, -141.1, Math.PI)
-  place('crossbuck', 112, -42.5, 1.391)
-  place('crossbuck', 130.1, -48.3, -1.573)
+  place('crossbuck', 91.9, -153.9)
+  place('crossbuck', 99.6, -141.1, Math.PI)
 
   // Three terraces of company houses step up the hill above the siding.
-  const siding = SIDING
-  const terraces = TERRACES
-  for (const { offset, level, at } of terraces) {
+  for (const { offset, level, at } of TERRACES) {
     for (const u of at) {
-      const x = siding.x + ALONG.x * u + UPHILL.x * offset,
-        z = siding.z + ALONG.z * u + UPHILL.z * offset
+      const { x, z } = onHill(u, offset)
       flatten(x, z, 11, level)
       place('camphouse', x, z, FACING + (rng() - 0.5) * 0.08)
     }
   }
   const head = TERRACES[TERRACES.length - 1]
-  const top = {
-    x: siding.x + ALONG.x * head.end + UPHILL.x * (head.offset - 5),
-    z: siding.z + ALONG.z * head.end + UPHILL.z * (head.offset - 5),
-  }
+  const top = onHill(head.end, head.offset - 5)
   flatten(top.x, top.z, 13, head.level)
   place('chapel', top.x, top.z, FACING)
-  const store = {
-    x: siding.x + ALONG.x * -26 + UPHILL.x * 12,
-    z: siding.z + ALONG.z * -26 + UPHILL.z * 12,
-  }
-  flatten(store.x, store.z, 11, 19.2)
-  place('store', store.x, store.z, FACING)
-  place('bench', store.x + 6, store.z + 6.5, FACING)
-  place('traveler', store.x - 5, store.z + 8, FACING + 0.5)
+  // The store looks down the lowest lane from the end of it.
+  const store = onHill(-27.5, 11.5)
+  const seat = onHill(-19.1, 14.2),
+    gossip = onHill(-17.6, 8.4)
+  flatten(store.x, store.z, 11, 20.2)
+  place('store', store.x, store.z, FACING + Math.PI / 2)
+  place('bench', seat.x, seat.z, FACING + Math.PI / 2)
+  place('traveler', gossip.x, gossip.z, FACING - Math.PI / 2 + 0.5)
 
-  // The tipple straddles the siding, black with dust, with coal piles round its feet.
-  const at = (u: number, v: number) => ({
-    x: siding.x + ALONG.x * u + UPHILL.x * v,
-    z: siding.z + ALONG.z * u + UPHILL.z * v,
-  })
-  const plant = at(27.5, 0)
+  // The tipple straddles the siding, black with dust, with heaps of coal about the yard.
+  const plant = onHill(27.5, 0)
   place('tipple', plant.x, plant.z, -Math.atan2(ALONG.z, ALONG.x), 1, 0.51)
   for (const [u, v] of [
-    [14, 12],
-    [40, 11],
-    [22, -13],
-    [45, -12],
+    [12, -9],
+    [21, -14],
+    [42, -9],
+    [51, -13],
+    [34, -19],
   ]) {
-    const p = at(u, v)
+    const p = onHill(u, v)
     place('coalpile', p.x, p.z, rng() * Math.PI, 0.8 + 0.4 * rng())
   }
 
@@ -1116,21 +1216,10 @@ function town(layout: Layout) {
   place('bench', -8.4, 136.4, 0.2)
 
   layout.lanes = [
-    {
-      width: 4,
-      points: [
-        [100, -178],
-        [100, -150],
-        [101, -136],
-        [104, -124],
-        [112, -114],
-        [store.x - 18, store.z - 30],
-        [store.x - 8, store.z + 6],
-        [store.x + 14, store.z + 10],
-        [at(6, -14).x, at(6, -14).z],
-        [at(30, -18).x, at(30, -18).z],
-      ],
-    },
+    ...WAYS.map(({ width, points }) => ({
+      width,
+      points: points.map(([x, z]): [number, number] => [x, z]),
+    })),
     // The watchman's path, up from the water and off to the woods.
     {
       width: 1.6,
@@ -1143,13 +1232,6 @@ function town(layout: Layout) {
         [44, 126],
       ],
     },
-    ...terraces.map(({ offset, at }) => ({
-      width: 3,
-      points: [at[0] - 12, at[at.length - 1] + 12].map((u): [number, number] => [
-        Math.round((siding.x + ALONG.x * u + UPHILL.x * (offset - 9.5)) * 10) / 10,
-        Math.round((siding.z + ALONG.z * u + UPHILL.z * (offset - 9.5)) * 10) / 10,
-      ]),
-    })),
   ]
 }
 
@@ -1246,6 +1328,8 @@ function grow(layout: Layout): Placement[] {
       for (let k = 0; k <= n; k++) keep(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, w / 2 + 2)
     }
   }
+  for (let u = COALYARD.west + 6; u < COALYARD.east; u += 6)
+    for (const v of [-6, -13, -20]) keep(onHill(u, v).x, onHill(u, v).z, 6)
   const view = new Float32Array(nx * nz).fill(1e9)
   for (const [x, z, r] of sights(layout)) {
     for (let i = Math.floor((x - r + width / 2) / 2); i <= Math.ceil((x + r + width / 2) / 2); i++) {

@@ -55,7 +55,7 @@ test('a face is made of long and short blocks and stands back in benches, not st
   assert.ok(widths[Math.floor(widths.length * 0.9)] > 1.5 * widths[Math.floor(widths.length * 0.1)])
 })
 
-test('no rock reaches into the way of a train, a building site or a tunnel', () => {
+test('no rock reaches into the way of a train, a street, a building site or a tunnel', () => {
   let beside = 0
   for (const b of blocks) {
     const top = b.y + b.height
@@ -65,6 +65,8 @@ test('no rock reaches into the way of a train, a building site or a tunnel', () 
       assert.ok(rail > profile.clear + 0.4, `${rail} m from the rail at ${p.x}, ${p.z}`)
     }
     assert.ok(field.at(b.x, b.z, field.site) < 0.5, `on a site at ${b.x}, ${b.z}`)
+    for (const p of footprint(b, 0))
+      assert.ok(field.at(p.x, p.z, field.lane) < 0.3, `on a street at ${p.x}, ${p.z}`)
     for (const p of footprint(b)) {
       const bore = ways.gap(p.x, b.y, p.z, top, true)
       assert.ok(bore > profile.clear + 0.6, `${bore} m from the bore at ${p.x}, ${p.z}`)

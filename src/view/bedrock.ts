@@ -125,7 +125,7 @@ export class Bedrock {
   /** The runs of bed that come to the surface inside a rectangle, split at their joints. */
   private courses(x0: number, z0: number, x1: number, z1: number) {
     const { beds, field } = this
-    const { heights: h, site, portal, stride, layout } = field
+    const { heights: h, site, lane, portal, stride, layout } = field
     const { width: w, depth: d } = layout
     const found = new Map<string, Course>()
     const corner = [0, 1, stride + 1, stride]
@@ -142,7 +142,8 @@ export class Bedrock {
         const gx = (b + c - a - e) / 2,
           gz = (e + c - a - b) / 2
         const slope = hypot(gx, gz)
-        if (slope < STEEP || portal[idx] || portal[idx + stride + 1] || site[idx] > 0.02) continue
+        if (slope < STEEP || portal[idx] || portal[idx + stride + 1]) continue
+        if (site[idx] > 0.02 || lane[idx] > 0.02) continue
         const x = i - w / 2,
           z = j - d / 2
         at[0] = band(x, a, z)
@@ -222,6 +223,8 @@ export class Bedrock {
     const blocks: Block[] = []
     // Never into the way of a train, whatever runs there.
     const clear = field.profile.clear + 0.6
+    const taken = (x: number, z: number) =>
+      field.at(x, z, field.site) > 0.3 || field.at(x, z, field.lane) > 0.1
     for (const course of this.courses(x0 - SPAN, z0 - SPAN, x0 + size + SPAN, z0 + size + SPAN)) {
       const { length, bed: k, n } = course
       const x = course.x / length,
@@ -249,8 +252,8 @@ export class Bedrock {
         const px = x + nz * along * width,
           pz = z - nx * along * width
         push = min(push, this.ways.gap(px, y, pz, y + height) - clear)
-        // Nor over the edge of a building's plot.
-        while (push > 0 && field.at(px + nx * push, pz + nz * push, field.site) > 0.3) push -= 0.2
+        // Nor over the edge of a building's plot or a street.
+        while (push > 0 && taken(px + nx * push, pz + nz * push)) push -= 0.2
       }
       if (push < 0) continue
       const depth = push + height / slope + 0.5

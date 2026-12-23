@@ -411,6 +411,51 @@ test('no house stands in a pit or on a perch, and no building is sunk into the g
   }
 })
 
+test('a cart can climb every street and lane, and the street crosses the line on the level', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  assert.ok(layout.lanes)
+  const main = layout.lanes.find(({ width }) => width === 4)
+  assert.ok(main)
+  /** Where the street runs at a given z: it only ever climbs south. */
+  const street = (z: number) => {
+    const i = main.points.findIndex((p) => p[1] >= z)
+    if (i < 1) return Number.NaN
+    const [a, b] = [main.points[i - 1], main.points[i]]
+    return a[0] + ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1])
+  }
+  let crossed = 0
+  for (const { width, points } of layout.lanes) {
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1],
+        [bx, bz] = points[i]
+      const long = Math.hypot(bx - ax, bz - az)
+      const dx = (bx - ax) / long,
+        dz = (bz - az) / long
+      for (let s = 0; s + 4 <= long; s += 1) {
+        const x = ax + dx * s,
+          z = az + dz * s
+        const y = field.at(x, z)
+        const grade = Math.abs(field.at(x + dx * 4, z + dz * 4) - y) / 4
+        // Footpaths may be steeper. Nothing on wheels goes there.
+        const limit = width < 2 ? 0.4 : 0.17
+        assert.ok(grade < limit, `${(grade * 100).toFixed(0)} % at ${x}, ${z}`)
+        const side = width / 2 - 0.2
+        const tilt = field.at(x + dz * side, z - dx * side) - field.at(x - dz * side, z + dx * side)
+        // A lane leans with the street where it crosses it.
+        const joins = width === 3 && Math.abs(x - street(z)) < 5
+        if (width >= 2 && !joins) assert.ok(Math.abs(tilt) < 0.35, `leans ${tilt} m at ${x}, ${z}`)
+        if (width === 4 && field.at(x, z, field.rail) < 2) {
+          crossed++
+          assert.ok(Math.abs(y - 19.2) < 0.15, `crosses the line at ${y}`)
+        }
+      }
+    }
+  }
+  assert.ok(crossed > 2, 'the street crosses the double track')
+})
+
 test('about 2,500 trees close the slopes in ecological drifts, clear of the line and the water', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
