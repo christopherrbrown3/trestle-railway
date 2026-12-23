@@ -251,7 +251,13 @@ export function restingLift(
   ignore?: string,
 ) {
   if (kind === 'platform') return RAIL_TOP
-  if (kind === 'depot') return RAIL_TOP + PLATFORM_TOP
+  if (kind === 'depot') {
+    // A depot rests on its paving only where the line can dock it: the same
+    // reach the automatic platform snap uses. Beyond it the depot can never
+    // dock, so it rests on the ground instead of floating above it.
+    const hit = alignment(field).nearest({ x, y: 0, z }, true)
+    return hit && hit.distance <= (SCENERY.depot.face ?? 0) ? RAIL_TOP + PLATFORM_TOP : 0
+  }
   if (kind === 'tipple') return field.at(x, z, field.rail) < 13.9 ? RAIL_TOP : 0
   if (kind === 'station') return field.at(x, z, field.rail) < 13.9 ? RAIL_TOP + PLATFORM_TOP : 0
   if (SCENERY[kind].group !== 'details' || kind === 'van') return 0
