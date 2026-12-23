@@ -77,6 +77,13 @@ multi-chime horn, so they read over the engine underneath. Measured on 22 Decemb
 | multi-chime horn | its chord | 0.0844 | 550.8 | 11 | 0.0852 | 550.8 | 12 |
 | diesel bell, 1.8 s | 880 Hz, 3 strikes | 0.0769 | 878.9 | 3 | 0.0769 | 878.9 | 3 |
 
+After review, the breath was brought to 12 % of the whistle, the dynamo was silenced on
+the move, a second horn press fades the first through its own cut, and the air pump no longer
+plays the strokes it missed during a stall. The check passed again on both engines on the same
+laptop, under a load average near 29, which moved the beat counts by one or two strokes. The
+whistle read 0.0732 in WebKit and 0.0742 in Chrome. One earlier run at that load counted 5
+diesel bell strikes in 1.8 s instead of 3 and failed. The rerun read 3 in both engines.
+
 Notch 8 reads 46.9 Hz because 52 Hz falls between the 46.9 and 58.6 Hz bins. The horn's loudest
 bin is its top chime, 554 Hz. The unit tests in `test/sound.test.ts` check the exact numbers of
 section 4.4 of the [Laurel Gap plan](expansions/appalachian.md#44-sound) on a recorded graph: the

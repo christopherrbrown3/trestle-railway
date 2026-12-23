@@ -320,6 +320,25 @@ test('a stopped Northern pants twice every 1.6 s over its blower and dynamo', as
   assert.ok(blower && (blower.into[0] as Node).gain.target > 0.02)
   const dynamo = ac.nodes.find((n) => n.kind === 'oscillator' && n.frequency.target === 1150)
   assert.ok(dynamo && (dynamo.into[0] as Node).gain.target > 0)
+  // On the move the dynamo is lost under the engine.
+  await drive(audio, ac, { voice: 'steam', speed: 6, throttle: 0.5 }, 1)
+  assert.equal((dynamo.into[0] as Node).gain.target, 0)
+})
+
+test('after a stall the air pump starts afresh instead of playing every stroke it missed', async () => {
+  const { audio, ac } = await awake()
+  await drive(audio, ac, { voice: 'steam', speed: 0, throttle: 0 }, 2)
+  const pants = () =>
+    ac.nodes.filter((n) => n.kind === 'filter' && n.type === 'lowpass' && n.frequency.target === 420)
+  const before = pants().length
+  // The main thread stalls for 6 s, then one frame arrives.
+  ac.currentTime += 6
+  audio.update(frame({ voice: 'steam', speed: 0, throttle: 0 }))
+  const late = pants()
+    .slice(before)
+    .map((f) => (f.into[0] as Node).gain.events[0].time)
+  assert.ok(late.length <= 2, `${late.length} strokes at once`)
+  for (const time of late) assert.ok(time >= ac.currentTime, 'no stroke lands in the past')
 })
 
 test('the whistle is three scooped chimes through the tunnel echo path', async () => {
@@ -347,13 +366,27 @@ test('the whistle is three scooped chimes through the tunnel echo path', async (
     assert.equal(band.frequency.target, hz)
     assert.equal(band.Q.target, 6)
   }
-  const env = made[0]
-  assert.equal(env.into[0], cutoff, 'the whistle joins the path that feeds the tunnel echo')
+  const [cut, env] = made
+  assert.equal(cut.into[0], cutoff, 'the whistle joins the path that feeds the tunnel echo')
+  assert.equal(env.into[0], cut)
   const fade = env.gain.events.at(-1) as Event
   assert.ok(Math.abs(fade.time - ac.currentTime - 1.4) < 1e-9)
   assert.ok(
     made.some((n) => n.kind === 'source'),
     'breath noise',
+  )
+  // A second press fades the first through its cut and leaves its envelope as it was, so
+  // no engine can jump the old blast back to an earlier envelope value.
+  const shape = env.gain.events.length
+  ac.currentTime += 0.6
+  await audio.horn('steam')
+  assert.equal(env.gain.events.length, shape)
+  assert.deepEqual(
+    cut.gain.events.map((e) => [e.kind, e.value, e.time]),
+    [
+      ['set', 1, ac.currentTime],
+      ['target', 0, ac.currentTime],
+    ],
   )
   assert.equal(hornName('steam'), 'Whistle')
   assert.equal(hornName('chime'), 'Horn')
@@ -386,8 +419,8 @@ test('the multi-chime horn is five detuned, scooped and spread chimes', async ()
   // Wider: the chimes split across two sides.
   const sides = made.filter((n) => n.kind === 'panner').map((p) => p.pan.target)
   assert.deepEqual(sides, [-0.35, 0.35])
-  const peak = Math.max(...made[0].gain.events.map((e) => e.value))
-  const fade = made[0].gain.events.at(-1) as Event
+  const peak = Math.max(...made[1].gain.events.map((e) => e.value))
+  const fade = made[1].gain.events.at(-1) as Event
   assert.ok(Math.abs(fade.time - t - 1.3) < 1e-9)
   ac.currentTime += 2
   const old = ac.nodes.length

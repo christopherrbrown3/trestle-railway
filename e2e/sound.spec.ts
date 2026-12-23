@@ -22,6 +22,24 @@ async function importBoard(page: Page, layout: Layout) {
   await expect(page.locator('#world')).toHaveText(layout.name)
 }
 
+/** Lichtensee with a Northern leading the first train and a wide-cab diesel the second. */
+function bells() {
+  const layout = { ...lichtensee(), name: 'Bells on Lichtensee', version: 2 as const }
+  const [first] = layout.trains
+  first.vehicles = ['northern', 'northerntender', 'daycoach']
+  delete first.route
+  layout.trains.push({
+    ...first,
+    id: 'r2',
+    name: 'Coal drag',
+    vehicles: ['widecab', 'hopper'],
+    cursor: { track: 'platform-road', s: 5, dir: 1 },
+    speed: 0,
+    throttle: 0,
+  })
+  return layout
+}
+
 type Audio = { enabled: boolean; bell: boolean; voiceNodes: number }
 const audio = (page: Page) =>
   page.evaluate(() => {
@@ -47,19 +65,7 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   expect(await audio(page)).toMatchObject({ enabled: false, bell: false })
 
   // A Northern leads the first train and a wide-cab diesel the second.
-  const layout = { ...lichtensee(), name: 'Bells on Lichtensee', version: 2 as const }
-  const [first] = layout.trains
-  first.vehicles = ['northern', 'northerntender', 'daycoach']
-  delete first.route
-  layout.trains.push({
-    ...first,
-    id: 'r2',
-    name: 'Coal drag',
-    vehicles: ['widecab', 'hopper'],
-    cursor: { track: 'platform-road', s: 5, dir: 1 },
-    speed: 0,
-    throttle: 0,
-  })
+  const layout = bells()
   await importBoard(page, layout)
   await frames(page, 4)
 
@@ -116,4 +122,78 @@ test('the Bell pedal and key N ring the bell of an engine that has one, beside i
   expect((await audio(page)).voiceNodes).toBeLessThanOrEqual(48)
 
   expect(errors, 'the console stayed clean').toEqual([])
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 })
+
+  // Every control on the desk and in its corners, measured where it is drawn: each is a
+  // whole 44 px target inside the viewport and the desk, and none covers another.
+  const crowded = (page: Page) =>
+    page.evaluate(() => {
+      const view = { w: innerWidth, h: innerHeight }
+      const desk = (document.querySelector('#desk') as HTMLElement).getBoundingClientRect()
+      const controls = [...document.querySelectorAll<HTMLElement>('#desk button, #ride > .corner')]
+        .filter((b) => b.getClientRects().length)
+        .map((b) => ({
+          name: b.getAttribute('aria-label') ?? '',
+          r: b.getBoundingClientRect(),
+          inDesk: !!b.closest('#desk'),
+        }))
+      const faults: string[] = []
+      for (const { name, r, inDesk } of controls) {
+        if (r.width < 43.99 || r.height < 43.99) faults.push(`${name} is ${r.width}x${r.height}`)
+        if (r.left < -0.5 || r.top < -0.5 || r.right > view.w + 0.5 || r.bottom > view.h + 0.5)
+          faults.push(`${name} leaves the viewport`)
+        if (inDesk && (r.left < desk.left - 0.5 || r.right > desk.right + 0.5))
+          faults.push(`${name} leaves the desk`)
+      }
+      for (const [i, a] of controls.entries())
+        for (const b of controls.slice(i + 1)) {
+          const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
+          const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
+          if (x > 0.5 && y > 0.5) faults.push(`${a.name} covers ${b.name}`)
+        }
+      const power = (document.querySelector('#power') as HTMLElement).getBoundingClientRect()
+      if (power.width < 64) faults.push(`the throttle is ${power.width} px wide`)
+      return faults
+    })
+  const sizes: [number, number][] = [
+    [320, 568],
+    [360, 740],
+    [390, 844],
+    [844, 390],
+  ]
+  async function fits(page: Page, what: string) {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height })
+      // Layout only: two animation frames settle it without waiting on the renderer.
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      )
+      expect(await crowded(page), `${what} at ${width} x ${height}`).toEqual([])
+    }
+  }
+
+  test('the desk fits every control at 44 px with or without the Bell pedal', async ({
+    page,
+    errors,
+  }) => {
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    await expect(page.locator('#loading')).toBeHidden()
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    await expect(page.locator('[data-action=bell]')).toBeHidden()
+    await fits(page, 'the Swiss electric')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await importBoard(page, bells())
+    await expect(page.locator('[data-action=bell]')).toBeVisible()
+    await fits(page, 'the Northern')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Trains and switches', exact: true }).click()
+    await page.locator('[data-action="train-1"]').click()
+    await expect(page.locator('#locomotive')).toHaveText('Coal drag')
+    await page.keyboard.press('Escape')
+    await fits(page, 'the wide-cab')
+    expect(errors, 'the console stayed clean').toEqual([])
+  })
 })

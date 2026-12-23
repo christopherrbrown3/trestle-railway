@@ -195,7 +195,12 @@ class Kit {
   }
 }
 
-type Horn = { env: GainNode; sources: AudioScheduledSourceNode[]; done: () => void }
+/**
+ * One press: its envelope, and a cut after it that a second press fades. The cut carries no
+ * other automation, so fading it never makes WebKit jump back to an earlier envelope value,
+ * as cancelling the envelope's own ramp did.
+ */
+type Horn = { cut: GainNode; sources: AudioScheduledSourceNode[]; done: () => void }
 type Wiring = {
   kit: Kit
   /** The train's own path: it follows distance and cover. */
@@ -241,8 +246,8 @@ abstract class Engine {
   horn(t: number) {
     const last = this.horning
     if (last) {
-      last.env.gain.cancelScheduledValues(t)
-      last.env.gain.setTargetAtTime(0, t, 0.006)
+      last.cut.gain.setValueAtTime(1, t)
+      last.cut.gain.setTargetAtTime(0, t, 0.006)
       for (const src of last.sources) stopAt(src, t + 0.03)
     }
     // Never past the budget: a last press still holding nodes lets go at once.
@@ -320,10 +325,13 @@ class Steam extends Engine {
     // The blower at rest, the drifting valves while coasting, and little of either at work.
     follow(this.hissBand.frequency, moving ? 2600 : 1500, t, 0.3)
     follow(this.hiss.gain, moving ? (working ? 0.004 : 0.03 * smooth(0.16, 4, speed)) : 0.026, t, 0.3)
-    follow(this.dynamo.gain, 0.0035, t, 0.3)
+    // The dynamo's whine is heard only while the engine stands; on the move it is lost.
+    follow(this.dynamo.gain, moving ? 0 : 0.0035, t, 0.3)
     this.beats(frame, t, speed, throttle, roar)
     if (!moving && !paused) {
       if (this.pantAt < 0) this.pantAt = t + 0.7
+      // After a stall the pump starts a fresh stroke instead of playing every one it missed.
+      else if (this.pantAt < t - 0.05) this.pantAt = t + 0.01
       while (this.pantAt < t + LEAD) {
         this.pant(this.pantAt, 1)
         this.pant(this.pantAt + 0.34, 0.78)
@@ -413,14 +421,15 @@ class Steam extends Engine {
   /** The three-chime whistle, 1.4 s for each press. */
   protected sound(t: number): Horn | undefined {
     const kit = this.kit
-    if (!kit.room(10)) return
-    const env = kit.gain(this.wiring.horn, 0)
+    if (!kit.room(11)) return
+    const cut = kit.gain(this.wiring.horn, 1)
+    const env = kit.gain(cut, 0)
     env.gain.setValueAtTime(0, t)
     env.gain.linearRampToValueAtTime(0.13, t + 0.06)
     env.gain.linearRampToValueAtTime(0.115, t + 1.16)
     env.gain.exponentialRampToValueAtTime(0.0001, t + 1.4)
-    // Breath: broad noise at about 12 % of the chord's level.
-    const breath = kit.play(kit.gain(kit.filter(env, 'bandpass', 1400, 0.9), 0.5))
+    // Breath: broad noise at 12 % of the chord's level, measured as RMS after the filters.
+    const breath = kit.play(kit.gain(kit.filter(env, 'bandpass', 1400, 0.9), 0.375))
     breath.start(t, kit.rng() * 1.5, 1.42)
     const sources: AudioScheduledSourceNode[] = [breath]
     for (const hz of WHISTLE) {
@@ -431,7 +440,7 @@ class Steam extends Engine {
       o.stop(t + 1.42)
       sources.push(o)
     }
-    return { env, sources, done: kit.close(breath) }
+    return { cut, sources, done: kit.close(breath) }
   }
 }
 
@@ -504,8 +513,9 @@ class Chime extends Engine {
   /** The five-chime horn, 1.3 s for each press, its chimes split across a wider image. */
   protected sound(t: number): Horn | undefined {
     const kit = this.kit
-    if (!kit.room(10)) return
-    const env = kit.gain(this.wiring.horn, 0)
+    if (!kit.room(11)) return
+    const cut = kit.gain(this.wiring.horn, 1)
+    const env = kit.gain(cut, 0)
     env.gain.setValueAtTime(0, t)
     env.gain.linearRampToValueAtTime(0.075, t + 0.05)
     env.gain.linearRampToValueAtTime(0.066, t + 1.06)
@@ -527,7 +537,7 @@ class Chime extends Engine {
       o.stop(t + 1.32)
       sources.push(o)
     }
-    return { env, sources, done: kit.close(sources[0]) }
+    return { cut, sources, done: kit.close(sources[0]) }
   }
 }
 /** Synthesized miniature soundscape. No media request and no context before a gesture. */

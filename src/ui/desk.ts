@@ -164,6 +164,8 @@ export class Desk {
     horn.setAttribute('aria-label', name)
     el('span', horn).textContent = name
     el('[data-action=bell]').hidden = !hasBell(voice)
+    // A fourth pedal needs its own column on a phone (src/style.css, "belled").
+    el('#desk').classList.toggle('belled', hasBell(voice))
     if (game.audio.bell && (!hasBell(voice) || train?.id !== this.ringing))
       void game.audio.ring(false)
     this.syncSound()
