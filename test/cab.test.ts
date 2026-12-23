@@ -11,7 +11,7 @@ import {
   Vector3,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
-import type { Train } from '../src/rail/types.ts'
+import type { Train, Vehicle } from '../src/rail/types.ts'
 import {
   AIR,
   AmericanCab,
@@ -66,6 +66,32 @@ function fires(car: VehicleModel) {
   const found = new Set<MeshStandardMaterial>()
   car.root.traverse((item) => {
     if (item instanceof Mesh && item.material.name === 'Firebox') found.add(item.material)
+  })
+  return [...found]
+}
+
+/** The shader the renderer would compile for a finish, with the uniforms it would read. */
+function compile(material: MeshStandardMaterial) {
+  const { vertexShader, fragmentShader } = ShaderLib.standard
+  const shader = { vertexShader, fragmentShader, uniforms: {} }
+  material.onBeforeCompile(
+    shader as unknown as WebGLProgramParametersWithUniforms,
+    undefined as never,
+  )
+  return shader as typeof shader & {
+    uniforms: {
+      firelight: { value: Color }
+      fireAt: { value: Vector3 }
+      gaugeWarp: { value: Vector3 }
+      through: { value: number }
+    }
+  }
+}
+/** The finishes of a car that go by one of these names. */
+function finishes(car: VehicleModel, ...names: string[]) {
+  const found = new Set<MeshStandardMaterial>()
+  car.root.traverse((item) => {
+    if (item instanceof Mesh && names.includes(item.material.name)) found.add(item.material)
   })
   return [...found]
 }
@@ -242,13 +268,6 @@ test('the firebox glows with the throttle and against the night, and each engine
 })
 
 test('the American dials and lining glow through their own colours, and the Swiss panel does not', async () => {
-  const finishes = (car: VehicleModel, name: string) => {
-    const found = new Set<MeshStandardMaterial>()
-    car.root.traverse((item) => {
-      if (item instanceof Mesh && item.material.name === name) found.add(item.material)
-    })
-    return [...found]
-  }
   for (const kind of ['northern', 'widecab'] as const) {
     const car = new VehicleModel(kind, await stockFile(`${kind}.glb`))
     car.setInterior(0)
@@ -259,13 +278,26 @@ test('the American dials and lining glow through their own colours, and the Swis
     for (const dial of dials) {
       near(dial.emissiveIntensity, panelGlow(1))
       // A black dial under cream figures stays black only if the paint colours its glow.
-      const shader = { fragmentShader: '#include <emissivemap_fragment>' }
-      dial.onBeforeCompile(shader as never, undefined as never)
-      assert.match(shader.fragmentShader, /totalEmissiveRadiance\*=vColor\.rgb/)
+      const { fragmentShader, uniforms } = compile(dial)
+      assert.match(fragmentShader, /totalEmissiveRadiance\*=mix\(vec3\(1\.\),vColor\.rgb,through\)/)
+      assert.equal(uniforms.through.value, 1)
+      assert.equal(uniforms.firelight.value.r, 0, 'the fire lights the paint, not the dials')
     }
-    for (const lining of finishes(car, 'Interior')) near(lining.emissiveIntensity, liningGlow(1))
+    for (const lining of finishes(car, 'Interior')) {
+      near(lining.emissiveIntensity, liningGlow(1))
+      assert.equal(compile(lining).uniforms.through.value, 1)
+    }
+    // Nothing else on the engine glows through its paint.
+    for (const other of finishes(car, 'Alloy', 'CeilingLights', 'Chassis', 'Firebox'))
+      assert.ok(!compile(other).uniforms.through?.value, `${other.name} glows through its paint`)
     car.dispose()
   }
+  // A coach has no cab: its lit saloon keeps the even glow its own map gives it.
+  const coach = new VehicleModel('daycoach', await stockFile('daycoach.glb'))
+  coach.setInterior(1)
+  for (const lining of finishes(coach, 'Interior', 'Instruments'))
+    assert.equal(compile(lining).fragmentShader, ShaderLib.standard.fragmentShader)
+  coach.dispose()
   const swiss = new VehicleModel('electric', await stockFile('electric.glb'))
   swiss.setInterior(1)
   for (const dial of finishes(swiss, 'Instruments')) near(dial.emissiveIntensity, 0.43)
@@ -276,38 +308,21 @@ test('at night the fire lights its own engine, through the finishes and with no 
   const source = await stockFile('northern.glb')
   const a = new VehicleModel('northern', source)
   const b = new VehicleModel('northern', source)
-  const finishes = (car: VehicleModel) => {
-    const found = new Set<MeshStandardMaterial>()
-    car.root.traverse((item) => {
-      assert.ok(!('isLight' in item), `${item.name} is a scene light`)
-      if (item instanceof Mesh && (FIRELIT as readonly string[]).includes(item.material.name))
-        found.add(item.material)
-    })
-    return [...found]
-  }
-  const compile = (material: MeshStandardMaterial) => {
-    const { vertexShader, fragmentShader } = ShaderLib.standard
-    const shader = { vertexShader, fragmentShader, uniforms: {} }
-    material.onBeforeCompile(
-      shader as unknown as WebGLProgramParametersWithUniforms,
-      undefined as never,
-    )
-    return shader as typeof shader & {
-      uniforms: { firelight: { value: Color }; fireAt: { value: Vector3 }; gaugeWarp?: unknown }
-    }
-  }
-  const mine = finishes(a)
+  a.root.traverse((item) => assert.ok(!('isLight' in item), `${item.name} is a scene light`))
+  const mine = finishes(a, ...FIRELIT)
   assert.deepEqual(new Set(mine.map((item) => item.name)), new Set(FIRELIT))
-  for (const item of finishes(b)) assert.ok(!mine.includes(item), `${item.name} is shared`)
+  for (const item of finishes(b, ...FIRELIT))
+    assert.ok(!mine.includes(item), `${item.name} is shared`)
   const lit = mine.map((item) => ({ item, shader: compile(item) }))
   for (const { item, shader } of lit) {
     assert.match(shader.fragmentShader, /totalEmissiveRadiance\+=.*firelight/)
-    // The running gear still follows the rails.
-    assert.equal(!!shader.uniforms.gaugeWarp, item.name === 'Chassis')
-    assert.equal(/gaugeWarp/.test(shader.vertexShader), item.name === 'Chassis')
+    // The running gear still follows the rails, and nothing else moves with it.
+    a.setGauge('metre')
+    const { x, y } = shader.uniforms.gaugeWarp.value
+    if (item.name === 'Chassis') assert.deepEqual([x, y], [a.warp.scale, a.warp.shift])
+    else assert.deepEqual([x, y], [1, 0])
+    a.setGauge('standard')
   }
-  // Two programs at most for one set of maps: the warped running gear and everything else.
-  assert.equal(new Set(mine.map((item) => item.customProgramCacheKey())).size, 2)
   // The light sits at the ashpan, wherever the engine has gone.
   a.root.position.set(40, 6, -12)
   a.root.updateMatrixWorld(true)
@@ -325,12 +340,40 @@ test('at night the fire lights its own engine, through the finishes and with no 
   near(engineLight(0.5, 1), engineLight(1, 1) / 2)
   const ashpan = a.body.getObjectByName('FireboxGlow')?.getWorldPosition(new Vector3())
   assert.ok(ashpan && fireAt.value.distanceTo(ashpan) < 1e-6)
-  // Engines without a fire keep the finishes they share.
+  // A diesel has no fire to light it.
   const widecab = new VehicleModel('widecab', await stockFile('widecab.glb'))
   widecab.setInterior(1)
   hold(widecab, run({ throttle: 1 }), 0.1)
-  for (const item of finishes(widecab)) assert.doesNotMatch(item.customProgramCacheKey(), /firelit/)
+  for (const item of finishes(widecab, ...FIRELIT))
+    assert.ok(!compile(item).uniforms.firelight?.value.r, `${item.name} is lit by a fire`)
   for (const car of [a, b, widecab]) car.dispose()
+})
+
+test('the American stock adds one patched program for each set of maps, and the Swiss none', async () => {
+  // three.js compiles a program for each patch and each set of maps, and a layout may have
+  // eight more than Wintertal (plan 5.2). One patch serves the dials, the fire and the gauge.
+  const programs = new Map<string, Set<string>>()
+  const kinds = ['northern', 'northerntender', 'widecab', 'daycoach', 'observation', 'hopper']
+  for (const kind of kinds as Vehicle[]) {
+    const car = new VehicleModel(kind, await stockFile(`${kind}.glb`))
+    car.root.traverse((item) => {
+      if (!(item instanceof Mesh) || item.material.name.endsWith('Glass')) return
+      const { map, normalMap, emissiveMap } = item.material as MeshStandardMaterial
+      const maps = `${!!map} ${!!normalMap} ${emissiveMap?.channel}`
+      const patches = programs.get(maps) ?? new Set()
+      programs.set(maps, patches.add(item.material.customProgramCacheKey()))
+    })
+    car.dispose()
+  }
+  const counts = [...programs.values()].map((patches) => patches.size)
+  // Only plainly mapped paint needs both: the engine's by its fire, and the cars' without one.
+  assert.deepEqual(counts.sort(), [1, 1, 1, 1, 2])
+  const swiss = new VehicleModel('electric', await stockFile('electric.glb'))
+  swiss.root.traverse((item) => {
+    if (!(item instanceof Mesh) || item.material.name === 'Chassis') return
+    assert.doesNotMatch(item.material.customProgramCacheKey(), /firelight|gaugeWarp|dressed/)
+  })
+  swiss.dispose()
 })
 
 test('the ashpan pool is one draw call, laid in layers where it draws straight to the screen', async () => {

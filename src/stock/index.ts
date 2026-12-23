@@ -13,10 +13,10 @@ import {
   SpriteMaterial,
   type Texture,
   Vector3,
-  type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
 import { AmericanCab, FIRELIT } from './cab.ts'
+import { dress, type Firelight, firelight, warpChassis } from './finish.ts'
 import { gltf } from './loader.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
@@ -259,23 +259,6 @@ const up = new Vector3()
 const basis = new Matrix4()
 const rest = new Vector3()
 
-/** Inside the built gauge z stretches, beyond it everything moves out rigidly (plan 2.5). */
-const WARP_VERTEX = /* glsl */ `#include <begin_vertex>
-transformed.z = abs(transformed.z) <= gaugeWarp.z
-  ? transformed.z * gaugeWarp.x
-  : transformed.z + sign(transformed.z) * gaugeWarp.y;`
-
-/**
- * One function for every warped material, so they share one program per variant and only
- * the uniform differs between cars. Three calls it with the material as `this`.
- */
-function warpChassis(this: Material, shader: WebGLProgramParametersWithUniforms) {
-  shader.uniforms.gaugeWarp = this.userData.gaugeWarp
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 gaugeWarp;')
-    .replace('#include <begin_vertex>', WARP_VERTEX)
-}
-
 /** The farthest the warp moves any vertex, between the narrowest and widest gauges. */
 const gauges = Object.values(GAUGES).map((profile) => profile.gauge)
 const REACH = (Math.max(...gauges) - Math.min(...gauges)) / 2
@@ -400,7 +383,10 @@ export class VehicleModel {
   private glow?: SpriteMaterial
   private readonly release: () => void
   private readonly powered: boolean
-  private readonly steam: boolean
+  /** An American engine's cab, whose dials and lining light up through their paint (T8). */
+  private readonly american: boolean
+  /** The fire that lights a steam engine at night. */
+  private readonly fire?: Firelight
   private readonly panel?: CabPanel
   /** The American cabs: miles an hour, psi, and on a steam engine its fire (T8). */
   private readonly cab?: AmericanCab
@@ -411,13 +397,13 @@ export class VehicleModel {
     this.kind = kind
     this.release = release
     this.powered = row.role === 'locomotive'
-    this.steam = this.powered && row.voice === 'steam'
+    if (this.powered && row.voice === 'steam') this.fire = firelight()
     this.root = source.clone()
     this.body = requireNode(this.root, 'Body')
     this.eye = requireNode(this.body, 'Eye')
     // The Swiss km/h needle is the mesh; an American cab turns its gauge pivots itself.
-    const american = this.powered && AmericanCab.fits(this.body)
-    this.needle = american ? undefined : this.body.getObjectByName('Speedometer_Instruments')
+    this.american = this.powered && AmericanCab.fits(this.body)
+    this.needle = this.american ? undefined : this.body.getObjectByName('Speedometer_Instruments')
     this.passengers = this.body.children.filter((node) => node.name.startsWith('Passengers'))
     this.front = requireNode(this.root, 'FrontBogie')
     this.rear = requireNode(this.root, 'RearBogie')
@@ -452,8 +438,8 @@ export class VehicleModel {
     })
     // Only the Swiss cabs carry the jewelled panel. T8 drives the American cabs.
     if (this.body.getObjectByName('ToggleP_Alloy')) this.panel = new CabPanel(this.body)
-    else if (american)
-      this.cab = new AmericanCab(this.body, this.steam, (finish) => this.paints(finish))
+    else if (this.american)
+      this.cab = new AmericanCab(this.body, (finish) => this.paints(finish), this.fire)
     // A headlamp halo sits on each lamp marker the model has; L and R are optional.
     for (const end of ['Front', 'Rear']) {
       const lights = ['L', 'R', 'T'].flatMap((suffix) => {
@@ -521,9 +507,10 @@ export class VehicleModel {
       }
     }
     // A steam engine's fire lights its own body and gear at night, so it owns those finishes too.
-    const firelit = this.steam && (FIRELIT as readonly string[]).includes(finish)
+    const firelit = this.fire && (FIRELIT as readonly string[]).includes(finish)
     if (OWN.includes(finish) || firelit || finish.endsWith('Lights'))
       item.material = this.copy(material)
+    else if (finish !== 'Chassis' && !finish.endsWith('Glass')) this.dress(material)
   }
 
   /**
@@ -539,11 +526,28 @@ export class VehicleModel {
       own.userData.gaugeWarp = this.gaugeWarp
       own.onBeforeCompile = warpChassis
     }
+    this.dress(own)
     if (own.name === 'Enamel' && this.color) own.color.set(this.color)
     this.copies.set(material, own)
     this.mine.add(own)
     this.finishes.set(own.name, [...(this.finishes.get(own.name) ?? []), own])
     return own
+  }
+
+  /**
+   * Dress an American finish that needs the patch in `finish.ts`: running gear, an engine's
+   * own paint by its fire, and a cab's dials and lining. A finish with no map joins them. The
+   * gear and the lamps have none either, so without this a train would need both the patched
+   * program and the plain one for its mapless parts. The mapped ones stay plain, as scenery
+   * from the same finishes is (plan 5.2).
+   */
+  private dress(material: MeshStandardMaterial) {
+    if (STOCK[this.kind].gauge !== 'standard') return
+    const { name, map } = material
+    const { gaugeWarp } = material.userData
+    const fire = (FIRELIT as readonly string[]).includes(name) ? this.fire : undefined
+    const through = this.american && (name === 'Instruments' || name === 'Interior')
+    if (gaugeWarp || fire || through || !map) dress(material, { fire, gaugeWarp, through })
   }
 
   /** Every copy of one finish this car has made, across its files and levels. */

@@ -1,6 +1,5 @@
 import {
   AdditiveBlending,
-  Color,
   CustomBlending,
   DataTexture,
   DstColorFactor,
@@ -18,6 +17,7 @@ import {
   Vector3,
 } from 'three'
 import type { Train } from '../rail/types.ts'
+import type { Firelight } from './finish.ts'
 
 type Controls = Pick<Train, 'direction' | 'speed' | 'throttle' | 'brake' | 'lights'>
 
@@ -84,7 +84,7 @@ const LAYERS = 4
 
 /**
  * The panel lamps on the dials and the lamp in the cab roof. The runtime's even glow suits
- * the Swiss panel; these light the painted figures (see `through`), so they run brighter.
+ * the Swiss panel; these light the painted figures (see `finish.ts`), so they run brighter.
  */
 export const panelGlow = (night: number) => 0.3 + 0.75 * clamp(night)
 export const liningGlow = (night: number) => 1.8 * clamp(night)
@@ -117,68 +117,8 @@ export class Flicker {
   }
 }
 
-/**
- * Light a finish through its own colours. The runtime glows the dials and the cab lining
- * evenly, which washes white figures into their black dials and flattens the cab at night.
- * This multiplies the glow by the painted colour, so the figures and needles light up and the
- * dial stays black, as on the prototype's lit gauges.
- */
-function through(material: MeshStandardMaterial) {
-  if (material.userData.through) return
-  material.userData.through = true
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-#if defined(USE_COLOR)||defined(USE_COLOR_ALPHA)
- totalEmissiveRadiance*=vColor.rgb;
-#endif`,
-    )
-  }
-  material.customProgramCacheKey = () => 'cab-glow'
-  material.needsUpdate = true
-}
-
 /** The finishes of a steam engine's body and running gear that its fire lights at night. */
 export const FIRELIT = ['Chassis', 'Alloy', 'Satin', 'Enamel'] as const
-/** The ballast under the ashpan, below the `FireboxGlow` marker, where its light lands. */
-const BED = 1.15
-
-/** Where the fire is in the world, and how brightly it lights the engine. */
-type Firelight = { fireAt: { value: Vector3 }; firelight: { value: Color } }
-
-/**
- * Light one of the engine's own finishes from its fire: straight from the ashpan onto what
- * faces it, and back up from the glowing ballast onto the wheels, rods and skirts. This is
- * part of the finish, so it adds no light to the scene (plan 4.3) and works in Economy.
- */
-function warm(material: MeshStandardMaterial, light: Firelight) {
-  if (material.userData.warm) return
-  material.userData.warm = true
-  const { onBeforeCompile } = material
-  material.onBeforeCompile = (shader, renderer) => {
-    onBeforeCompile.call(material, shader, renderer)
-    Object.assign(shader.uniforms, light)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 fireAt,firelight;')
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
- if(firelight.r>0.){
-  vec3 pan=(viewMatrix*vec4(fireAt,1.)).xyz+vViewPosition;
-  vec3 bed=pan-(viewMatrix*vec4(0.,${BED.toFixed(2)},0.,0.)).xyz;
-  float a=dot(pan,pan),b=dot(bed,bed);
-  float direct=max(0.,dot(normal,pan)/sqrt(a))/(.8+a+.03*a*a);
-  float bounce=pow(.5+.5*dot(normal,bed)/sqrt(b),3.)/(.6+b+.02*b*b);
-  totalEmissiveRadiance+=(diffuseColor.rgb+.012)*firelight*(direct+2.2*bounce);
- }`,
-      )
-  }
-  // The running gear also warps to the gauge, so it has a program of its own.
-  const key = material.userData.gaugeWarp ? 'firelit-warped' : 'firelit'
-  material.customProgramCacheKey = () => key
-  material.needsUpdate = true
-}
 
 /** A soft round glow drawn once, for the ashpan's halo. */
 function ember() {
@@ -232,7 +172,6 @@ const ease = (value: number, target: number, rate: number, dt: number) =>
  * a detail level grafted later brings its own copy of it.
  */
 export class AmericanCab {
-  private readonly steam: boolean
   private readonly gauges: Partial<Record<Gauge, Fitting>> = {}
   private readonly throttle?: Fitting
   private readonly reverser?: Fitting
@@ -243,10 +182,7 @@ export class AmericanCab {
   private readonly halo?: Sprite
   private readonly pool?: InstancedMesh<PlaneGeometry, MeshBasicMaterial>
   private readonly ashpan?: Object3D
-  private readonly firelight: Firelight = {
-    fireAt: { value: new Vector3() },
-    firelight: { value: new Color(0, 0, 0) },
-  }
+  private readonly fire?: Firelight
   private spill = 0
   private night = 0
   private boiler: number = BOILER.rest
@@ -262,11 +198,11 @@ export class AmericanCab {
 
   constructor(
     body: Object3D,
-    steam: boolean,
     paints: (finish: string) => MeshStandardMaterial[],
+    fire?: Firelight,
     seed = 0,
   ) {
-    this.steam = steam
+    this.fire = fire
     this.paints = paints
     this.flicker = new Flicker(seed)
     for (const name of Object.keys(SCALES) as Gauge[]) {
@@ -283,7 +219,7 @@ export class AmericanCab {
     this.water = body.getObjectByName('WaterGlass')
     const ashpan = body.getObjectByName('FireboxGlow')
     this.ashpan = ashpan
-    if (steam && ashpan) {
+    if (fire && ashpan) {
       this.halo = new Sprite(
         new SpriteMaterial({
           map: ember(),
@@ -330,14 +266,13 @@ export class AmericanCab {
   /** How dark it is around the cab: night, or a tunnel. Lights the dials and the lining. */
   setNight(level: number) {
     this.night = clamp(level)
-    for (const dials of this.paints('Instruments')) {
-      through(dials)
-      dials.emissiveIntensity = panelGlow(this.night)
-    }
-    for (const lining of this.paints('Interior')) {
-      through(lining)
-      lining.emissiveIntensity = liningGlow(this.night)
-    }
+    for (const dials of this.paints('Instruments')) dials.emissiveIntensity = panelGlow(this.night)
+    for (const lining of this.paints('Interior')) lining.emissiveIntensity = liningGlow(this.night)
+  }
+
+  /** Turn one gauge's needle to a reading on its own scale. */
+  private show(gauge: Gauge, value: number) {
+    this.gauges[gauge]?.set(dial(value / SCALES[gauge]))
   }
 
   /** The needle on one gauge, as a fraction of its scale. For tests and the review. */
@@ -372,25 +307,21 @@ export class AmericanCab {
     const work = power * clamp(this.speed / 10)
     this.boiler = ease(this.boiler, BOILER.rest - BOILER.draw * work, 0.35, dt)
     this.surge = ease(this.surge, clamp(accel / 0.6, -1, 1), 1.5, dt)
-    const notch = this.steam ? power : Math.round(power * NOTCHES) / NOTCHES
+    const notch = this.fire ? power : Math.round(power * NOTCHES) / NOTCHES
     this.lever = dt > 0 ? ease(this.lever, notch, 7, dt) : notch
     this.valve = dt > 0 ? ease(this.valve, demand, 8, dt) : demand
 
-    const psi = {
-      Speedometer: this.speed * MPH,
-      BoilerGauge: this.boiler,
-      BrakeGauge: AIR.service * this.brake,
-      AirGauge: AIR.reservoir - AIR.drop * this.brake,
-    }
-    for (const [name, fitting] of Object.entries(this.gauges) as [Gauge, Fitting][])
-      fitting.set(dial(psi[name] / SCALES[name]))
+    this.show('Speedometer', this.speed * MPH)
+    this.show('BoilerGauge', this.boiler)
+    this.show('BrakeGauge', AIR.service * this.brake)
+    this.show('AirGauge', AIR.reservoir - AIR.drop * this.brake)
     this.throttle?.set(THROWS.throttle * this.lever)
     // Forward throws the reverser toward the boiler, about its z the other way from rest.
     this.reverser?.set(-THROWS.reverser * direction)
     this.brakeValve?.set(THROWS.brake * this.valve)
     if (this.water) this.water.scale.y = clamp(0.62 - 0.08 * work + 0.05 * this.surge, 0.2, 0.9)
 
-    if (!this.steam) return
+    if (!this.fire) return
     const flicker = this.flicker.step(dt)
     for (const fire of this.paints('Firebox')) {
       fire.emissive.setHex(0xff6a1e)
@@ -402,11 +333,9 @@ export class AmericanCab {
     // By day the ashpan's light is lost in the sun, so it costs nothing.
     this.halo.visible = glow > 0.05
     this.spill = ashpanSpill(glow, this.night)
-    const { fireAt, firelight } = this.firelight
+    const { fireAt, firelight } = this.fire
     this.ashpan?.getWorldPosition(fireAt.value)
     firelight.value.setRGB(1, 0.31, 0.055).multiplyScalar(engineLight(glow, this.night))
-    for (const finish of FIRELIT)
-      for (const material of this.paints(finish)) warm(material, this.firelight)
     if (this.spill < 0.3) this.pool.removeFromParent()
     else if (!this.pool.parent) this.halo.parent?.add(this.pool)
   }
