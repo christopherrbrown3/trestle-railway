@@ -53,3 +53,34 @@ An earlier Safari run at 1470 × 871 and scale 2 under shared load measured 26.5
 ## Limits of the evidence
 
 Phone and tablet screens were emulated, including touch drags and pinch. The tests do not establish physical iPhone or iPad performance, thermal behaviour, private browsing quotas or eviction. Windows, Linux and a first launch through Finder and Gatekeeper need separate checks. Layouts are local to a browser origin. Save a file backup before deleting a layout or clearing browser data.
+
+## Laurel Gap release checks
+
+The Laurel Gap release is measured against Wintertal in the same run on the same machine, and the WebGL figures already recorded in the [stress test](stress-test.md) are the baseline. Every check below has to pass before the release ships. The model and layout budgets they measure against live in the [expansion plan](expansions/appalachian.md).
+
+- Build size. `npm run build` keeps the whole build within the 46 MiB and 480 KiB hard caps for gzipped JavaScript; this expansion stays within 44 MiB and 390 KiB.
+- Each model file. Every GLB stays within its budget in the expansion plan, measured by `test/rig.test.ts` and `scripts/stock-stats.mjs`.
+- Layout budget. The Laurel Gap layout stays within the targets in the expansion plan, checked by `test/laurelgap.test.ts`.
+- Frame rate in Safari. `scripts/check-safari.mjs` in Safari 27 on the M2, at 1680 × 871 and Auto quality, holds a median of at least 55 fps and a 95th-percentile interval of at most 25 ms in the overview and following cameras.
+- Frame rate in phone emulation. `scripts/stress.mjs` in WebKit at 390 × 844, 3× and touch holds a median of at least 45 fps.
+- The physical phone. The owner runs the phone check below on the owner's own phone, and it passes with no stall, crash or unreadable control.
+- WebGL objects. The `scripts/stress.mjs` counters stay within Wintertal plus 12 textures, 1.3 times Wintertal buffers and Wintertal plus 8 programs, and stay flat after warm-up across 24 switches.
+- Draw calls and triangles. `film.calls` and `film.triangles` at the five cameras stay within 1.3 times Wintertal at the same camera.
+- JavaScript heap. The Chrome heap during the churn comes back within 10 MB of where it started.
+- Soak. `scripts/stress.mjs` runs each train for 10 minutes and stays on the track, with no stall and the simulation within 1 % of wall time.
+
+## The owner's phone check
+
+The producer asks the owner to run Laurel Gap on the owner's own phone and sends a private copy of the release candidate, because previews never go public. The owner reports the phone model, the operating system and the browser version, and anything that failed or felt slow.
+
+1. Open Laurel Gap from the gallery in portrait. Note how long the first picture takes.
+2. Let both trains run for five minutes. Note any stutter or stall, and whether the phone grows warm.
+3. Drive the passenger train: throttle, brake, reverse, Whistle and Bell. Then switch to the coal train and sound its horn.
+4. Open the cab view of the Northern and read its gauges.
+5. Turn the time to night and look for the firebox glow and lamps.
+6. In Build, add a Northern to a new train and check that its tender comes with it. Open the scenery tray, switch to Appalachian, and place an oak and a company house. Undo once.
+7. Save, reload the page and reopen the saved layout.
+8. Turn the phone to landscape and repeat step 3.
+9. Open Lichtensee and run the Northern there.
+
+Check that every button stays reachable and at least 44 pixels wide throughout.
