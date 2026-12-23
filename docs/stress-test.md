@@ -180,23 +180,23 @@ Production builds refuse an unready layout, so these runs used `vite build --mod
 
 | Check | Limit | Measured | Result |
 | --- | --- | --- | --- |
-| Build size | 44 MiB and 390 KiB of gzipped JavaScript | 35.71 MiB and 379 KiB | Pass, with 11 KiB of JavaScript to spare |
+| Build size | 44 MiB and 390 KiB of gzipped JavaScript | 39.29 MiB and 385 KiB | Pass, with 5 KiB of JavaScript to spare |
 | Each GLB | the table in 2.7 | The model tests pass and `stock-stats` reports every file within its caps | Pass |
 | Layout budget | 3.5: 20 station equivalents, 12 vehicles, 5,000 weighted metres, 4,000 pieces | 5.24, 12, 4,200 and 3,235 | Pass |
-| Safari, following camera | median 55 fps, p95 25 ms | Passenger train met it in 2 of 4 passes, coal train in 3 of 4 | Pass, on a loaded machine |
-| Safari, overview | median 55 fps, p95 25 ms | p95 was 29–87 ms in all 8 readings | **Fail**, to be confirmed on a quiet machine |
-| Phone emulation | median 45 fps | 55.6–58.8 fps in 9 of 10 readings. One read 41.7 during a load spike | Pass, one dip not repeated |
+| Safari, following camera | median 55 fps, p95 25 ms | Passenger train met it in 2 of 5 passes, as did Wintertal. Coal train in 3 of 5 | Pass, noisy |
+| Safari, overview | median 55 fps, p95 25 ms | Both trains met it in pass 5, at 58.8 fps and p95 21–22 ms. Passes 1–4, under heavier load, missed | Pass, noisy |
+| Phone emulation | median 45 fps | 17 of 20 readings over two runs at 55.6–58.8 fps. The three misses, 31–42 fps, were all on the coal train, at different cameras, and each camera read 58.8 in the other run | Pass, noisy |
 | Physical phone | the checklist in 5.4 | Not run. It is the owner's check | Open |
-| WebGL textures | 58 (Wintertal 46 + 12) | 68 | **Fail** |
-| WebGL buffers | 1,077 (1.3 × 829) | 1,504 | **Fail** |
-| WebGL programs | 52 (Wintertal 44 + 8) | 54 | **Fail** |
+| WebGL textures | 58 (Wintertal 46 + 12) | 71 | **Fail** |
+| WebGL buffers | 1,077 (1.3 × 829) | 1,573 | **Fail** |
+| WebGL programs | 52 (Wintertal 44 + 8) | 55 | **Fail** |
 | Objects after warm-up | flat across 24 switches | No change across 24 switches | Pass |
-| Draw calls | 1.3 × Wintertal | Paused: 0.67–1.26 ×. Running: passenger cab 2.06 ×, trackside 1.83 ×, coal cab 1.33 × | **Fail** |
-| Triangles | 1.3 × Wintertal | 0.84–1.23 × | Pass |
-| JavaScript heap | within 10 MB of the start | 14.6 to 15.6 MB over 6 switches, 14.5 to 16.7 MB over 24 | Pass |
+| Draw calls | 1.3 × Wintertal | Paused: 0.68–1.27 ×. Running: passenger cab 2.14 ×, trackside 2.02 ×, coal cab 1.35 × | **Fail** |
+| Triangles | 1.3 × Wintertal | Passenger trackside, running, 1.34 ×. All others 0.84–1.24 × | **Fail**, narrowly |
+| JavaScript heap | within 10 MB of the start | 14.6 to 15.8 MB over 6 switches, 14.5 to 16.7 MB over 24 | Pass |
 | Soak | 10 minutes for each train | Both on the track with no stall, simulation 0.998 of wall time | Pass |
 
-The build size, draw calls, triangles and object counts are from main at `c2312ef`, in Chrome at 1680 × 871 and scale 2, on Auto quality. The 24-switch and phone results are from main at `4e42a16`, and the soak from `467e69b`.
+The build size, draw calls, triangles and object counts are from main at `52ea8c2`, which includes the trackside pieces of #128, in Chrome at 1680 × 871 and scale 2, on Auto quality. The 24-switch results are from main at `4e42a16`, the two phone runs from `4e42a16` and `52ea8c2`, and the soak from `467e69b`. The phone run on `52ea8c2` failed the same three object counts, at 71, 1,210 and 55, and the passenger cab and trackside draw calls, at 1.99 and 1.65 ×. The run on `52ea8c2` also saw no change in the counts over 6 switches.
 
 ### Frame rate in real Safari
 
@@ -208,14 +208,15 @@ The build size, draw calls, triangles and object counts are from main at `c2312e
 | 2 | 9–52 | 58.8 / 18 | 47.6 / 49 | 58.8 / 19 | 41.7 / 44 | 58.8 / 23 | 62.5 / 29 |
 | 3 | 4–66 | 27.8 / 75 | 58.8 / 24 | 58.8 / 46 | 58.8 / 32 | 58.8 / 21 | 32.3 / 62 |
 | 4 | 5–62 | 58.8 / 24 | 58.8 / 22 | 58.8 / 19 | 58.8 / 34 | 58.8 / 29 | 26.3 / 87 |
+| 5 | 10–49 | 50.0 / 30 | 58.8 / 20 | 52.6 / 22 | 58.8 / 21 | 43.5 / 52 | 58.8 / 22 |
 
-Wintertal is measured first in each pass and the load usually rose during a pass, so Laurel Gap, and the coal train most of all, had the worse conditions. Wintertal met the overview limit in passes 3 and 4, and Laurel Gap never did. Pass 1 used the Laurel Gap branch just before it merged, pass 2 main at `467e69b`, and passes 3 and 4 `4e42a16`. Safari wasn't run again on `c2312ef`.
+Wintertal is measured first in each pass and the load usually rose during a pass, so Laurel Gap, and the coal train most of all, had the worse conditions. Wintertal missed the same limits under load too. The release measurement should repeat this on a quiet machine. Pass 1 used the Laurel Gap branch just before it merged, pass 2 main at `467e69b`, passes 3 and 4 `4e42a16`, and pass 5 `52ea8c2`.
 
 Auto quality lowered the canvas under load, to as little as 1092 × 566, so a low reading is low even after that.
 
 ### Failures, likely causes and owner files
 
-Live WebGL objects were counted on Fine quality (buffers and textures on `c2312ef`):
+Live WebGL objects were counted by vehicle on Fine quality, on `c2312ef`. The trackside pieces then added 69 buffers, 3 textures and 1 program to Laurel Gap on Auto.
 
 | Layout | Buffers | Textures | Programs |
 | --- | ---: | ---: | ---: |
@@ -225,15 +226,14 @@ Live WebGL objects were counted on Fine quality (buffers and textures on `c2312e
 | Without trains, plus the wide-cab diesel alone | 745 | 54 | 52 |
 
 - **Buffers.** The scenery is within the limit and the American stock takes it over. The Northern and tender add about 700, the wide-cab about 245, a coach about 115. Each vehicle's middle and full levels hold separate geometry, and each attribute of each mesh is its own buffer. Owners: `tools/stock/northern.py` and its level and running-gear modules, `src/stock/levels.ts`, `src/stock/index.ts`. Keeping only the levels in view resident, or merging meshes, would help most. Neither was tried, so neither saving is known. Packing attributes together alone would save too little.
-- **Textures.** Ten need to go. The scenery alone uses 49, more than all of Wintertal with its trains. The Northern and tender carry an identical Tinplate image, and the day coach and observation car carry identical Tinplate, Lining and Relief images, each loaded once per file. Loading each only once would save about four. The other six need the wide-cab and hopper to reuse shared maps, or fewer scenery maps. Owners: `src/stock/index.ts`, `tools/stock/pack.mjs`, `tools/stock/{daycoach,observation,widecab,hopper}.py`.
-- **Programs.** Two need to go. The Northern with its tender, and the wide-cab, each add seven programs to the scenery's 45, some of them the same ones. Owners: `src/stock/finish.ts`, `src/stock/index.ts`, `src/stock/cab.ts`.
-- **Draw calls.** Only the running passenger cab and trackside views fail by much. The likely cause is mesh count: a Northern, tender and three cars are more than 100 meshes, drawn again for shadows. The laptop allowance in `src/stock/levels.ts` lets the stock alone use 400 calls, while a whole Wintertal frame takes 159–418. Owners: `src/stock/levels.ts`, `tools/stock/*.py`. These samples depend on where the train is when they are taken. One Fine-quality run also read the coal trackside view at 1.79 × the calls and 1.84 × the triangles, which later runs didn't repeat (1.07–1.23 ×).
-- **Safari overview.** Laurel Gap draws fewer calls and triangles than Wintertal in this view, so neither explains it. Fill cost from the forest and water is a guess. It wasn't profiled. Likely owners: `src/world/laurelgap.ts`, `src/view/landscape.ts`, `src/view/operating.ts`.
+- **Textures.** Thirteen need to go. The scenery alone uses 49, more than all of Wintertal with its trains. The Northern and tender carry an identical Tinplate image, and the day coach and observation car carry identical Tinplate, Lining and Relief images, each loaded once per file. Loading each only once would save about four. The other nine need the wide-cab and hopper to reuse shared maps, or fewer scenery and trackside maps. Owners: `src/stock/index.ts`, `tools/stock/pack.mjs`, `tools/stock/{daycoach,observation,widecab,hopper}.py`, `tools/scenery/trackside/`.
+- **Programs.** Three need to go. The Northern with its tender, and the wide-cab, each add seven programs to the scenery's 45, some of them the same ones. Owners: `src/stock/finish.ts`, `src/stock/index.ts`, `src/stock/cab.ts`.
+- **Draw calls.** Only the running passenger cab and trackside views fail by much. The likely cause is mesh count: a Northern, tender and three cars are more than 100 meshes, drawn again for shadows. The laptop allowance in `src/stock/levels.ts` lets the stock alone use 400 calls, while a whole Wintertal frame takes 159–418. Owners: `src/stock/levels.ts`, `tools/stock/*.py`. These samples depend on where the train is when they are taken: the passenger trackside view read 1.14 × the triangles on `c2312ef`. It fails by the same likely cause, the stock drawn at full detail close by and again for shadows. One Fine-quality run also read the coal trackside view at 1.79 × the calls and 1.84 × the triangles, which later runs didn't repeat (1.07–1.23 ×).
 
 ### Seen while measuring
 
 These aren't 5.2 rows.
-- In some Safari captures of the passenger train's following view, maple canopy hid most of the train. The Chrome captures on `c2312ef` showed it clearly, so it depends on where the train is (`src/view/cameras.ts`, `src/view/sight.ts`, `src/world/laurelgap.ts`).
+- In some Safari captures of the passenger train's following view, maple canopy hid most of the train. The Chrome captures on `c2312ef` showed the train clearly, so it depends on where the train is (`src/view/cameras.ts`, `src/view/sight.ts`, `src/world/laurelgap.ts`).
 - The Northern's cab view shows large gauge faces with needles but no numbers or marks, on `c2312ef` too (`tools/stock/northern_cab.py`, `src/stock/cab.ts`).
 
 ## Repeat the test
