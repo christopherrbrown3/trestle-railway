@@ -4,6 +4,7 @@ import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
 import { asV, v, Y } from './parts.ts'
 import { Sight } from './sight.ts'
+import { EVENING } from './sky.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -53,6 +54,8 @@ export class Cameras {
   private distanceToTrain = 50
   private lookAhead = 0
   private fit?: { aspect: number; build: boolean }
+  /** Set while a new follow view has still to choose the side of the train the sun lights. */
+  private choosing = false
   view: View = 'follow'
   focus = 45
   aperture = 5.4
@@ -111,6 +114,7 @@ export class Cameras {
       this.distance = 44
       this.bearing = 0.6
       this.elevation = 0.295
+      this.choosing = field.layout.land === 'appalachian'
     } else if (next === 'cab') {
       this.head = 0
       this.pitch = -0.235
@@ -238,6 +242,10 @@ export class Cameras {
       this.priorTangent.lerp(along, smoothStep(3.6, dt)).normalize()
       const dir = this.priorTangent
       const side = dir.clone().cross(Y).normalize()
+      // The Appalachian sun stands low all day, so the far side of a train is in its own shadow.
+      if (this.choosing && side.x * EVENING.x + side.z * EVENING.z < 0)
+        this.bearing = PI - this.bearing
+      this.choosing = false
       const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
       this.aim
         .copy(now)

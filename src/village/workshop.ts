@@ -213,6 +213,9 @@ export class Paints {
     return m
   }
 
+  /** 0 where the film lays the light of the lamps over the picture and needs no painted pools. */
+  pools = 1
+
   setNight(blend: number) {
     const amount = Math.min(1, Math.max(0, blend))
     const glass = this.materials.get('glass')
@@ -222,7 +225,7 @@ export class Paints {
     const glow = this.materials.get('glow')
     if (glow) {
       glow.opacity = 0.39 * amount
-      glow.visible = amount > 0
+      glow.visible = amount * this.pools > 0
     }
     if (prints instanceof MeshStandardMaterial) prints.emissiveIntensity = amount * 0.36
     if (glass instanceof MeshStandardMaterial) glass.emissiveIntensity = amount * 1.14

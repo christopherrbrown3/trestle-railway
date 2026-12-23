@@ -1,4 +1,12 @@
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Vector2 } from 'three'
+import {
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  type Material,
+  Vector2,
+} from 'three'
 import type { Track } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
 import { clamp, cos, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
@@ -25,9 +33,9 @@ class Works {
   readonly iron = new Batch()
   readonly lamps = new Batch()
   readonly rng = random(700)
-  mount(maps: Maps, winter: boolean) {
+  mount(maps: Maps, winter: boolean, ground?: Material) {
     const root = new Group()
-    this.bank.mount(root, maps, winter)
+    this.bank.mount(root, maps, winter, ground)
     const stone = {
       map: maps.masonry,
       normalMap: maps['masonry-n'],
@@ -85,8 +93,17 @@ class Works {
     return root
   }
 }
-export function structures(field: Field, graph: Alignment, maps: Maps) {
+/** The coded masonry of a tunnel mouth, which a modelled portal takes the place of. */
+export type Mouths = { masonry: Group; frames: Frame[] }
+/**
+ * Bridges and tunnels. On Appalachian land the hill above a tunnel mouth is drawn with `ground`,
+ * the board's own soil and rock, and the mouths of standard-gauge bores are kept apart in
+ * `userData.mouths` for the sandstone portal that src/view/dressing.ts brings.
+ */
+export function structures(field: Field, graph: Alignment, maps: Maps, ground?: Material) {
   const kit = new Works()
+  const fronts = ground && field.layout.gauge === 'standard' ? new Works() : kit
+  const frames: Frame[] = []
   const steel: Guide[] = []
   const timber: Guide[] = []
   for (const track of field.layout.network.tracks) {
@@ -96,9 +113,14 @@ export function structures(field: Field, graph: Alignment, maps: Maps) {
       else if (track.style === 'timber') timber.push(guide)
       else viaduct(kit, guide, field)
     }
-    if (track.structure === 'tunnel') bore(kit, roadbed(graph, track), field)
+    if (track.structure === 'tunnel') frames.push(...bore(kit, fronts, roadbed(graph, track), field))
   }
-  const root = kit.mount(maps, field.layout.land === 'winter')
+  const root = kit.mount(maps, field.layout.land === 'winter', ground)
+  if (fronts !== kit && frames.length) {
+    const masonry = fronts.mount(maps, false)
+    root.add(masonry)
+    root.userData.mouths = { masonry, frames } satisfies Mouths
+  }
   if (steel.length) steelBridges(root, steel, field, maps)
   if (timber.length) timberBridges(root, timber, field, maps)
   return root
@@ -277,7 +299,7 @@ function viaduct(kit: Works, guide: Guide, field: Field) {
   }
 }
 
-function bore(kit: Works, guide: Guide, field: Field) {
+function bore(kit: Works, fronts: Works, guide: Guide, field: Field) {
   const { sample, length } = guide
   const n = Math.ceil(length / 2)
   const r = field.profile.clear + 0.71,
@@ -323,16 +345,23 @@ function bore(kit: Works, guide: Guide, field: Field) {
     )
     for (const sign of [-1, 1]) {
       kit.iron.bar(at(a, sign * (r - 0.11), 1), at(b, sign * (r - 0.11), 1), 0.083, 0x312c28)
-      if (i % 6 === 0)
+      // The first pair would stand in the stones of a modelled portal.
+      if (i % 6 === 0 && (fronts === kit || (i > 0 && length - t > 3)))
         kit.lamps.put(at(a, sign * (r - 0.12), 3.35), 0.48, 0.1, 0.12, 0xffffff, a.rotation)
     }
   }
-  portal(kit, sample(0), field, r - 0.08, h)
-  portal(kit, sample(length, -1), field, r - 0.08, h)
+  const mouths = [sample(0), sample(length, -1)]
+  for (const mouth of mouths) {
+    portal(fronts, mouth, field, r - 0.08, h)
+    kit.bank.fill(mouth, field, PARAPET)
+  }
+  return mouths
 }
+/** Height of the masonry over a tunnel mouth, where the hill behind it begins. */
+const PARAPET = 8.5
 function portal(kit: Works, t: Frame, field: Field, r: number, h: number) {
   const { ashlar, trim, coping, rng } = kit
-  const top = 8.5
+  const top = PARAPET
   const face = (x: number, y: number, z = -0.72) => at(t, x, y, z)
   // The cut terrain drops grid cells beside the opening. Carry the floor
   // under that seam so there is no gap between the ballast and the jambs.
@@ -451,7 +480,6 @@ function portal(kit: Works, t: Frame, field: Field, r: number, h: number) {
       0x988777,
     )
   }
-  kit.bank.fill(t, field, top)
   // Individual capstones and receding masonry at the shoulders leave the
   // crown readable when the camera crests the hill on an outward trip.
   for (let i = -7; i <= 7; i++) {
@@ -523,13 +551,28 @@ class Backfill {
       }
     }
   }
-  mount(root: Group, maps: Maps, winter: boolean) {
+  mount(root: Group, maps: Maps, winter: boolean, ground?: Material) {
     if (!this.indices.length) return
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
     geometry.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
     geometry.setIndex(this.indices)
     geometry.computeVertexNormals()
+    if (ground) {
+      // What the board's ground reads at every point: plain hillside under a thin litter.
+      const n = this.positions.length / 3
+      const all = (...values: number[]) =>
+        new Float32BufferAttribute(
+          Array.from({ length: n * values.length }, (_, i) => values[i % values.length]),
+          values.length,
+        )
+      geometry.setAttribute('color', all(1, 1, 1))
+      geometry.setAttribute('pavement', all(0))
+      geometry.setAttribute('ground', all(0.5, 0, 0))
+      geometry.setAttribute('duff', all(0.5, 0))
+      addMesh(root, geometry, ground)
+      return
+    }
     const bank = material({
       side: DoubleSide,
       roughness: 0.98,
