@@ -37,6 +37,7 @@ import { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
+import { SHADOWS, Silhouettes } from './silhouettes.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
 import { pointCap, smokes, Weather, type Working } from './weather.ts'
@@ -111,6 +112,8 @@ class Table {
   readonly village: ReturnType<typeof createVillage>
   readonly addresses: string
   readonly signals: RouteLight[]
+  /** The trains' shadows, one draw a car, on Appalachian land. */
+  shadows?: Silhouettes
   constructor(layout: Layout, maps: Maps, previous?: Table) {
     this.layout = layout
     this.weather = new Weather(layout.land === 'winter')
@@ -200,6 +203,10 @@ class Table {
       this.fleet.push({ train, cars, distance: 0, poses: trainPoses(this.graph, train) })
       for (const car of cars) this.root.add(car.root)
     }
+    if (this.layout.land === 'appalachian') {
+      this.shadows = new Silhouettes(this.fleet.flatMap(({ cars }) => cars))
+      this.root.add(this.shadows.root)
+    }
   }
   step(dt: number, clock: number, sky: Sky, id: string): Target | undefined {
     if (dt > 0) stepTrains(this.graph, this.layout.trains, dt)
@@ -252,6 +259,7 @@ class Table {
   dispose() {
     if (this.village.root.parent === this.root) this.village.dispose()
     this.weather.dispose()
+    this.shadows?.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
   }
@@ -351,6 +359,7 @@ export class Railway {
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
       this.sky.setLand(layout.land, candidate.field)
+      this.sky.sun.shadow.camera.layers[candidate.shadows ? 'enable' : 'disable'](SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
         this.lamps.gather(candidate.village.root)
@@ -479,6 +488,7 @@ export class Railway {
         pictures: this.film.renderer.info.render.frame,
       },
     )
+    this.table.shadows?.follow()
     const { film } = this
     this.table.village.setDetail(
       film.renderer.domElement.height,
