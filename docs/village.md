@@ -31,6 +31,8 @@ village.setNight(0.8)
 | traveler | 1 × 0.7 × 1.8 |
 | luggage | 1.2 × 0.8 × 0.5 |
 | fence | 4 × 0.4 × 1.2 |
+| depot | 36 × 17.8 × 10.2 |
+| tipple | 14 × 12 × 18 |
 | camphouse | 7.1 × 11.6 × 7.1 |
 | store | 7.8 × 14.6 × 8.3 |
 | chapel | 7.6 × 17.2 × 16.1 |

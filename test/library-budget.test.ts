@@ -319,6 +319,39 @@ test('timber bents have four posts at 4.6 m intervals and stack above 12 m', () 
   }
 })
 
+test('bridge weights at 8, 12, 18 and 25 m: arch holds 236.91 verts/m, steel climbs 172.00 to 215.43, timber reaches 527.10 above 12 m', () => {
+  // Measured on the straight 210 m standard-gauge crossing, counting every instance:
+  // arch   49,752 verts, 236.91/m at 8, 12, 18 and 25 m alike.
+  // steel  36,120 (172.00/m), 37,656 (179.31/m), 40,440 (192.57/m) and 45,240 (215.43/m).
+  // timber 51,667 (246.03/m), 71,171 (338.91/m), and 110,691 (527.10/m) at 18 and 25 m alike.
+  // The weights stay the docs' judgements, derived at steel's 25 m and timber's 12 m.
+  assert.deepEqual(BRIDGE_COST, { arch: 4, steel: 4, timber: 6 })
+  const heights = [8, 12, 18, 25] as const
+  const measure = (style: Track['style']) =>
+    heights.map((height) => {
+      const { root, guide } = crossing(style, height)
+      return vertices(root) / guide.length
+    })
+  const arch = measure('arch'),
+    steel = measure('steel'),
+    timber = measure('timber')
+  assert.deepEqual(
+    arch.map((n) => n.toFixed(2)),
+    ['236.91', '236.91', '236.91', '236.91'],
+  )
+  assert.deepEqual(
+    steel.map((n) => n.toFixed(2)),
+    ['172.00', '179.31', '192.57', '215.43'],
+  )
+  assert.deepEqual(
+    timber.map((n) => n.toFixed(2)),
+    ['246.03', '338.91', '527.10', '527.10'],
+  )
+  // The docs' derivations still hold at their own heights.
+  assert.equal(BRIDGE_COST.steel, Math.ceil((BRIDGE_COST.arch * steel[3]) / arch[3]))
+  assert.equal(BRIDGE_COST.timber, Math.ceil((BRIDGE_COST.arch * timber[1]) / arch[1]))
+})
+
 for (const gauge of ['metre', 'standard'] as const) {
   test(`the ${gauge} timber tray catches the ballast on a grade with both rails at track level`, () => {
     const { root, graph, field, guide } = crossing('timber', 12, gauge, true)
