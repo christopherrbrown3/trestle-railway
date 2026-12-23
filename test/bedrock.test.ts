@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { SCENERY } from '../src/editor/scenery.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { Bedrock, type Block, band, STEEP } from '../src/view/bedrock.ts'
 import { strata } from '../src/view/landscape.ts'
@@ -29,6 +30,26 @@ function footprint({ x, z, yaw, width, depth }: Block, reach = depth) {
         back,
       })
   return points
+}
+
+const built = layout.pieces.filter(
+  (p) => SCENERY[p.kind].group !== 'trees' && field.at(p.x, p.z, field.site) > 0,
+)
+/** Metres to the nearest building. */
+function walls(x: number, z: number) {
+  let near = Infinity
+  for (const p of built) {
+    const dx = x - p.x,
+      dz = z - p.z
+    if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue
+    const c = Math.cos(p.yaw),
+      s = Math.sin(p.yaw),
+      [w, d] = SCENERY[p.kind].half
+    const across = Math.max(0, Math.abs(c * dx - s * dz) - w * p.scale),
+      out = Math.max(0, Math.abs(s * dx + c * dz) - d * p.scale)
+    near = Math.min(near, Math.hypot(across, out))
+  }
+  return near
 }
 
 test('every ledge lies on the bed the ground is painted with', () => {
@@ -64,7 +85,9 @@ test('no rock reaches into the way of a train, a street, a building site or a tu
       if (rail < 1000) beside++
       assert.ok(rail > profile.clear + 0.4, `${rail} m from the rail at ${p.x}, ${p.z}`)
     }
-    assert.ok(field.at(b.x, b.z, field.site) < 0.5, `on a site at ${b.x}, ${b.z}`)
+    // Its face stands clear of every building. The rest of it lies back in the hill.
+    for (const p of footprint(b, 0))
+      assert.ok(walls(p.x, p.z) > 0.6, `${walls(p.x, p.z)} m from a wall at ${p.x}, ${p.z}`)
     for (const p of footprint(b, 0))
       assert.ok(field.at(p.x, p.z, field.lane) < 0.3, `on a street at ${p.x}, ${p.z}`)
     for (const p of footprint(b)) {

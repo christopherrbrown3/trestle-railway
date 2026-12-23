@@ -1,13 +1,14 @@
 import { RailGraph } from '../rail/graph.ts'
-import type {
-  BridgeStyle,
-  Cursor,
-  Network,
-  Point,
-  RailNode,
-  Structure,
-  Track,
-  Train,
+import {
+  type BridgeStyle,
+  type Cursor,
+  GAUGES,
+  type Network,
+  type Point,
+  type RailNode,
+  type Structure,
+  type Track,
+  type Train,
 } from '../rail/types.ts'
 import { fbm, noise, random, smooth } from './math.ts'
 import type { Kind, Layout, Placement } from './types.ts'
@@ -880,7 +881,7 @@ export function laurelgapHeight(x: number, z: number) {
   h = -smin(-h, -low, 1.5)
   h = smin(h, Math.max(high, low), 1.5)
   h = Math.max(h, sample(rail.cover, x, z))
-  return h
+  return blasted(x, z, h)
 }
 
 /** The cursor of a locomotive centred over (x, z), its nose toward the heading. */
@@ -1023,6 +1024,25 @@ function yarded(x: number, z: number, h: number) {
   const { west, east, front, level, slope } = COALYARD
   const d = Math.hypot(Math.max(0, west - u, u - east), Math.max(0, front - v))
   return Math.min(h, level + slope * (d < 4 ? (d * d) / 8 : d - 2))
+}
+
+/**
+ * The siding was blasted from the foot of the hill, so a rock face stands behind the coal yard with
+ * a strip of grass on top. The field eases the ground down toward every rail. The face is drawn as
+ * much too high here as that will take from it.
+ */
+const FACE = { from: 6, to: 51, foot: 5, brow: 7, back: 10.8 }
+function blasted(x: number, z: number, h: number) {
+  const v = uphill(x, z)
+  if (v < FACE.foot || v > FACE.back) return h
+  const u = along(x, z)
+  const share = smooth(FACE.from - 8, FACE.from, u) * smooth(FACE.to + 8, FACE.to, u)
+  if (!share) return h
+  const { foot, brow, back } = FACE
+  const rise = v < brow ? (0.88 * (v - foot)) / (brow - foot) : 0.88 + 0.12 * smooth(brow, back, v)
+  const eased = smooth(11, GAUGES.standard.clear + 0.45, v)
+  const face = COALYARD.level + (TERRACES[0].level - COALYARD.level) * (rise / (1 - eased))
+  return h + (face - h) * share
 }
 
 /** The bench behind the double track, cut back into the foot of the back ridge: level from the

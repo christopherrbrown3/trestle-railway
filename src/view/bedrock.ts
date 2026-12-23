@@ -57,6 +57,8 @@ export type Fallen = { x: number; y: number; z: number; yaw: number; size: numbe
 export const STEEP = 1.05
 /** How far a riser may stand out from the slope behind it. */
 const PROUD = 2.1
+/** The share of `Field.site` that a building's own plot has, with less than a metre round its walls. */
+const PLOT = 0.9
 /** A block lies no wider than this, so a cell finds all of its own by looking this far past its edge. */
 const SPAN = 4
 
@@ -65,6 +67,8 @@ type Course = {
   n: number
   face: number
   length: number
+  /** How much of its length lies on a face steep enough to be bare. */
+  bare: number
   x: number
   y: number
   z: number
@@ -122,6 +126,28 @@ export class Bedrock {
     return lo
   }
 
+  /**
+   * How steep a face is along a few metres of its contour. The grid crosses most faces slantwise,
+   * so single cells at the foot or the brow are steep and flat by turns.
+   */
+  private steepness(i: number, j: number, gx: number, gz: number) {
+    const { heights: h, stride, layout } = this.field
+    const slope = hypot(gx, gz)
+    let sum = slope,
+      n = 1
+    for (const step of [-2, -1, 1, 2]) {
+      const a = i - Math.round((gz / slope) * step),
+        b = j + Math.round((gx / slope) * step)
+      if (a < 0 || b < 0 || a >= layout.width || b >= layout.depth) continue
+      const k = b * stride + a
+      const across = h[k + 1] + h[k + stride + 1] - h[k] - h[k + stride],
+        down = h[k + stride] + h[k + stride + 1] - h[k] - h[k + 1]
+      sum += hypot(across, down) / 2
+      n++
+    }
+    return sum / n
+  }
+
   /** The runs of bed that come to the surface inside a rectangle, split at their joints. */
   private courses(x0: number, z0: number, x1: number, z1: number) {
     const { beds, field } = this
@@ -141,9 +167,10 @@ export class Bedrock {
           e = h[idx + stride]
         const gx = (b + c - a - e) / 2,
           gz = (e + c - a - b) / 2
-        const slope = hypot(gx, gz)
-        if (slope < STEEP || portal[idx] || portal[idx + stride + 1]) continue
-        if (site[idx] > 0.02 || lane[idx] > 0.02) continue
+        if (hypot(gx, gz) < STEEP / 2 || portal[idx] || portal[idx + stride + 1]) continue
+        // Rock may stand close behind a building, but not on its plot nor in a street.
+        if (site[idx] > PLOT || lane[idx] > 0.02) continue
+        const slope = this.steepness(i, j, gx, gz)
         const x = i - w / 2,
           z = j - d / 2
         at[0] = band(x, a, z)
@@ -152,8 +179,9 @@ export class Bedrock {
         at[3] = band(x, e, z + 1)
         const top = max(at[0], at[1], at[2], at[3])
         // Downhill is the way the face looks.
-        const nx = -gx / slope,
-          nz = -gz / slope
+        const fall = hypot(gx, gz)
+        const nx = -gx / fall,
+          nz = -gz / fall
         const alongZ = abs(nx) > abs(nz)
         const face = (alongZ ? 2 : 0) + ((alongZ ? nx : nz) > 0 ? 1 : 0)
         for (
@@ -184,10 +212,11 @@ export class Bedrock {
           const key = `${k},${n},${face},${Math.round((alongZ ? mx : mz) / 4)}`
           let course = found.get(key)
           if (!course) {
-            course = { bed: k, n, face, length: 0, x: 0, y: 0, z: 0, nx: 0, nz: 0, slope: 0 }
+            course = { bed: k, n, face, length: 0, bare: 0, x: 0, y: 0, z: 0, nx: 0, nz: 0, slope: 0 }
             found.set(key, course)
           }
           course.length += length
+          if (slope >= STEEP) course.bare += length
           course.x += mx * length
           course.y += my * length
           course.z += mz * length
@@ -224,7 +253,7 @@ export class Bedrock {
     // Never into the way of a train, whatever runs there.
     const clear = field.profile.clear + 0.6
     const taken = (x: number, z: number) =>
-      field.at(x, z, field.site) > 0.3 || field.at(x, z, field.lane) > 0.1
+      field.at(x, z, field.site) > PLOT || field.at(x, z, field.lane) > 0.1
     for (const course of this.courses(x0 - SPAN, z0 - SPAN, x0 + size + SPAN, z0 + size + SPAN)) {
       const { length, bed: k, n } = course
       const x = course.x / length,
@@ -234,7 +263,8 @@ export class Bedrock {
       if (x < x0 || x >= x0 + size || z < z0 || z >= z0 + size) continue
       const bed = beds[k]
       const { spacing } = this.lie[k]
-      if (length < spacing * 0.4) continue
+      // A block is there whole or not at all, or the last row of a face would look like teeth.
+      if (length < spacing * 0.4 || course.bare < length / 2) continue
       const long = hypot(course.nx, course.nz) || 1
       const nx = course.nx / long,
         nz = course.nz / long
