@@ -310,7 +310,7 @@ The byte caps are measured rates with no rounding down. Geometry packs to 13 byt
 
 - **Stock on screen:** the limits in the table in 2.7.2, which the picker holds at every camera. Interpolating 2.7.6, 750,000 triangles and 400 draw calls cost about 3 ms a frame in WebKit on the M2, and 1.2 million about 5–6 ms. Lichtensee itself takes 9.5–14 ms before the laptop heats.
 - **Sprites and particles:** at most 8 more draw calls.
-- **Smoke and steam:** each emitter is one `Points` draw call with a procedural disc and no texture. A steam engine has at most 96 stack particles, 32 for the cylinder cocks and 16 for the whistle. Economy quality halves those. A diesel keeps today's 54. Point size is capped at 96 px, and the scene holds at most 400 particles.
+- **Smoke and steam:** each emitter is one `Points` draw call with a procedural disc and no texture. A steam engine has at most 96 stack particles, 32 for the cylinder cocks and 16 for the whistle. Economy quality halves those. A diesel keeps today's 54. Point size is capped at 96 px on phones and in Economy, and at 256 px on a desktop in Auto, Fine and Studio, where Auto steps the cap down to 96 px with its adaptive scale. The scene holds at most 400 particles.
 - Cab-only parts may sit under a `Cab` empty so that T8 can hide them outside the cab camera.
 - Following the rails (2.5) costs each car one cloned `Chassis` material and one depth material. It adds no shader program, node or draw call.
 

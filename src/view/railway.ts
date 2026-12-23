@@ -37,10 +37,12 @@ import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
-import { Weather } from './weather.ts'
+import { pointCap, smokes, Weather, type Working } from './weather.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
+/** How the train being updated works this frame, for the smoke of its engines. */
+const run: Working = { speed: 0, throttle: 0, travel: 0 }
 function signals(graph: RailGraph, root: Group, field: Field) {
   const stand = new Batch()
   const lights: RouteLight[] = []
@@ -202,8 +204,13 @@ class Table {
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
       }
-      if (train.vehicles[0] === 'diesel')
-        this.weather.engine(cars[0].body, dt, train.speed, powerSetting(train))
+      // An engine smokes or steams from its own markers, the stack on the same beats the
+      // drivers turn through (T8).
+      run.speed = train.speed
+      run.throttle = powerSetting(train)
+      run.travel = stock.distance
+      for (let i = 0; i < cars.length; i++)
+        if (smokes(cars[i].kind, i)) this.weather.engine(cars[i], dt, run)
       if (train.id === id)
         subject = {
           train,
@@ -372,6 +379,11 @@ export class Railway {
     if (!this.train && view !== 'overview' && view !== 'macro') return
     this.rig.set(view, this.field)
   }
+  /** One press of the whistle: steam from the whistle of each steam engine on the driven train. */
+  whistle() {
+    const stock = this.table?.fleet.find((item) => item.train.id === this.active)
+    for (const car of stock?.cars ?? []) this.table.weather.whistle(car)
+  }
   project(point: Vector3) {
     const p = point.clone().project(this.camera)
     return {
@@ -457,7 +469,11 @@ export class Railway {
       const first = sign < 0 && target.tail ? target.tail : pose
       const front = first === pose ? t : frame(first.position, first.tangent)
       const cover = smooth(2, 6, this.field.at(front.origin.x, front.origin.z) - front.origin.y)
-      this.lamp.position.copy(at(front, 0, 2.48, sign * (STOCK[first.vehicle].length * 0.5 + 0.08)))
+      // The beam leaves the nose, or the tail when running backward. An origin that sits off
+      // the length centre, as the Northern's does, puts the nose at length/2 − offset and the
+      // tail at −length/2 − offset.
+      const { length, offset = 0 } = STOCK[first.vehicle]
+      this.lamp.position.copy(at(front, 0, 2.48, sign * (length * 0.5 - sign * offset + 0.08)))
       this.lamp.target.position.copy(at(front, 0, 0.5, sign * 25))
       this.lamp.intensity = train.lights ? 25 + max(cover, this.sky.night) * 177 : 0
       this.deskLight.position
@@ -503,9 +519,11 @@ export class Railway {
         : 0
     this.table.weather.frame(
       this.seconds,
-      this.sky.night,
+      this.sky,
       this.film.renderer.domElement.height,
       this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
+      this.film.quality,
+      pointCap(this.film.quality, phoneLike(), this.film.adaptive),
     )
     const lake = this.table.earth.waterMat
     if (lake) {
