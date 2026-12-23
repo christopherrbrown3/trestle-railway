@@ -65,7 +65,9 @@ function validateInput(id, doc) {
     if (!set.size) throw new Error(`${id}: missing authored ${key} mesh nodes`)
   }
   const { Full, Mid, Far } = finishes
-  if (Mid.size !== Full.size || !Mid.isSubsetOf(Full))
+  // The Northern's middle level hangs its cab lining on the dials' draw, and nothing else.
+  const folded = id === 'northern' ? new Set(['Interior']) : new Set()
+  if (!Full.difference(Mid).isSubsetOf(folded) || !Mid.isSubsetOf(Full))
     throw new Error(`${id}: Mid material set differs from Full`)
   if (!Far.isSubsetOf(Full)) throw new Error(`${id}: unknown Far finish`)
   const slots = doc
