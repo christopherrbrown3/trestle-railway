@@ -249,7 +249,7 @@ test('a file that was never packed, or moves too many parts, is refused', async 
   assert.throws(() => bundle(new Group()), /Missing stock pivot Body/)
 })
 
-test('the soft spots are views of one white sheet', () => {
+test('the soft spots are views of one sheet', () => {
   const [halo, pool, ember] = [soft('halo'), soft('pool'), soft('ember')]
   assert.equal(soft('halo'), halo)
   assert.ok(halo.source === pool.source && pool.source === ember.source)
@@ -263,8 +263,18 @@ test('the soft spots are views of one white sheet', () => {
     assert.ok(alpha(map, 0.5, 0.5) > 220)
     for (const edge of [0.001, 0.999]) assert.equal(alpha(map, edge, 0.5), 0)
   }
-  // A finish with no map reads its colour from the sheet, so it must stay white throughout.
-  for (let i = 0; i < data.length; i++) if (i % 4 < 3) assert.equal(data[i], 255)
+  // A finish with no map reads its colour from the halo, so that stays white throughout. The
+  // flare of a trackside lamp fades in its colour, and meets no white at its edge.
+  const flare = soft('flare')
+  assert.equal(flare.source, halo.source)
+  const left = flare.offset.x * width
+  for (let i = 0; i < data.length; i += 4) {
+    const x = (i / 4) % width
+    if (x < 160) assert.deepEqual([...data.subarray(i, i + 3)], [255, 255, 255])
+    if (x >= left - 1) assert.equal(data[i + 3], 255)
+    if (x === left - 1 || x === left || x === width - 1) assert.ok(data[i] < 5)
+  }
+  assert.ok(data[4 * (width * 32 + left + 32)] > 230)
 })
 
 test('a map two files carry is held once, and a different map of the same name is not', () => {

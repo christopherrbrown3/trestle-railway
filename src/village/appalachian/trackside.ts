@@ -3,20 +3,15 @@ import {
   type BufferGeometry,
   type Camera,
   Color,
-  DataTexture,
-  DataUtils,
   Frustum,
   Group,
-  HalfFloatType,
   InstancedMesh,
-  LinearFilter,
   LOD,
   MathUtils,
   Matrix4,
   Mesh,
   type MeshStandardMaterial,
   Quaternion,
-  RGBAFormat,
   ShaderChunk,
   Sphere,
   Sprite,
@@ -25,6 +20,7 @@ import {
   Vector3,
 } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { FLARE, soft } from '../../stock/soft.ts'
 import type { VillagePlacement } from '../index.ts'
 import { Paints, Workshop } from '../workshop.ts'
 import { crossbuck } from './crossbuck.ts'
@@ -166,26 +162,6 @@ const lamps: Record<string, { width: Pair; open: Pair; light?: Color }> = {
   SignalLower: { width: [0.95, 2], open: [0.45, 0.95], light: new Color(0.75, 0.05, 0.02) },
 }
 
-/**
- * A tight core and a faint wide skirt, as a lamp looks through night air and a lens. The fall is
- * in the colour, not the alpha, so it looks alike with and without the film's light buffer.
- */
-function flare() {
-  const size = 64
-  const texels = new Uint16Array(size * size * 4).fill(DataUtils.toHalfFloat(1))
-  for (let i = 0; i < size * size; i++) {
-    const x = ((i % size) + 0.5) / size - 0.5
-    const y = (Math.floor(i / size) + 0.5) / size - 0.5
-    const near = Math.max(0, 1 - 2 * Math.hypot(x, y))
-    texels.fill(DataUtils.toHalfFloat(near ** 6 + 0.1 * near ** 2), 4 * i, 4 * i + 3)
-  }
-  const map = new DataTexture(texels, size, size, RGBAFormat, HalfFloatType)
-  map.magFilter = LinearFilter
-  map.minFilter = LinearFilter
-  map.needsUpdate = true
-  return map
-}
-
 type Halo = { sprite: Sprite; at: Vector3; aim: Vector3; scale: number; width: Pair; open: Pair }
 
 /**
@@ -196,15 +172,14 @@ function hang(scene: Group, items: Item[]) {
   const group = new Group()
   group.name = 'Trackside halos'
   const list: Halo[] = []
-  const map = flare()
   for (const { kind, matrix, aspect } of items) {
     for (const mark of scene.getObjectByName(models[kind].pivot)?.children ?? []) {
       const lamp = lamps[mark.name]
       if (!lamp) continue
       const sprite = new Sprite(
         new SpriteMaterial({
-          map,
-          color: lamp.light ?? aspect.clone().multiplyScalar(0.5),
+          map: soft('flare'),
+          color: (lamp.light ?? aspect).clone().multiplyScalar(lamp.light ? FLARE : FLARE / 2),
           transparent: true,
           blending: AdditiveBlending,
           depthWrite: false,
@@ -244,7 +219,6 @@ function hang(scene: Group, items: Item[]) {
     },
     dispose() {
       group.removeFromParent()
-      map.dispose()
       for (const { sprite } of list) sprite.material.dispose()
     },
   }
