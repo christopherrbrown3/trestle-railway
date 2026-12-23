@@ -19,7 +19,7 @@ import {
   trainPoses,
   type VehiclePose,
 } from '../rail/index.ts'
-import { AudioDesk } from '../sound.ts'
+import { AudioDesk, voiceOf } from '../sound.ts'
 import { loadVehicle, type VehicleModel } from '../stock/index.ts'
 import { LevelPicker, phoneLike } from '../stock/levels.ts'
 import { gltf, useRenderer } from '../stock/loader.ts'
@@ -507,13 +507,15 @@ export class Railway {
         const right = v(1).applyQuaternion(this.camera.quaternion)
         this.audio.update({
           speed: train.speed,
+          travel: this.table.fleet.find((stock) => stock.train === train)?.distance ?? 0,
+          throttle: powerSetting(train),
           distance,
           pan: clamp(offset.normalize().dot(right), -1, 1),
           braking: train.brake,
           inside: this.rig.inCab,
           night: this.sky.night,
           underCover: under,
-          diesel: train.vehicles[0] === 'diesel',
+          voice: voiceOf(train.vehicles),
           paused: !this.running,
         })
       }
@@ -522,13 +524,15 @@ export class Railway {
       this.deskLight.intensity = 0
       this.audio.update({
         speed: 0,
+        travel: 0,
+        throttle: 0,
         distance: 180,
         pan: 0,
         braking: false,
         inside: false,
         night: this.sky.night,
         underCover: 0,
-        diesel: false,
+        voice: 'electric',
         paused: true,
       })
     }
