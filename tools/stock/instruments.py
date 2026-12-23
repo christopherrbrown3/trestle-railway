@@ -33,6 +33,7 @@ GLYPHS = {
     "F":"00 06 46|03 33",
     "H":"00 06|03 43|46 40",
     "I":"06 46|26 20|00 40",
+    "K":"06 00|46 02|13 40",
     "L":"06 00 40",
     "M":"00 06 23 46 40",
     "N":"00 06 40 46",
@@ -57,6 +58,13 @@ def legend(text,x,y,z,h,color=AGES):
                 dx,dy = (u-a)*w,(v-b)*w
                 plate([(a-dx+dy,b-dy-dx,z),(u+dx+dy,v+dy-dx,z),
                        (u+dx-dy,v+dy+dx,z),(a-dx-dy,b-dy+dx,z)],color,DIAL)
+
+
+def numeral(text,a,h,reach,z,color=AGES):
+    """A figure of height h at angle a, as far out as its own width allows inside `reach`."""
+    w = (6.32*len(text)-2.32)*h/6
+    out = reach-(abs(sin(a))*w+abs(cos(a))*h)/2
+    legend(text,-sin(a)*out,cos(a)*out,z,h,color)
 
 
 def screw(x,y,z,r=0.007):

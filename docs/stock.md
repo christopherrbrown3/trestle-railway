@@ -45,14 +45,16 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.47 MiB base + 3.35 MiB detail | 163,783 / 44,965 / 9,995 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.48 MiB base + 3.35 MiB detail | 163,783 / 45,901 / 9,995 |
 | [northerntender.glb](../tools/stock/northerntender.py) · [northern_levels.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.52 MiB base + 1.22 MiB detail | 60,698 / 13,829 / 2,993 |
-| widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,087 / 7,953 |
+| widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,019 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.52 MiB base + 2.38 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
 | [observation.glb](../tools/stock/observation.py) · RHRR 1590 Laurel Gap · [passenger_levels.py](../tools/stock/passenger_levels.py) | 25.90 m | 18.10 m | 0.58 MiB base + 2.43 MiB detail | 87,519 or 87,459 / 16,758 / 3,915 |
 | [hopper.glb](../tools/stock/hopper.py) · RHRR 3001 · `emptyhopper` hides `Load` · [hopper_levels.py](../tools/stock/hopper_levels.py) | 15.50 m | 11.00 m | 0.41 MiB base + 0.80 MiB detail | Loaded 29,386 / 9,760 / 1,992 · empty 25,718 / 8,080 / 1,880 |
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. Parts that swing past each other, such as the Northern's yoke and bell cranks, take none from one another. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
+
+The American cabs' dials read in mph and psi at the full and middle levels. The middle faces carry half as many figures, drawn larger for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
 
 ## Operating a vehicle
 

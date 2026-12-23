@@ -9,7 +9,7 @@ from geometry import (
     X, Y, Z, CREAM, GLASS, NICKEL, STEEL, box, disk, frame,
     local_part, marker, panel, part, place, revolve,
 )
-from instruments import legend, needle, screw
+from instruments import legend, needle, numeral, screw
 from northern_parts import (
     BRASS, EDGE, GOLD, IRON, JET, SEAM, TRIM, baluster, bolt, handwheel,
     lod, rail, sign, slab, tube,
@@ -136,45 +136,66 @@ def shell():
         box((-7.011,4.515,0.691*s),(0.434,0.059,0.187),CREAM,"CeilingLights",lod(0.026,0,0))
 
 
+def ticked(name, r, maximum, count, every, figure, scale=1):
+    """Ticks and figures over the 270 degree sweep. The boiler's limit is red."""
+    for i in range(count+1):
+        a = (0.75-1.5*i/count)*pi
+        long = i%every==0
+        red = name=="BoilerGauge" and i*maximum/count==300
+        with place((0,0,0),X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
+            length = (0.206 if red else 0.125 if long else 0.067)*r
+            panel((0,r*0.887-length/2,0.015),((0.053 if red else 0.024*scale)*r,length),
+                  "ff4e30" if red else CREAM,DIAL)
+        if long:
+            figure(str(round(i*maximum/count)),a,"ff714b" if red else CREAM)
+
+
 def gauge(name, p, r, maximum):
     """Local +Y needle. Dial sweep, revolutions and pivot match the steam adapter."""
-    n = lod(40,14,8)
+    n = lod(40,32,8)
+    unit = "MPH" if maximum==100 else "PSI"
+
+    def engraved(text, a, color):
+        legend(text,-sin(a)*r*0.589,cos(a)*r*0.589,0.016,
+               r*(0.113 if maximum>100 else 0.136),color)
+
+    def bold(text, a, color):
+        # Half as many figures, drawn larger for a phone and clear of every tick.
+        numeral(text,a,r*0.17,r*0.715,0.016,color)
+
     with place(p):
-        if lod.near:
+        if lod.full:
             revolve((0,0,0),[(-0.135,1.13*r),(0,1.13*r),(0.009,1.04*r)],IRON,"Alloy",n)
             revolve((0,0,0),[(0.006,1.074*r),(0.023,r*1.054),(0.025,r),
                     (0.021,r*0.939)],RIM,"Alloy",n,False)
+        elif lod.near:
+            # The case and one turned rim. The bands behind the rim never show.
+            revolve((0,0,0),[(-0.135,1.13*r),(0,1.13*r)],IRON,"Alloy",n,False)
+            revolve((0,0,0),[(0,1.13*r),(0.024,r*1.035),(0.014,r*0.939)],RIM,"Alloy",n,False)
         disk((0,0,0.013),0.964*r,"232724",DIAL,n)
         if lod.full:
             count = 50 if maximum==100 else 40
-            for i in range(count+1):
-                a = (0.75-1.5*i/count)*pi
-                long = i%5==0
-                red = name=="BoilerGauge" and i*maximum/count==300
-                with place((0,0,0),X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
-                    length = (0.206 if red else 0.125 if long else 0.067)*r
-                    panel((0,r*0.887-length/2,0.015),((0.053 if red else 0.024)*r,length),
-                          "ff4e30" if red else CREAM,DIAL)
-                if long:
-                    legend(str(round(i*maximum/count)),-sin(a)*r*0.589,cos(a)*r*0.589,0.016,
-                           r*(0.113 if maximum>100 else 0.136),"ff714b" if red else CREAM)
-            legend("MPH" if maximum==100 else "PSI",0,-r*0.352,0.016,r*0.131)
+            ticked(name,r,maximum,count,5,engraved)
+            legend(unit,0,-r*0.352,0.016,r*0.131)
             if name=="Speedometer":
                 panel((0,-r*0.639,0.015),(0.734*r,0.189*r),CREAM,DIAL)
                 legend("01917",0,-r*0.633,0.016,r*0.112,SEAM)
-        elif name=="BoilerGauge":
-            panel((r*0.763,r*0.319,0.016),(r*0.166,r*0.073),"cf4128",DIAL)
+        elif lod.near:
+            # The same scales for a phone and Economy, as one draw with the lining.
+            count = 20 if maximum==100 else 16
+            ticked(name,r,maximum,count,4,bold,1.5)
+            legend(unit,0,-r*0.64,0.016,r*0.156)
         with local_part(name,(0,0,0.019),"Body"):
             if lod.near:
                 needle(r)
         if lod.near:
-            revolve((0,0,0),[(0.019,r*0.094),(0.022,r*0.083)],RIM,"Alloy",12)
+            revolve((0,0,0),[(0.019,r*0.094),(0.022,r*0.083)],RIM,"Alloy",lod(12,8,0))
+        if lod.full:
             revolve((0,0,0),[(0.024,r*0.96),(0.028,r*0.738),
                     (0.03,r*0.36)],"858f8d","DialGlass",n)
-            if lod.full:
-                for s in (-1,1):
-                    screw(r*0.28*s,-r*0.219,0.018,0.004)
-        else:
+            for s in (-1,1):
+                screw(r*0.28*s,-r*0.219,0.018,0.004)
+        elif not lod.near:
             disk((0,0,0.024),r,"858f8d","DialGlass",8)
 
 
@@ -298,9 +319,14 @@ def controls():
             box((0.786,2.809,0.271),(0.51,0.806,0.521),IRON,"Satin",0.047)
             box((1.282,2.583,0.388),(0.375,0.339,0.653),LINING,r=0.055)
             box((1.282,2.736,0.41),(0.364,0.057,0.623),TRIM,"Alloy",0.014)
+        plates = ((0.918,3.477,"BOILER"),(0.632,3.195,"BRAKE"),(0.918,3.195,"AIR"))
+        if lod.near and not lod.full:
+            # Three gauges in psi need their names. The faces of the same brass plates.
+            for x,y,label in plates:
+                panel((x,y,0.2455),(0.193,0.044),BRASS)
+                legend(label,x,y,0.248,0.022,SEAM)
         if lod.full:
-            for x,y,label in ((0.918,3.477,"BOILER"),(0.632,3.195,"BRAKE"),
-                              (0.918,3.195,"AIR"),(0.644,3.787,"RHRR")):
+            for x,y,label in (*plates,(0.644,3.787,"RHRR")):
                 box((x,y,0.205),(0.193,0.044,0.081),BRASS,r=0.009,n=1)
                 sign(label,(x,y,0.248),0.024,SEAM,finish=DIAL)
             for i in range(6):
