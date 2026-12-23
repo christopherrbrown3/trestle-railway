@@ -13,6 +13,7 @@ import {
   ShaderMaterial,
   UnsignedIntType,
   Vector2,
+  type Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three'
@@ -71,12 +72,14 @@ export class Film {
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
   private page: Mesh<PlaneGeometry, ShaderMaterial>
-  /** The same print with lamplight laid over it, made the first time the lamps come up. */
-  private lamplit?: ShaderMaterial
+  /** The same print with a valley's air in it, by day and with the lamps lit. */
+  private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
   private hdr: boolean
   private allowedSamples = 0
   private auto = new AutoResolution()
   quality: Quality = 'auto'
+  /** Where the air begins to take the colour from far woods, where it is done, and how much. */
+  air?: Vector3
   /** The lamps and windows that light the picture by night, on land that has them. */
   lamps?: Lamplight
   width = 0
@@ -127,6 +130,9 @@ export class Film {
       uniform vec2 clip,pixel;
       uniform sampler2D photo,depths;
       uniform float focus,blur,darken,filmGrain;
+      #ifdef AIR
+      uniform vec3 air;
+      #endif
       #ifdef LAMPS
       uniform sampler2D pools;
       uniform vec3 shade;
@@ -198,10 +204,14 @@ export class Film {
         c*=1.-.105*shade*darken;
         vec2 lens=st-.5;
         c*=1.035-.49*dot(lens,lens);
+        #ifdef AIR
+        // Far woods lose their colour to the air before they lose their light.
+        float grey=dot(c,vec3(.2126,.7152,.0722));
+        c=mix(c,grey*vec3(.86,.99,1.2),air.z*smoothstep(air.x,air.y,z)*step(z,clip.y*.96));
+        #endif
         #ifdef LAMPS
         // In deep shadow the eye and the plate both lose colour before they lose form, so the
         // autumn leaves turn grey outside the pools of lamplight.
-        float grey=dot(c,vec3(.2126,.7152,.0722));
         c=mix(grey*vec3(.93,.99,1.09),c,mix(1.,.3+.7*smoothstep(.012,.15,grey),dark));
         #endif
         gl_FragColor=vec4(c,1.);
@@ -269,14 +279,15 @@ export class Film {
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {
-      const { lamps } = this
-      if (lamps?.power) {
-        const { uniforms } = this.lit
+      const { lamps, air } = this
+      this.page.material = air ? this.print(lamps?.power ? 'LAMPS' : 'AIR') : this.material
+      const { uniforms } = this.page.material
+      if (air) uniforms.air.value = air
+      if (air && lamps?.power) {
         uniforms.pools.value = lamps.draw(r, camera, this.target)
         uniforms.shade.value = lamps.shade
         uniforms.dark.value = lamps.power
       }
-      this.page.material = lamps?.power ? this.lit : this.material
       r.setRenderTarget(null)
       // The lamplit print shares every other setting with the plain one.
       const u = this.material.uniforms
@@ -288,14 +299,15 @@ export class Film {
     this.calls = r.info.render.calls
     this.triangles = r.info.render.triangles
   }
-  private get lit() {
+  private print(kind: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
-    this.lamplit ??= new ShaderMaterial({
+    this.prints[kind] ??= new ShaderMaterial({
       depthWrite: false,
       depthTest: false,
-      defines: { LAMPS: '' },
+      defines: { AIR: '', [kind]: '' },
       uniforms: {
         ...uniforms,
+        air: { value: null },
         pools: { value: null },
         shade: { value: new Color() },
         dark: { value: 0 },
@@ -303,12 +315,13 @@ export class Film {
       vertexShader,
       fragmentShader,
     })
-    return this.lamplit
+    return this.prints[kind]
   }
   dispose() {
     this.target?.dispose()
     this.material.dispose()
-    this.lamplit?.dispose()
+    this.prints.AIR?.dispose()
+    this.prints.LAMPS?.dispose()
     this.screen.dispose()
     this.renderer.dispose()
   }

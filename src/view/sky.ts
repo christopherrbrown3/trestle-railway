@@ -16,8 +16,10 @@ import {
   SRGBColorSpace,
   type Texture,
   type Vector3,
+  Vector4,
   type WebGLRenderer,
 } from 'three'
+import type { Field } from '../world/field.ts'
 import { clamp, cos, fbm, max, mix, noise, PI, sin, smooth } from '../world/math.ts'
 import type { Landscape } from '../world/types.ts'
 import type { Quality } from './camera-film.ts'
@@ -161,8 +163,8 @@ const autumn = [
   },
 ] as const
 type Autumn = (typeof autumn)[number]
-/** The sun's compass direction on Appalachian land, which rakes the bridge face. */
-const BEARING = { x: 0.89, z: 0.41 }
+/** Where the Appalachian sun stands by the compass, low enough to rake the bridge face. */
+export const EVENING = { x: 0.89, z: 0.41 }
 
 /** The four ridges from near to far, stacked in the Blue Ridge haze (plan 4.1). */
 export const RIDGES = [0x5d6f86, 0x7486a0, 0x8c9cb4, 0xa7b4c8] as const
@@ -239,9 +241,14 @@ const GRADIENT = /* glsl */ `
     c=layer(c,d.y,crest.z,below(ridgeC,rim,.76),rim,aa);
     c=layer(c,d.y,crest.y,below(ridgeB,rim,.6),rim,aa);
     c=layer(c,d.y,crest.x,below(ridgeA,rim,.44),rim,aa);
-    // The nearest ridge is forest in shadow. It deepens toward its foot instead of fading
-    // into a wall of haze below the horizon.
-    c=mix(c,below(ridgeA,rim,.44)*.5,1.-smoothstep(-.06,crest.x,d.y));
+    // Below the horizon the hills come nearer, each with mist lying behind it, and take on a little
+    // of the bronze of the board's own woods.
+    vec4 knob=texture2D(ridges,vec2(u*2.+.31,.5))*${((TOP * PI) / 180).toFixed(6)};
+    float crowns=.9+.1*sin(u*1900.+5.*sin(d.y*310.))*sin(d.y*560.+4.*sin(u*700.));
+    vec3 near=mix(ridgeA,vec3(.36,.2,.12),.22),mist=rim*.42;
+    c=layer(c,d.y,knob.x*.8-.04,below(ridgeA,rim,.34)*crowns,mist,aa*3.);
+    c=layer(c,d.y,knob.y*1.1-.115,below(near,rim,.25)*crowns,mist*.8,aa*3.);
+    c=layer(c,d.y,knob.z*1.4-.235,below(near,rim,.17)*crowns,mist*.5,aa*3.);
     return c;
   }`
 
@@ -253,6 +260,68 @@ const DOME = `
        vec4 p=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);
        gl_Position=p.xyww;
      }`
+
+/**
+ * The gallery the layout stands in, in the board's own metres, 87 of which are one of the
+ * room's: a dark oak floor in planks, the closed cabinet that carries the board, and the light
+ * of the hour raking in low from the sun's side with the table's long shadow across it. The
+ * ridges are painted on the curved wall behind, which falls into shadow at its foot.
+ * `table` holds half the board's width and depth, the foot of its fascia and the floor.
+ */
+const GALLERY = /* glsl */ `
+  uniform vec4 table;
+  // How far off the painted wall is along the floor, and the height where the ray meets it.
+  vec2 wall(vec3 d){
+    vec2 eye=cameraPosition.xz;
+    float run=length(d.xz)+1e-5,b=dot(eye,d.xz)/run;
+    float radius=max(1050.,length(eye)+260.);
+    float far=sqrt(max(0.,b*b+radius*radius-dot(eye,eye)))-b;
+    return vec2(far,cameraPosition.y+d.y/run*far);
+  }
+  vec3 gallery(vec3 d,float angle){
+    vec3 eye=cameraPosition;
+    float stands=table.z-table.w;
+    vec3 a=(vec3(-table.x,table.w,-table.y)-eye)/d;
+    vec3 b=(vec3(table.xz,table.y)-eye)/d;
+    vec3 enter=min(a,b),leave=max(a,b);
+    float near=max(enter.x,max(enter.y,enter.z));
+    if(near>0.&&near<min(leave.x,min(leave.y,leave.z))){
+      // Panelled doors over a toe recess, in the shadow of the fascia at the top.
+      vec3 p=eye+d*near;
+      bool side=enter.x>enter.z;
+      float light=max(0.,side?-sign(d.x)*sun.x:-sign(d.z)*sun.z);
+      float px=near*angle;
+      vec2 q=vec2(side?p.z:p.x,p.y-table.w);
+      q.x=26.-abs(mod(q.x,52.)-26.);
+      float frame=min(q.x-5.,min(q.y-13.,stands-6.-q.y));
+      float tone=mix(1.,.72,smoothstep(-px,px,frame));
+      tone*=1.-.7*(1.-smoothstep(.2,.2+px,q.x));
+      tone*=mix(.3,1.,smoothstep(7.-px,7.+px,q.y))*mix(1.,.45,smoothstep(stands-14.,stands,q.y));
+      return vec3(.062,.052,.043)*tone*(.3+1.1*light);
+    }
+    float far=(table.w-eye.y)/min(d.y,-.001);
+    vec2 p=eye.xz+d.xz*far;
+    float px=far*angle;
+    float row=p.x/8.,lane=floor(row);
+    float run=p.y/230.+7.*scatter(vec2(lane,3.7)).x;
+    float tone=.86+.28*scatter(vec2(lane,floor(run))).y;
+    vec2 joint=(.5-abs(fract(vec2(row,run))-.5))*vec2(8.,230.);
+    vec2 seam=(1.-smoothstep(vec2(.1),vec2(.1)+px*vec2(1.,1.7),joint))*min(1.,.3/px);
+    tone*=1.-.75*max(seam.x,seam.y);
+    tone*=1.+.1*sin(p.x*.023+2.*sin(p.y*.011));
+    // How far along the light a point lies behind the table, and how much of the table it meets.
+    vec2 way=normalize(sun.xz);
+    vec2 u=(-table.xy-p)/way,w=(table.xy-p)/way;
+    float front=max(0.,max(min(u.x,w.x),min(u.y,w.y))),behind=min(max(u.x,w.x),max(u.y,w.y));
+    float soft=9.+.3*front,reach=(stands+16.)*length(sun.xz)/max(sun.y,.05);
+    float shadow=smoothstep(-soft,soft,behind-front)*(1.-smoothstep(reach*.75,reach*1.15,front));
+    vec2 past=max(abs(p)-table.xy,0.);
+    float gap=length(past);
+    // The lamps of the hall are trained on the table, so the floor sinks into the dark round it.
+    float pool=exp(-gap*gap/38000.);
+    vec3 light=vec3(1.,.78,.57)*.62*(1.-shadow)+vec3(.13,.15,.17);
+    return vec3(.088,.062,.043)*tone*light*pool*mix(.3,1.,smoothstep(0.,46.,gap))+vec3(.0045,.005,.0053);
+  }`
 
 /** The Appalachian backdrop: a gradient sky over four hazy ridges, with no photograph. */
 function ridgedSky(ridges: Texture) {
@@ -273,6 +342,7 @@ function ridgedSky(ridges: Texture) {
       stars: { value: 0 },
       room: { value: 0 },
       hall: { value: 1 },
+      table: { value: new Vector4(320, 220, -20, -80) },
     },
     vertexShader: DOME,
     fragmentShader: `
@@ -298,20 +368,28 @@ function ridgedSky(ridges: Texture) {
       vec2 off=(vec2(x,y)-cell-mix(vec2(.12),vec2(.88),at))/(CELLS*pixel);
       return step(kind.y,.42)*(.03+1.1*pow(kind.x,8.))*exp(-1.15*dot(off,off));
     }
+    ${GALLERY}
     void main(){
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
      vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4));
+     float pixel=max(length(dFdx(d)),length(dFdy(d)));
      if(stars>0.){
        vec4 crest=texture2D(ridges,vec2(uv.x,.5))*${((TOP * PI) / 180).toFixed(6)};
        float skyline=max(max(crest.x,crest.y),max(crest.z,crest.w));
-       float pixel=max(length(dFdx(d)),length(dFdy(d)));
        c+=vec3(.93,.95,1.)*starlight(d,pixel)*stars*smoothstep(skyline,skyline+.12,d.y);
      }
      // The museum hall round the table darkens with the hour, so the lamps on the table show.
-     vec3 backdrop=mix(vec3(.024,.033,.034),vec3(.12,.106,.083),.5+.5*d.x)*hall;
-     float table=max(smoothstep(.0,.14,-d.y)*room,smoothstep(.035,.165,-d.y));
-     c=mix(c,backdrop,table);
+     vec2 back=wall(d);
+     float blur=back.x*pixel;
+     vec2 off=abs(cameraPosition.xz)-table.xy;
+     // Among the hills the painting is the world. The hall shows once the lens stands back from the
+     // table or leaves it.
+     float indoors=max(room,smoothstep(0.,30.,max(off.x,off.y)));
+     c*=mix(1.,.3,smoothstep(.15,.6,-d.y));
+     c*=mix(1.,smoothstep(table.w-60.,table.w+200.,back.y),indoors);
+     indoors*=smoothstep(blur,-blur,back.y-table.w);
+     if(indoors>0.) c=mix(c,gallery(d,pixel)*hall,indoors);
      gl_FragColor=vec4(c,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
@@ -330,7 +408,7 @@ const linear = (hex: number, scale = 1) => new Color(hex).multiplyScalar(scale)
 export function ridgePanorama(crests = ridgeline(), width = 512) {
   const height = width / 2
   const key = autumn[1]
-  const sun = v(BEARING.x, key.rise, BEARING.z).normalize()
+  const sun = v(EVENING.x, key.rise, EVENING.z).normalize()
   const zenith = linear(key.zenith),
     horizon = linear(key.horizon),
     away = linear(key.away),
@@ -401,6 +479,8 @@ export class Sky {
   readonly haze = new FogExp2(0xffffff, 0.00248)
   /** Blue Ridge haze: Appalachian land cools and greys with distance until it meets the ridges. */
   readonly mist = new Fog(0xffffff, 40, 800)
+  /** Where that haze begins to take the colour from far woods, where it is done, and how much. */
+  readonly air = v()
   readonly direction = v()
   readonly waterLight = new Color()
   /** What a white wall sends back from the fill alone, on Appalachian land. */
@@ -496,7 +576,7 @@ export class Sky {
    * Light and backdrop follow the land. Appalachian land has its own sun path, a gradient sky
    * over four ridges and image-based light from that sky. Every other land keeps the Alps.
    */
-  setLand(land: Landscape) {
+  setLand(land: Landscape, field?: Field) {
     this.land = land
     if (land === 'appalachian') {
       if (!this.appalachian) {
@@ -505,6 +585,11 @@ export class Sky {
       }
       this.ridged ??= ridgedSky(this.appalachian.ridges)
       this.back.material = this.ridged
+      if (field) {
+        const { width, depth } = field.layout
+        const foot = field.floor - 10
+        this.ridged.uniforms.table.value.set(width / 2 - 4, depth / 2 - 4, foot, foot - 58)
+      }
       this.scene.environment = this.appalachian.panorama
       this.scene.fog = this.mist
     } else {
@@ -551,7 +636,7 @@ export class Sky {
       key: 'sun' | 'sky' | 'ground' | 'haze' | 'water' | 'zenith' | 'horizon' | 'away' | 'glow',
     ) => new Color(a[key]).lerp(new Color(b[key]), t)
     this.night = smooth(0.45, 1.76, time)
-    this.direction.set(BEARING.x, p(a.rise, b.rise), BEARING.z).normalize()
+    this.direction.set(EVENING.x, p(a.rise, b.rise), EVENING.z).normalize()
     this.sun.color.copy(c('sun'))
     this.sun.intensity = p(a.sunlight, b.sunlight)
     this.bounce.color.copy(c('sky'))
@@ -613,13 +698,15 @@ export class Sky {
     // After dark it closes in, so the woods behind the subject fall back into the night.
     const wide = smooth(90, 420, radius)
     this.mist.near = radius * 0.64
-    this.mist.far = this.mist.near + mix(mix(720, 760, wide), mix(230, 900, wide), this.night)
+    this.mist.far = this.mist.near + mix(mix(720, 1350, wide), mix(230, 900, wide), this.night)
     // Seen whole, the board stands in a dim hall. There the air takes on the value of the forest
     // itself: distance cools and mutes the colours but never lays a pale veil over the shadows.
-    this.mist.color.copy(this.haze.color).multiplyScalar(mix(1, 0.3, wide * (1 - this.night)))
+    this.mist.color.copy(this.haze.color).multiplyScalar(mix(1, 0.4, wide * (1 - this.night)))
+    const muted = max(120, radius * 0.9)
+    this.air.set(muted, muted + max(340, radius * 0.35), 0.62 * (1 - this.night))
     // The whole board by night is a longer exposure: its lamps are only points from up there.
     if (this.land === 'appalachian')
-      this.renderer.toneMappingExposure = this.exposure * mix(1, 1.6, this.night * wide)
+      this.renderer.toneMappingExposure = this.exposure * mix(1, mix(1.22, 1.6, this.night), wide)
     this.back.material.uniforms.room.value = smooth(135, 240, radius)
   }
   dispose() {

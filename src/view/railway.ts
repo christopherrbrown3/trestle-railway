@@ -350,7 +350,7 @@ export class Railway {
       this.table = candidate
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
-      this.sky.setLand(layout.land)
+      this.sky.setLand(layout.land, candidate.field)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
         this.lamps.gather(candidate.village.root)
@@ -551,6 +551,7 @@ export class Railway {
     }
     const lamps = this.layout.land === 'appalachian' ? this.lamps : undefined
     this.film.lamps = lamps
+    this.film.air = lamps && this.sky.air
     if (lamps) {
       lamps.dim(this.sky.night, this.sky.shade)
       lamps.cars = fleet.flatMap(({ cars, train }) =>
