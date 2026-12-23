@@ -2,12 +2,10 @@ import {
   AdditiveBlending,
   BufferGeometry,
   Color,
-  DataTexture,
   Euler,
   Float32BufferAttribute,
   type Group,
   Int16BufferAttribute,
-  LinearFilter,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -21,6 +19,7 @@ import {
   Uint16BufferAttribute,
   Vector3,
 } from 'three'
+import { soft } from '../stock/soft.ts'
 
 export type Point = [number, number, number]
 export type Patch = [number, number, number, number]
@@ -118,23 +117,6 @@ export class Paints {
   materials = new Map<Finish, MeshStandardMaterial | MeshBasicMaterial>()
   private samples = new Map<string, Print>()
   pending: Promise<void>[] = []
-  private falloff?: DataTexture
-
-  // One soft radial mask for miniature contact shadows and the small pools under lamps.
-  private spot() {
-    if (this.falloff) return this.falloff
-    const bytes = new Uint8Array(64 * 64 * 4).fill(255)
-    for (let y = 0; y < 64; y++)
-      for (let x = 0; x < 64; x++) {
-        const r = Math.hypot(x - 31.5, y - 31.5) / 31
-        bytes[4 * (64 * y + x) + 3] = Math.round(255 * Math.max(0, 1 - r * r) ** 3)
-      }
-    const map = new DataTexture(bytes, 64, 64)
-    map.minFilter = map.magFilter = LinearFilter
-    map.needsUpdate = true
-    this.falloff = map
-    return map
-  }
 
   private texture(name: string, relief = false) {
     if (typeof document === 'undefined') return null
@@ -157,7 +139,7 @@ export class Paints {
         vertexColors: true,
         transparent: true,
         depthWrite: false,
-        map: this.spot(),
+        map: soft('pool'),
         opacity: shade ? 0.64 : 0,
         blending: shade ? NormalBlending : AdditiveBlending,
         polygonOffset: true,
@@ -240,8 +222,6 @@ export class Paints {
         sample.map.dispose()
       }
     }
-    this.falloff?.dispose()
-    this.falloff = undefined
     this.materials.clear()
     this.samples.clear()
     this.pending.length = 0

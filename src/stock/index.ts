@@ -1,8 +1,6 @@
 import {
   AdditiveBlending,
-  DataTexture,
   type Group,
-  LinearFilter,
   type Material,
   Matrix4,
   Mesh,
@@ -17,8 +15,9 @@ import {
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
 import { Bundle, bundle, Rigging } from './bundle.ts'
 import { AmericanCab, FIRELIT } from './cab.ts'
-import { dress, type Firelight, firelight, shadowRig, warpChassis } from './finish.ts'
+import { dress, type Firelight, firelight, shadowRig, type Through, warpChassis } from './finish.ts'
 import { gltf } from './loader.ts'
+import { soft } from './soft.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
 
 export { type Warp, warpZ }
@@ -243,21 +242,6 @@ function requireNode(root: Object3D, name: string) {
   return node
 }
 
-function halo() {
-  const size = 64
-  const pixels = new Uint8Array(size * size * 4).fill(255)
-  for (let i = 0; i < size * size; i++) {
-    const x = ((i % size) + 0.5) / size - 0.5
-    const y = (Math.floor(i / size) + 0.5) / size - 0.5
-    pixels[4 * i + 3] = Math.round(255 * Math.max(0, 1 - 2 * Math.hypot(x, y)) ** 3)
-  }
-  const texture = new DataTexture(pixels, size, size)
-  texture.magFilter = LinearFilter
-  texture.minFilter = LinearFilter
-  texture.needsUpdate = true
-  return texture
-}
-
 const axis = new Vector3()
 const right = new Vector3()
 const up = new Vector3()
@@ -462,7 +446,7 @@ export class VehicleModel {
         const lamp = this.body.getObjectByName(`${end}Lamp${suffix}`)
         if (!lamp) return []
         this.glow ??= new SpriteMaterial({
-          map: halo(),
+          map: soft('halo'),
           color: 0xffc472,
           transparent: true,
           opacity: 0.65,
@@ -592,8 +576,18 @@ export class VehicleModel {
     const { name, map } = material
     const { gaugeWarp } = material.userData
     const fire = (FIRELIT as readonly string[]).includes(name) ? this.fire : undefined
-    const through = this.american && (name === 'Instruments' || name === 'Interior')
+    let through: Through | undefined
+    if (this.american && (name === 'Instruments' || name === 'Interior')) through = 'paint'
     const pose = rigging?.pose
+    if (pose && !name.endsWith('Glass')) {
+      // A finish with no map reads plain white, and lettering that glows through its own map
+      // reads it once, so all of them share one program.
+      if (map && material.emissiveMap === map) {
+        material.emissiveMap = null
+        through = 'map'
+      }
+      material.map ??= soft('halo')
+    }
     if (pose || gaugeWarp || fire || through || !map)
       dress(material, { fire, gaugeWarp, through, pose })
   }
@@ -796,7 +790,6 @@ export class VehicleModel {
     this.root.removeFromParent()
     this.panel?.dispose()
     this.cab?.dispose()
-    this.glow?.map?.dispose()
     this.glow?.dispose()
     for (const material of this.copies.values()) material.dispose()
     this.shadow.dispose()

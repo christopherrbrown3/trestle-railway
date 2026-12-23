@@ -8,6 +8,7 @@ export const firelight = (): Firelight => ({
 })
 type Warp = { value: Vector3 }
 type Pose = { value: Float32Array }
+export type Through = 'paint' | 'map'
 
 /** The most moving parts one vehicle file may have. The Northern's full level has 43. */
 export const MAX_PARTS = 48
@@ -70,8 +71,8 @@ type Needs = {
   fire?: Firelight
   /** The warp its running gear follows. */
   gaugeWarp?: Warp
-  /** Whether it glows through its own paint, so white figures light up on a black dial. */
-  through?: boolean
+  /** What it glows through: its own paint, so white figures light up on a black dial, or its map. */
+  through?: Through
   /** Where the parts of a bundled car are. */
   pose?: Pose
 }
@@ -111,7 +112,10 @@ objectNormal = spin(pose[part], objectNormal);`,
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
 #if defined(USE_COLOR)||defined(USE_COLOR_ALPHA)
- totalEmissiveRadiance*=mix(vec3(1.),vColor.rgb,through);
+ if(through==1.)totalEmissiveRadiance*=vColor.rgb;
+#endif
+#ifdef USE_MAP
+ if(through==2.)totalEmissiveRadiance*=sampledDiffuseColor.rgb;
 #endif
  if(firelight.r>0.){
   vec3 pan=(viewMatrix*vec4(fireAt,1.)).xyz+vViewPosition;
@@ -127,8 +131,13 @@ objectNormal = spin(pose[part], objectNormal);`,
 /** Dress a finish of the American stock in the patch, once. */
 export function dress(material: Material, needs: Needs = {}) {
   if (dressed.has(material)) return
-  const { fire = UNLIT, gaugeWarp = STILL, through = false, pose = { value: AT_REST } } = needs
-  dressed.set(material, { ...fire, gaugeWarp, pose, through: { value: through ? 1 : 0 } })
+  const { fire = UNLIT, gaugeWarp = STILL, through, pose = { value: AT_REST } } = needs
+  dressed.set(material, {
+    ...fire,
+    gaugeWarp,
+    pose,
+    through: { value: through === 'map' ? 2 : through ? 1 : 0 },
+  })
   material.onBeforeCompile = american
   material.needsUpdate = true
 }
