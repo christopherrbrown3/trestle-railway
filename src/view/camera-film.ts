@@ -273,6 +273,10 @@ export class Film {
   adapt(dt: number) {
     if (this.quality === 'auto' && this.auto.sample(dt)) this.resize(true)
   }
+  /** Whether the next picture has the light of its lamps laid over it. */
+  get lamplit() {
+    return !!(this.target && this.air && this.lamps?.power)
+  }
   draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
     const r = this.renderer
     r.info.reset()

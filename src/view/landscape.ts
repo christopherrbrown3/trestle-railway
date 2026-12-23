@@ -448,7 +448,17 @@ function hollowGround(maps: Maps, seed: number) {
     layer=mix(layer,mix(${rgb(0x7a6248)},grit*${rgb(0x6e665c)},.35)*(.8+.3*patchy),mask.z*.8);
     float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.55));
     layer=mix(layer,${rgb(0xa0704a)}*(.72+.36*patchy)*mix(.9,1.08,broad.r),lane*(1.-.9*mask.y));
-    layer=mix(layer,${rgb(0x2b2826)}*(.8+.4*grain),clamp(litter.y*(.75+.5*scrub.g),0.,1.)*(1.-stoneWeight*.5));
+    // Coal fines blacken the ground under a tipple and round the heaps. Wheels and boots pack the
+    // yard between them to a paler crust, where the rain stands in the low places.
+    float dusty=smoothstep(.06,.4,litter.y*(.7+.55*scrub.g))*(1.-stoneWeight*.5);
+    float black=smoothstep(.78,1.06,litter.y+(scrub.g-.54)*1.3+(fine.r-.56)*.9-lane*.3);
+    vec3 crust=mix(${rgb(0x6c573f)},${rgb(0xa0866a)},smoothstep(.5,.63,fine.r*.5+broad.r*.5+lane*.03));
+    layer=mix(layer,mix(crust,${rgb(0x352e27)},black)*(.5+.5*dot(grit,${LUMA})),dusty);
+    float hollow=sqrt(textureLod(mixedSoil,st*.031+.19,4.5).r);
+    hollow+=(fine.r-.56)*.05;
+    float low=smoothstep(.3,.6,litter.y)*smoothstep(.985,.997,g.y);
+    float pool=low*smoothstep(.6,.612,hollow);
+    layer*=1.-low*(.42*smoothstep(.584,.6,hollow)+.2*pool);
     diffuseColor.rgb*=layer;
     #ifdef LAID
      // Joints and the crease under the next bed lie in shade.
@@ -470,7 +480,7 @@ function hollowGround(maps: Maps, seed: number) {
           '#include <roughnessmap_fragment>',
           `
     #include <roughnessmap_fragment>
-    roughnessFactor=mix(roughnessFactor,.34,wetness);
+    roughnessFactor=mix(mix(roughnessFactor,.34,wetness),.05,pool);
   `,
         )
         .replace(
@@ -496,14 +506,15 @@ function hollowGround(maps: Maps, seed: number) {
       vec2 lean=vec2(beside,beyond)-grain;
       normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*mix(.42,.2,thatch)*soft*(1.-.35*fallen));
     }
+    normal=normalize(mix(normal,mat3(viewMatrix)*vec3(0.,1.,0.),pool));
   `,
         )
   }
   return { material: mat, laid, seam }
 }
 
-/** How far coal dust drifts from a tipple or a coal pile. */
-const DUST: Partial<Record<Kind, number>> = { tipple: 30, coalpile: 8 }
+/** How far coal dust lies round a tipple or a coal pile. */
+const DUST: Partial<Record<Kind, number>> = { tipple: 34, coalpile: 9 }
 
 /** Leaf and needle cards are alpha-tested; that is how a crown is told from a trunk or a rock. */
 const foliage = (m: Material | Material[]) => !Array.isArray(m) && (m.alphaTest > 0 || m.alphaHash)
@@ -611,17 +622,20 @@ function closeGaps(field: Field, data: Float32Array) {
   }
 }
 
-/** Coal dust round each tipple and coal pile. */
+/** Coal dust round each tipple and coal pile. It lies in the yard, and little of it blows uphill. */
 function dust(field: Field, duff: Float32BufferAttribute) {
   const data = duff.array as Float32Array
   for (let i = 1; i < data.length; i += 2) data[i] = 0
   for (const piece of field.layout.pieces) {
     const reach = (DUST[piece.kind] ?? 0) * (piece.kind === 'coalpile' ? piece.scale : 1)
-    if (reach)
-      field.each(piece.x, piece.z, reach, (i, dx, dz) => {
-        const f = smooth(reach, reach * 0.2, hypot(dx, dz)) * (0.6 + 0.4 * noise(dx * 0.3, dz * 0.3))
-        data[i * 2 + 1] = max(data[i * 2 + 1], f)
-      })
+    if (!reach) continue
+    const yard = field.at(piece.x, piece.z)
+    field.each(piece.x, piece.z, reach, (i, dx, dz) => {
+      const f =
+        smooth(reach, reach * 0.35, hypot(dx, dz) * (1 + 0.16 * noise(dx * 0.21, dz * 0.21))) *
+        (0.12 + 0.88 * smooth(yard + 3.4, yard + 1.2, field.heights[i]))
+      data[i * 2 + 1] = max(data[i * 2 + 1], f)
+    })
   }
   duff.needsUpdate = true
 }

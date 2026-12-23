@@ -566,6 +566,8 @@ export class Railway {
       lamps.cars = fleet.flatMap(({ cars, train }) =>
         cars.map(({ kind, body }) => ({ kind, body, driven: train.id === this.active })),
       )
+      // The pools painted under the lamps give way to the light itself.
+      if (this.film.lamplit) this.table.village.setNight(this.sky.night, false)
     }
     const lines = this.film.renderer.domElement.height
     const { quality } = this.film

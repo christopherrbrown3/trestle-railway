@@ -232,6 +232,18 @@ export class Lamplight {
     this.still.length = 0
     root.updateWorldMatrix(true, true)
     root.traverse((o) => {
+      // The work lamp of a water tank, from the halo that hangs on it.
+      if (o.name === 'TankLamp' && o.userData.lamp && o.parent)
+        this.still.push(
+          lamp({
+            at: o.userData.lamp.clone().applyMatrix4(o.parent.matrixWorld),
+            // It hangs under a wide shade.
+            face: v(0, -1, 0),
+            power: 13,
+            reach: 13,
+            air: 0.35,
+          }),
+        )
       if (!(o instanceof Mesh)) return
       const { name } = o.material as Material
       const geometry = o.geometry as BufferGeometry

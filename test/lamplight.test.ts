@@ -93,6 +93,29 @@ test('the tipple shines from its near model only, so its lamps count once', () =
   lamps.dispose()
 })
 
+test('the work lamp of a water tank shines down from where it hangs, not from its halo', () => {
+  const root = new Group()
+  root.position.set(10, 0, 0)
+  const halo = new Sprite()
+  halo.name = 'TankLamp'
+  halo.userData.lamp = new Vector3(1, 4, 2)
+  halo.position.set(50, 60, 70)
+  // The heads of a signal glow, but light nothing.
+  const head = new Sprite()
+  head.name = 'SignalUpper'
+  head.userData.lamp = new Vector3(5, 5, 5)
+  root.add(halo, head)
+  const lamps = new Lamplight()
+  lamps.gather(root)
+  assert.equal(lamps.still.length, 1)
+  const [{ at, face, power, reach }] = lamps.still
+  assert.deepEqual(at.toArray(), [11, 4, 2])
+  assert.deepEqual(face.toArray(), [0, -1, 0])
+  // It reaches the ground 4 m below and a crew beside the tender.
+  assert.ok(power > 5 && reach > 8)
+  lamps.dispose()
+})
+
 test('a train carries its lamps: windows down both sides and a beam from the lit end', () => {
   const coach = new Object3D()
   coach.position.set(10, 30, -5)

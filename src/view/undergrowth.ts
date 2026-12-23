@@ -240,7 +240,7 @@ export function undergrowth(
         // The section gang keeps the first metres beside the track low and thin.
         const verge = smooth(6.5, 3.6, rail)
         const thin =
-          (1 - 0.8 * clamp(dust * 2)) * (1 - 0.7 * trodden) * (1 - 0.3 * smooth(0.5, 0.9, slope))
+          (1.001 - clamp(dust * 2.4)) * (1 - 0.7 * trodden) * (1 - 0.3 * smooth(0.5, 0.9, slope))
         let pick = c / thin
         const take = (share: number) => {
           pick -= share

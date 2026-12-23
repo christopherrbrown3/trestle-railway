@@ -1091,6 +1091,21 @@ const WAYS: readonly Way[] = [
       onWay(2, 49.5, 23.9),
     ],
   },
+  // The haul road crosses the coal yard and leaves the hollow by a gap in the hill to the east.
+  {
+    width: 3.4,
+    points: [
+      onWay(5, -18, 16.2),
+      onWay(17, -19.5, 16.2),
+      onWay(31, -17.5, 16.2),
+      onWay(46, -19, 16.2),
+      onWay(58, -18, 16.2),
+      [203, -61.5, 16.4],
+      [210, -57.5, 16.7],
+      [217, -56.5, 16.6],
+      [223.5, -60.5, 16],
+    ],
+  },
   // The street climbs from the crossing at 11 % and falls between the houses at 15 %. It comes last,
   // so it keeps its own level where a lane joins it.
   {
@@ -1116,7 +1131,7 @@ const WAYS: readonly Way[] = [
  * at its foot, and steepens into rock. The side of a fill lies at the slope loose earth keeps.
  */
 function graded(x: number, z: number, h: number) {
-  if (x < 60 || x > 200 || z < -180 || z > -30) return h
+  if (x < 60 || x > 240 || z < -180 || z > -30) return h
   for (const { width, points } of WAYS) {
     const { d, w: level } = reach(points, x, z)
     const out = d - width / 2 - 0.5
@@ -1196,15 +1211,19 @@ function town(layout: Layout) {
   // The tipple straddles the siding, black with dust, with heaps of coal about the yard.
   const plant = onHill(27.5, 0)
   place('tipple', plant.x, plant.z, -Math.atan2(ALONG.z, ALONG.x), 1, 0.51)
-  for (const [u, v] of [
-    [12, -9],
-    [21, -14],
-    [42, -9],
-    [51, -13],
-    [34, -19],
+  // Heaps run together into two long stockpiles beside the siding, clear of the plant between them.
+  for (const [u, v, scale] of [
+    [0.5, -8.5, 1.2],
+    [5.5, -10, 1.75],
+    [11, -10.5, 1.55],
+    [16, -9, 1.1],
+    [40.5, -10, 1.25],
+    [45.5, -11, 1.8],
+    [51.5, -11.5, 1.95],
+    [57, -10, 1.35],
   ]) {
     const p = onHill(u, v)
-    place('coalpile', p.x, p.z, rng() * Math.PI, 0.8 + 0.4 * rng())
+    place('coalpile', p.x, p.z, FACING + (rng() - 0.5) * 0.5, scale)
   }
 
   // The watchman who walks the viaduct after every train lives below it on the river bank. By
