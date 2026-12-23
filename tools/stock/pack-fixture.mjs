@@ -11,6 +11,7 @@ import {
 } from '@gltf-transform/extensions'
 import { MeshoptDecoder } from 'meshoptimizer'
 import sharp from 'sharp'
+import { STOCK } from '../../src/rail/types.ts'
 
 const io = new NodeIO()
   .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
@@ -129,6 +130,37 @@ async function checkHopper(pack, scratch) {
   await assert.rejects(run(), /mismatched atlas inputs for Body_Enamel/)
 }
 
+// Only the Northern's middle level may leave a finish off, and only the
+// Interior, whose cab lining rides the dials' Instruments draw. Every other
+// vehicle and every other finish must fail the packer, so the one allowed
+// exception cannot widen by accident.
+async function checkFinishException(pack, scratch) {
+  const input = join(scratch, 'exception.glb')
+  const omit = async (doc, ...finishes) => {
+    for (const finish of finishes) {
+      const node = doc.getRoot().listNodes().find((n) => n.getName() === `Body_${finish}_Mid`)
+      if (!node) throw new Error(`the source has no Body_${finish}_Mid node`)
+      node.dispose()
+    }
+    await writeFile(input, await io.writeBinary(doc))
+  }
+  // Every vehicle but the Northern keeps every finish at its middle level.
+  const shared = await source()
+  await omit(shared, 'Interior')
+  for (const id of Object.keys(STOCK)) {
+    if (id === 'northern') continue
+    await assert.rejects(pack(id, input, scratch), /Mid material set differs from Full/, id)
+  }
+  // The Northern keeps the Interior omission and packs both files.
+  const hashes = await pack('northern', input, scratch)
+  assert.equal(hashes.length, 2)
+  // Its middle level refuses every other finish off, one at a time.
+  for (const finish of ['Enamel', 'Satin', 'Instruments']) {
+    await omit(await source(), finish)
+    await assert.rejects(pack('northern', input, scratch), /Mid material set differs from Full/)
+  }
+}
+
 async function check(path, detail) {
   const doc = await io.readBinary(await readFile(path))
   const root = doc.getRoot()
@@ -203,6 +235,7 @@ export async function fixture(pack) {
     await check(join(scratch, 'daycoach.glb'), false)
     await check(join(scratch, 'daycoach-detail.glb'), true)
     await checkHopper(pack, scratch)
+    await checkFinishException(pack, scratch)
     const far = doc
       .getRoot()
       .listNodes()
