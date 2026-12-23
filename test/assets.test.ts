@@ -160,9 +160,10 @@ test('every material map is referenced by the renderer and nothing is orphaned',
   )
 })
 
-// Only this pair is a model. Every other village file must be a workshop image.
+// Only these pairs are models. Every other village file must be a workshop image.
 const tippleFiles = ['tipple.glb', 'tipple-detail.glb']
-const villageImages = shelf('public/village').filter((name) => !tippleFiles.includes(name))
+const villageModels = [...tippleFiles, 'trackside.glb', 'trackside-detail.glb']
+const villageImages = shelf('public/village').filter((name) => !villageModels.includes(name))
 
 test('village images are complete WebPs with real dimensions inside the cap', () => {
   for (const name of villageImages) {

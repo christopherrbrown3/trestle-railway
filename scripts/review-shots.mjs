@@ -78,7 +78,7 @@ const BENCH_KINDS = [
   { kind: 'camphouse', aim: 1.5, lamps: true },
   { kind: 'store', aim: 1.5, lamps: true },
   { kind: 'chapel', aim: 1.5, lamps: true },
-  { kind: 'tank', aim: 2.5, lamps: false },
+  { kind: 'tank', aim: 6.2, lamps: true },
   { kind: 'signal', aim: 5, lamps: true },
   { kind: 'mailcart', aim: 0.7, lamps: false },
   { kind: 'crossbuck', aim: 3.2, lamps: false },
@@ -375,8 +375,9 @@ const capture = async (shot) => {
   const l = new THREE.Vector3(...look)
   const cam = game.camera
   const distance = e.distanceTo(l)
-  // The game draws once with its lens held here, so each car picks the detail level it shows from
-  // this camera and not from the last one.
+  // The game draws with its lens held here, so each car picks the detail level it shows from this
+  // camera and not from the last one. Twice, because close scenery detail is only fetched after a
+  // board's first picture.
   const { rig } = game
   rig.update = () => {
     cam.fov = fov
@@ -387,10 +388,14 @@ const capture = async (shot) => {
     cam.updateMatrixWorld()
   }
   game.draw(0)
+  game.draw(0)
   delete rig.update
   game.sky.frame(l, distance)
   // Two passes let shadow maps and reflections settle on the new view. Focus is the distance
   // from eye to target with the film's default aperture, so the subject is always sharp.
+  game.film.draw(game.scene, cam, distance, 5.4)
+  // Trackside pieces fetch their close detail as a camera comes near. Wait, so no shot misses it.
+  await game.table.village.settled()
   game.film.draw(game.scene, cam, distance, 5.4)
   game.film.draw(game.scene, cam, distance, 5.4)
   return {

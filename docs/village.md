@@ -34,6 +34,10 @@ village.setNight(0.8)
 | camphouse | 7.1 × 11.6 × 7.1 |
 | store | 7.8 × 14.6 × 8.3 |
 | chapel | 7.6 × 17.2 × 16.1 |
+| tank | 7.2 × 9.6 × 12 |
+| signal | 2.4 × 1.2 × 6.4 |
+| mailcart | 2.4 × 1.2 × 1.75 |
+| crossbuck | 1.5 × 0.5 × 3.8 |
 
 For the straight platform road at z = 64, the deck edge is z = 61.8, 2.2 m from the rail centre. Repeat modules every 12 m. The 16 × 7.8 m station wall meets the back edge of the deck. The canopy extends to local z = 6.85. Place the station and loose platform props 0.4 m above the module origin. With the field 0.51 m below the running surface, the station and platform masonry extend 1.1 m and 0.65 m below their respective origins. The other houses have about 0.55 m of buried footing and need level sites.
 
@@ -52,6 +56,23 @@ The house seed picks a paint scheme, a narrow stoop or one of two full porches, 
 | Clapboard chapel | 24,800 | 0.4593 |
 
 The editor charges the highest measured count for each kind. [Coal town tests](../test/coal-town.test.ts) check the weights against the actual buffers, including transparent faces. For review, run `node scripts/review-shots.mjs webkit --world bench --label k2` and repeat for `--world twin`. Keep the results in ignored `output/review/`.
+
+### Trackside pieces
+
+The water tank, signal, crossing sign and mail cart are [Blender models](../tools/scenery/trackside/README.md) that share one file, one sheet of finishes and one material. [Trackside](../src/village/appalachian/trackside.ts) loads `trackside.glb` with the first board that has one of them and draws every copy of a piece as an instance. Until it arrives, or if it fails, plain outlines of the same size built from workshop parts hold the places.
+
+The railway calls `village.setDetail(height, full)` once a picture with the height of the drawing buffer and whether the device and quality setting may show close detail. A piece then shows its full level from 24 device pixels per metre and its middle level from 5, with a tenth of slack at each edge. `trackside-detail.glb` holds the full level and maps at twice the size. It loads after a board's first picture, when a camera comes near. Phones on Auto and Economy views never ask for it. Edited tables share both files until the last one leaves, so an edit made close up keeps its detail. Pieces at full detail add up to at most 260,000 triangles, nearest first. `village.settled()` resolves when no close detail is on its way, for captures.
+
+A seed sets how light or warm the paint has weathered and whether a signal's upper head shows green or amber. The lower head stays red. From late dusk the lenses and the tank's work lamp glow, and that lamp lights the frame below it. The model knows which surfaces see the lamp, and the shader works out its light for each pixel. Each lamp marker in the file gets a soft halo, drawn only while the lamp shines toward the camera, so a signal shows across the valley.
+
+| Piece | Vertices, middle and far | Station equivalents |
+| --- | ---: | ---: |
+| Water tank | 7,990 | 0.148 |
+| Signal | 1,538 | 0.028 |
+| Mail cart | 804 | 0.015 |
+| Crossing sign | 393 | 0.007 |
+
+The tank and the signal grade their own level site. Turn the tank's front to the line: its raised spout then stops at the edge of the footprint, 2.6 m from the centre line on either gauge and above every train. The cart rests on the depot's platform. [Trackside tests](../test/trackside.test.ts) check the outlines, clearances, costs, loading and light against the shipped files.
 
 ### Appalachian finishes
 

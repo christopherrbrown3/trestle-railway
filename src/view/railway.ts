@@ -21,7 +21,7 @@ import {
 } from '../rail/index.ts'
 import { AudioDesk, voiceOf } from '../sound.ts'
 import { loadVehicle, type VehicleModel } from '../stock/index.ts'
-import { LevelPicker, phoneLike } from '../stock/levels.ts'
+import { allowance, LevelPicker, phoneLike } from '../stock/levels.ts'
 import { gltf, useRenderer } from '../stock/loader.ts'
 import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
 import { Field, plantValley, surfaceY } from '../world/field.ts'
@@ -478,6 +478,11 @@ export class Railway {
         table: this.table,
         pictures: this.film.renderer.info.render.frame,
       },
+    )
+    const { film } = this
+    this.table.village.setDetail(
+      film.renderer.domElement.height,
+      allowance(film.quality, phoneLike(), film.adaptive).highest === 'full',
     )
     this.sky.frame(this.rig.subject, this.rig.radius)
     if (target) {

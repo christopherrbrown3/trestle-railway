@@ -32,6 +32,8 @@ node scripts/review-shots.mjs webkit --world twin --label b6
 
 The first three commands use the app's renderer and flat bench. They save images and camera records under `output/review/b6/<short-sha>/webkit/`. The stand-in is the current procedural village piece. The second command loads the actual GLBs with local Three.js decoders at 1600 × 1000 on Studio. The working and night views add a temporary straight section of rail and the B5 hopper for scale. The base check uses an 844 × 390 desktop viewport on Economy and verifies that the only model fetched is the base tipple. This is a loader fixture, independent of K3 and physical phone testing. The standard twin cameras check the existing scene, which has no tipple placement.
 
+The [trackside pieces](trackside/README.md) have their own scripts and notes.
+
 # Land kits
 
 Three kits dress the ground of Appalachian land. Each is a list of named models at up to three levels: `Fern`, `Fern_Mid` and `Fern_Far`. They carry no textures. The game shades rock and masonry with the ground's own maps and beds, so a ledge matches the hill it lies in. [Laurel Gap](../../docs/laurelgap.md#how-the-land-is-dressed) says where each one goes.
