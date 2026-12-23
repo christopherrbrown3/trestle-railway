@@ -81,10 +81,13 @@ export function shareMaps(data: ArrayBuffer, { scene, parser }: GLTF) {
   const { images = [], textures = [], bufferViews = [] } = parser.json
   const start = 28 + new DataView(data).getUint32(12, true)
   const same = new Map<Texture['source'], CompressedTexture>()
-  for (const [texture, { textures: at }] of parser.associations as Map<
+  for (const [texture, association] of parser.associations as Map<
     unknown,
-    { textures?: number }
+    { textures?: number } | undefined
   >) {
+    // An association can hold no value, so read each defensively; a file without KTX2
+    // maps, such as a scenery kit, has nothing here to share.
+    const at = association?.textures
     if (!(texture instanceof CompressedTexture) || at === undefined) continue
     const image = images[textures[at].extensions?.KHR_texture_basisu?.source ?? textures[at].source]
     const { byteOffset = 0, byteLength } = bufferViews[image.bufferView]
