@@ -280,7 +280,7 @@ export const RIG: Readonly<Record<Vehicle, Rig>> = {
     ],
     budgets: {
       full: { triangles: 300_000, drawCalls: 96 },
-      middle: { triangles: 45_000, drawCalls: 40 },
+      middle: { triangles: 46_000, drawCalls: 42 },
       far: { triangles: 10_000, drawCalls: 16 },
     },
     bytes: { base: 1.8, detail: 5.75 },

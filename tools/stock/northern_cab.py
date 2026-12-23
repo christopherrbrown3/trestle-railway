@@ -22,7 +22,6 @@ OXIDE = "9d462c"
 COPPER = "af693e"
 DIAL = "Instruments"
 BACK = -6.328
-STEADY = {"BoilerGauge":290, "AirGauge":140}    # psi, at work
 
 
 def shell():
@@ -165,15 +164,8 @@ def gauge(name, p, r, maximum):
                 legend("01917",0,-r*0.633,0.016,r*0.112,SEAM)
         elif name=="BoilerGauge":
             panel((r*0.763,r*0.319,0.016),(r*0.166,r*0.073),"cf4128",DIAL)
-        # These two stay near their working pressure, so the middle level draws them on
-        # the dial and spends their draws on the valve gear's swing links.
-        steady = None if lod.full else STEADY.get(name)
         with local_part(name,(0,0,0.019),"Body"):
-            if lod.near and steady is None:
-                needle(r)
-        if lod.near and steady is not None:
-            a = (0.75-1.5*steady/maximum)*pi
-            with place((0,0,0.019),X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
+            if lod.near:
                 needle(r)
         if lod.near:
             revolve((0,0,0),[(0.019,r*0.094),(0.022,r*0.083)],RIM,"Alloy",12)

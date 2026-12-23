@@ -27,7 +27,7 @@ from northern_parts import lod
 from stock_levels import assemble, finish_map
 
 BUDGETS = {
-    "northern": (((300000,96),(45000,40),(10000,16)),12),
+    "northern": (((300000,96),(46000,42),(10000,16)),12),
     "northerntender": (((80000,32),(14000,14),(3000,6)),11),
 }
 
