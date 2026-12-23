@@ -54,6 +54,7 @@ Each pull request is small, focused and linked to #65 as "Part of #65", and only
 | **T12** | Claude | Packing (2.7.5): the raw GLB export from `tools/stock/build.py`, and `tools/stock/pack.mjs`, which writes the two packed files for each vehicle with meshopt compression and KTX2 maps, from pinned devDependencies and no network call at build time | *`tools/stock/pack.mjs`*, the raw-export step in `tools/stock/build.py` | B1. Merges after B1 and before B2, so B2–B5 commit packed files |
 | **T13** | Claude | The runtime level picker and the decoders (2.7.2, 2.7.5): a level per car once a frame after the poses, the bundled meshopt decoder, the BasisU transcoder copied into `public/basis/`, and the Content-Security-Policy change (D9). A test checks that the copies match `node_modules` | the level picker in *`src/stock/levels.ts`*, *`public/basis/`*, the CSP in `index.html`, and its test | T7, T12 |
 | **K1** | Claude | Autumn forest kit: oak, maple, poplar, laurel, outcrop, coal pile (all instanced), autumn tints on Appalachian land. New crown, shrub and outcrop generators, not new tints on today's trees, which fail the bar ([look](laurelgap-look.md#5-pipeline-verdict) section 5). Colour varies inside each crown, foliage has a back-light term and shrubs touch the ground. Expect a larger PR than a retint | `src/view/forest.ts`, own `SCENERY` rows | T1 |
+| **K1b** | Claude | The woods again. The owner turned down K1's code-built trees on Laurel Gap and asked for modelled ones, so the trees, laurel, ledges and coal are made in Blender and drawn at three levels of detail, with a budget for each quality setting (2.7.7). `forest.ts` keeps the Alpine woods | *`tools/woodland/`*, *`public/woodland/`*, *`src/view/{woodland,foliage,planting,stones}.ts`*, `src/view/forest.ts`, `docs/assets.md` row | L1 |
 | **K2** | Claude | Coal town buildings: company house, company store, clapboard church, plus the shared Appalachian village finishes | `src/village/appalachian/{camphouse,store,chapel}.ts`, finishes in `src/village/workshop.ts`, `tools/village/surfaces.mjs`, `public/village/*.webp` (new maps), own footprint and `PIECE_COST` rows, `docs/village.md` | T1 |
 | **K3** | Claude | Depot with canopied platform, and the coal tipple that straddles a siding: the straddle rule, a procedural stand-in tipple, and the cached GLB loader that shows B6's tipple once it lands | `src/village/appalachian/{depot,tipple}.ts`, `restingLift` and the straddle rule in `src/editor/scenery.ts`, own rows | T3, K2 |
 | **K4** | Claude | Trackside details: water tank, signal, crossing sign, mail cart. The signal is a new American searchlight or semaphore model and does not reuse today's colour-light signal | `src/village/appalachian/{tank,signal,crossbuck,mailcart}.ts`, own rows | T1, K2 finishes |
@@ -358,6 +359,27 @@ Bytes came from packing the five shipped GLBs and B2's work-in-progress Northern
 | 1024² drawn normal map | 67 KiB | — | 74 KiB |
 | 1024² drawn lettering | 85 KiB | 27 KiB | 80 KiB |
 
+#### 2.7.7 The woods
+
+K1 held the whole forest to 65,000 triangles at every setting. That is what a phone can spare from its 150,000 once shadows are drawn, and on 2,400 trees it is 27 triangles each: flat clumps on bare poles, which the owner turned down on Laurel Gap. A laptop has room for ten times as much, so since K1b the budget follows the setting, as the stock's does in 2.7.2. The rows are the same three.
+
+| Row of 2.7.2 | Triangles of trees and shrubs in the picture | Whole trees within | Trees of boughs within | Full ledges within |
+| --- | ---: | ---: | ---: | ---: |
+| Studio, Fine | 600,000 | 90 m | 145 m | 90 m |
+| Auto on a laptop, desktop or tablet | 380,000 | 66 m | 115 m | 65 m |
+| Economy, a phone on Auto, and Auto at 0.85 or lower | 65,000 | none | 75 m | 22 m |
+
+The distances hold for a lens of 40°. A longer lens carries them further in proportion.
+
+- **Three levels.** A whole tree has every limb and a card for each spray of leaves, 2,800–6,300 triangles. A tree of boughs has a card for each leafy branch, 680–960. Everything further off is one square, two triangles, that shows a picture of the whole tree with its depth, so crowns still meet and shade one another. A tree that changes level in view crosses over pixel by pixel within a third of a second. One that comes into view, or a camera that jumps, finds the right level at once.
+- **Where they change.** Boughs end at 145 m, not further out, because there the pictures look better: every leaf of the tree was in front of the camera that took them, and boughs of 128 pixels show as flat pads. Much nearer than that, a picture comes apart into its layers.
+- **Nearest first.** When the trees in the picture would cost more than the row allows, whole trees take at most half of it, the nearest first, then boughs, and the rest stay pictures.
+- **Half for the trains.** The woods take about half of each row, so a train at full detail and a closed forest fit in one picture. By the rate in 2.7.6 the Studio share costs about 2 ms a frame on the M2.
+- **Drawn first.** A closed wood hides most of the ground it stands on, so it is drawn before everything else, near trees before far ones, and the graphics card skips what they cover.
+- **Shadows cost the same everywhere.** The pictures alone cast them, at two triangles a plant. Near the camera they take the shape of the crown, so that bough shades bough, and further off they are flat boards.
+- **Few buffers and maps.** Buffers and textures are what 5.2 counts after triangles. All models of a level lie in one mesh and all plants of a level in one buffer, and every picture is on one of three sheets.
+- **Files.** `public/woodland/woodland.glb` (3.0 MiB) holds boughs, pictures and stone, and every device loads it when a layout first shows the woods. `woodland-detail.glb` (1.7 MiB) holds the whole trees and is fetched after the first picture, only where the row draws them.
+
 ### 2.8 Stand-ins and handoff
 
 1. **T2** writes the contract tables above as data in `test/fixtures/rig.ts`: the nodes, markers, materials and budgets for each id. It also writes `standin(kind)`, which builds a Three.js group from `STOCK` and those tables out of boxes and cylinders, with the real names. The T7–T9 unit tests run against these stand-ins. `test/rig.test.ts` checks every GLB in `public/stock` against the same tables and skips an id that has no GLB yet. `scripts/stock-stats.mjs` prints the triangles, draw calls, materials, maps and bytes for each GLB.
@@ -401,12 +423,12 @@ The fit uses the swing of a chord across a curve: `P²/8R` inward at the middle 
 
 | Id | Label | Group | Built in | Cost cap | Placement |
 | --- | --- | --- | --- | ---: | --- |
-| `oak` | Oak | trees | `forest.ts` | 0 | like birch, 18 m |
-| `maple` | Maple | trees | `forest.ts` | 0 | 15 m |
-| `poplar` | Tulip poplar | trees | `forest.ts` | 0 | straight trunk, 24 m |
-| `laurel` | Laurel | trees | `forest.ts` | 0 | shrub. The seed picks mountain laurel or rhododendron |
-| `outcrop` | Sandstone outcrop | trees | `forest.ts` stones | 0 | blocky, bedded, set into the slope |
-| `coalpile` | Coal pile | details | `forest.ts` stones | 0 | black heap, no clearance to buildings |
+| `oak` | Oak | trees | `tools/woodland` (Blender) | 0 | like birch, 18 m |
+| `maple` | Maple | trees | `tools/woodland` (Blender) | 0 | 15 m |
+| `poplar` | Tulip poplar | trees | `tools/woodland` (Blender) | 0 | straight trunk, 24 m |
+| `laurel` | Laurel | trees | `tools/woodland` (Blender) | 0 | shrub. The seed picks mountain laurel or rhododendron |
+| `outcrop` | Sandstone outcrop | trees | `tools/woodland` (Blender) | 0 | blocky, bedded, set into the slope |
+| `coalpile` | Coal pile | details | `tools/woodland` (Blender) | 0 | black heap, no clearance to buildings |
 | `depot` | Brick station | buildings | `village/appalachian/depot.ts` | 1.0 | faces the line, platform edge at 1.75 m, canopy 36 m |
 | `tipple` | Coal tipple | buildings | B6's `public/village/tipple.glb` (Blender), loaded by `village/appalachian/tipple.ts`, with K3's procedural stand-in until B6 lands | 0.85 | `straddle: true`. Snaps centred over the nearest siding with the legs outside the 2.6 m clearance |
 | `camphouse` | Company house | buildings | `village/appalachian/camphouse.ts` | 0.22 | level site. The seed picks paint and porch |
