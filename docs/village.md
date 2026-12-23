@@ -80,12 +80,16 @@ The tank and the signal grade their own level site. Turn the tank's front to the
 
 | Finish | Use |
 | --- | --- |
-| `brick` | A 3.52 m square with 44 running-bond courses and 16 bricks across. Each brick and joint spans 22 × 8 cm. Keep V continuous across separate wall bands. The relief map loads with the colour map. |
+| `brick` | A 3.52 m square with 44 running-bond courses and 16 bricks across. Each brick and joint spans 22 × 8 cm. Keep V continuous across separate wall bands. The relief map loads with the colour map, into a channel of the [relief sheet](#relief-sheet). |
 | `timber` | 3.6 × 1.8 m. Grain runs along U. Boxes and applied trim vary the cut and orient the grain along their long dimension in the wall plane. `b.dressed('timber', tint, x, y, z, length, height, depth)` cuts a chamfer along X. Pass `false` as the last argument to omit buried ends. It also accepts `lime` and `tin`. |
 | `clapboard` | Use `b.clapboards(tint, width, base, eave)` on the +Z face of the wall. Sixteen courses per 4.8 × 2.56 m sample, with a 26 mm projection at each lap. Window glass and casing must clear the lap. |
 | `tin` | Zinc sheet and relief, 4 × 4 m. `b.tinRoof(tint, width, run, drop)` starts at the local ridge and falls towards +Z. The seams follow the slope and are about 50 cm apart. |
 | `panes` | `b.glass(x, y, z, w, h, slot, 'panes')` reflects wooded ridges. Slot 0 stays dark and 1–3 have different curtains. Pass `undefined` for a seeded choice. |
 | `signs` | Import `lettering` from the workshop and pass its UVs to `b.panel('signs', 0xffffff, x, y, z, w, h, lettering('depot'))`. The atlas has `depot` (Laurel Gap), `freight`, `tickets`, `road` (Ridge & Hollow R.R.), `railroad` and `crossing` for the two crossbuck arms. The buildings use `coal`, `store`, `open` and `chapel`. |
+
+### Relief sheet
+
+A relief map is one grey height, so brick, granite, flags and tin each fill one channel of a single 768 px texture instead of holding one apiece. The `tiles` of the Swiss roofs have a second sheet. A map is drawn into its channel the first time a finish needs it, and `readRelief` in the workshop picks the channel in the shader. One program serves every finish with bumps. To add a relief, give it a free channel in `reliefs`.
 
 ## Sources and local inspection
 
