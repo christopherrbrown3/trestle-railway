@@ -1330,3 +1330,113 @@ footer.build button {
     min-width: 44px;
   }
 }
+/* A desk with a Bell pedal has four pedals: the reverser spans all four columns above them. */
+@media (min-width: 441px) and (max-width: 610px) {
+  #desk.belled {
+    grid-template-columns: 44px 56px 1fr repeat(4, 44px);
+  }
+  #desk.belled .reverser {
+    grid-area: 1 / 4 / 2 / 8;
+  }
+}
+/*
+ * Narrower than that, four pedals and a working throttle do not fit in one row, so the desk
+ * stacks: Pause, the dial and a long throttle above, the reverser and the pedals below, every
+ * control 44 px. The narrowest phones use it for every train, so their keys reach 44 px too.
+ */
+@media (max-width: 440px) {
+  #desk.belled {
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
+    grid-template-rows: 50px 48px;
+    row-gap: 4px;
+    column-gap: 3px;
+    padding: 7px 6px;
+  }
+  #desk.belled .transport {
+    grid-area: 1 / 1 / 2 / 2;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    place-self: center;
+  }
+  #desk.belled .dial {
+    grid-area: 1 / 2 / 2 / 3;
+    width: 46px;
+    height: 46px;
+    place-self: center;
+  }
+  #desk.belled .dial output {
+    font-size: 15px;
+  }
+  #desk.belled .dial small {
+    font-size: 8px;
+  }
+  #desk.belled .fader {
+    grid-area: 1 / 3 / 2 / 7;
+    margin: 0 4px;
+  }
+  #desk.belled .reverser {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: center;
+  }
+  #desk.belled .reverser button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #desk.belled .pedal {
+    grid-row: 2;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    place-self: center;
+  }
+}
+@media (max-width: 354px) {
+  #desk {
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
+    grid-template-rows: 50px 48px;
+    row-gap: 4px;
+    column-gap: 3px;
+    padding: 7px 6px;
+  }
+  #desk .transport {
+    grid-area: 1 / 1 / 2 / 2;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    place-self: center;
+  }
+  #desk .dial {
+    grid-area: 1 / 2 / 2 / 3;
+    width: 46px;
+    height: 46px;
+    place-self: center;
+  }
+  #desk .dial output {
+    font-size: 15px;
+  }
+  #desk .dial small {
+    font-size: 8px;
+  }
+  #desk .fader {
+    grid-area: 1 / 3 / 2 / 7;
+    margin: 0 4px;
+  }
+  #desk .reverser {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: center;
+  }
+  #desk .reverser button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #desk .pedal {
+    grid-row: 2;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    place-self: center;
+  }
+}
