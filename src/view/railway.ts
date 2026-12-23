@@ -37,10 +37,12 @@ import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
-import { pointCap, Weather } from './weather.ts'
+import { pointCap, smokes, Weather, type Working } from './weather.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
+/** How the train being updated works this frame, for the smoke of its engines. */
+const run: Working = { speed: 0, throttle: 0, travel: 0 }
 function signals(graph: RailGraph, root: Group, field: Field) {
   const stand = new Batch()
   const lights: RouteLight[] = []
@@ -202,11 +204,13 @@ class Table {
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
       }
-      // Every engine on the train smokes or steams from its own markers, the stack on the
-      // same beats the drivers turn through (T8).
-      const run = { speed: train.speed, throttle: powerSetting(train), travel: stock.distance }
-      for (const car of cars)
-        if (STOCK[car.kind].role === 'locomotive') this.weather.engine(car, dt, run)
+      // An engine smokes or steams from its own markers, the stack on the same beats the
+      // drivers turn through (T8).
+      run.speed = train.speed
+      run.throttle = powerSetting(train)
+      run.travel = stock.distance
+      for (let i = 0; i < cars.length; i++)
+        if (smokes(cars[i].kind, i)) this.weather.engine(cars[i], dt, run)
       if (train.id === id)
         subject = {
           train,

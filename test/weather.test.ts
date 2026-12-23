@@ -20,6 +20,7 @@ import {
   pointCap,
   SCENE_CAP,
   STEAM_CAPS,
+  smokes,
   Weather,
   WHISTLE_SECONDS,
 } from '../src/view/weather.ts'
@@ -112,7 +113,7 @@ test('No. 241 keeps its fixed outlet and releases bounded buffers on replacement
   body.position.set(40, 5, -6)
   const diesel = { body, kind: 'diesel' as const }
   weather.engine(diesel, 0.14, { speed: 0, throttle: 0, travel: 0 })
-  const cloud = layer(weather, 'exhaust')
+  const cloud = layer(weather, 'pulses')
   const pos = cloud.geometry.getAttribute('position')
   // The diesel has no Exhaust marker, so the plume leaves No. 241's own outlet.
   assert.ok(Math.abs(pos.getX(0) - (40 + FALLBACK_OUTLET[0])) < 0.01)
@@ -127,7 +128,7 @@ test('No. 241 keeps its fixed outlet and releases bounded buffers on replacement
     weather.engine(diesel, 0.1, { speed: 15, throttle: 1, travel: 12 + i })
   assert.equal(weather.root.children.length, 1)
   assert.equal(pos.count, DIESEL_CAP)
-  assert.ok(live(cloud).length <= DIESEL_CAP)
+  assert.equal(cloud.geometry.drawRange.count, DIESEL_CAP)
   const owner = new Group()
   owner.add(weather.root)
   let disposed = 0
@@ -136,6 +137,110 @@ test('No. 241 keeps its fixed outlet and releases bounded buffers on replacement
   weather.dispose()
   assert.equal(disposed, 2)
   assert.equal(owner.children.length, 0)
+})
+
+/** A GLSL expression from a shader as a function of the names it reads. */
+function glsl(source: string, pattern: RegExp, ...names: string[]) {
+  const [, expression] = pattern.exec(source) ?? assert.fail(`no ${pattern} in the shader`)
+  const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
+  const smoothstep = (a: number, b: number, x: number) => {
+    const t = clamp((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+  }
+  const js = expression
+    .replaceAll('projectionMatrix[1][1]', 'lens')
+    .replaceAll('float(gl_VertexID)', 'slot')
+    .replaceAll('length(gl_PointCoord-.5)', 'radius')
+    .replaceAll('max(', 'Math.max(')
+  const body = new Function('clamp', 'smoothstep', 'fract', ...names, `return ${js}`)
+  return (...values: number[]): number =>
+    body(clamp, smoothstep, (x: number) => x - Math.floor(x), ...values)
+}
+
+// The Swiss trains keep the look they had before the American stock came. Every number in
+// the next two tests was recorded from the plume at 467e69b, before T8 changed this file.
+test('No. 241 keeps its old plume: size, 130 px cap, fade and colour', () => {
+  const weather = new Weather(false)
+  weather.engine({ body: new Group(), kind: 'diesel' }, 0.14, { speed: 0, throttle: 0, travel: 0 })
+  const { vertexShader, fragmentShader, uniforms } = layer(weather, 'pulses').material
+  const close = (value: number, want: number, tolerance: number, what: string) =>
+    assert.ok(Math.abs(value - want) < tolerance, `${what} is ${value}, and was ${want}`)
+  const seed = glsl(vertexShader, /float seed=([^;]+);/, 'slot')
+  const size = glsl(vertexShader, /gl_PointSize=([^;]+);/, 'pixels', 'lens', 'age', 'seed', 'z')
+  // Slot, age and distance, on a screen 900 px high through a lens of 1.8.
+  for (const [slot, age, z, want] of [
+    [0, 0, 20, 13.77],
+    [1, 0.4, 20, 46.167],
+    [7, 1, 20, 81.764],
+    [12, 1.5, 60, 40.595],
+    [30, 1.8, 20, 130],
+    [5, 1.9, 8, 130],
+    [3, 0, 400, 1],
+  ])
+    close(size(900, 1.8, age, seed(slot), z), want, 0.001, `slot ${slot} at ${age} s and ${z} m`)
+  const opacity = glsl(vertexShader, /opacity=([^;]+);/, 'age', 'load', 'z')
+  for (const [age, load, z, want] of [
+    [0, 0, 20, 0.066],
+    [0.12, 1, 20, 0.196],
+    [0.6, 0.5, 20, 0.10802],
+    [1.2, 1, 20, 0.06899],
+    [1.92, 1, 20, 0],
+    [0.12, 1, 2.7, 0.098],
+    [0.12, 1, 1.4, 0],
+  ])
+    close(opacity(age, load, z), want, 1e-5, `opacity at ${age} s, load ${load} and ${z} m`)
+  const falloff = glsl(fragmentShader, /float f=([^;]+);/, 'radius')
+  const alpha = glsl(fragmentShader, /float a=([^;]+);/, 'opacity', 'f')
+  for (const [radius, want] of [
+    [0, 1],
+    [0.125, 0.8438],
+    [0.25, 0.5],
+    [0.4, 0.104],
+    [0.5, 0],
+  ])
+    close(alpha(1, falloff(radius)), want, 1e-4, `the disc at ${radius}`)
+  assert.match(fragmentShader, /mix\(vec3\(\.51,\.48,\.44\),vec3\(\.095,\.109,\.14\),night\)/)
+  // A phone, Economy and a slow laptop never changed it.
+  for (const [quality, cap] of [
+    ['economy', 96],
+    ['studio', 256],
+  ] as const) {
+    weather.frame(0, light(0.3), 900, 0, quality, cap)
+    assert.equal(layer(weather, 'pulses').geometry.drawRange.count, 54)
+  }
+  assert.deepEqual(Object.keys(uniforms).sort(), ['load', 'night', 'pixels'])
+  assert.deepEqual([uniforms.night.value, uniforms.pixels.value], [0.3, 900])
+  weather.dispose()
+})
+
+test('No. 241 keeps its old motion: rate, rise, drift and load', () => {
+  const weather = new Weather(false)
+  const body = new Group()
+  body.position.set(40, 5, -6)
+  body.rotation.y = 0.4
+  for (let i = 0; i < 150; i++) {
+    body.position.x += 0.1
+    body.updateMatrixWorld(true)
+    weather.engine({ body, kind: 'diesel' }, 1 / 60, { speed: 6, throttle: 0.8, travel: i / 10 })
+  }
+  const { geometry, material } = layer(weather, 'pulses')
+  const at = geometry.getAttribute('position')
+  const age = geometry.getAttribute('age')
+  assert.ok(Math.abs(material.uniforms.load.value - 0.577143) < 1e-6)
+  let sent = 0
+  for (let i = 0; i < age.count; i++) if (age.getX(i) < 4) sent++
+  assert.equal(sent, 37)
+  for (const [slot, x, y, z, seconds] of [
+    [0, 41.4845, 11.6673, -5.7243, 2.4],
+    [9, 44.625, 11.1681, -5.7614, 1.8333],
+    [20, 48.6039, 10.3179, -6.1262, 1.1],
+    [33, 53.4093, 9.015, -5.8808, 0.2333],
+  ]) {
+    const off = Math.hypot(at.getX(slot) - x, at.getY(slot) - y, at.getZ(slot) - z)
+    assert.ok(off < 5e-4, `pulse ${slot} is ${off} m from where it was`)
+    assert.ok(Math.abs(age.getX(slot) - seconds) < 1e-4)
+  }
+  weather.dispose()
 })
 
 test('the wide cab exhausts from its own Exhaust marker', async () => {
@@ -160,6 +265,15 @@ test('the wide cab exhausts from its own Exhaust marker', async () => {
   const working = haze(1)
   assert.ok(working.alpha > 3 * idle.alpha, `${working.alpha} against ${idle.alpha}`)
   assert.ok(working.soot > 1.5 * idle.soot)
+})
+
+test('every American engine smokes, and a Swiss diesel only at the head of its train', () => {
+  assert.ok(smokes('diesel', 0))
+  assert.ok(!smokes('diesel', 1), 'a second Swiss diesel never smoked')
+  for (const kind of ['northern', 'widecab'] as const)
+    assert.ok(smokes(kind, 0) && smokes(kind, 1), `a second ${kind} smokes`)
+  for (const kind of ['coach', 'daycoach', 'northerntender'] as const)
+    assert.ok(!smokes(kind, 0) && !smokes(kind, 1))
 })
 
 test('electric engines and cars make no smoke', async () => {
