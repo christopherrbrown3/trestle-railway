@@ -649,7 +649,7 @@ const SPURS: readonly (readonly [number, number, number])[][] = [
   ],
 ]
 
-type Bed = { low: Float32Array; high: Float32Array; cover: Float32Array }
+type Bed = { low: Float32Array; high: Float32Array; cover: Float32Array; away: Float32Array }
 let bed: Bed | undefined
 /**
  * The railway's formation, rasterised once on a 2 m grid as two cones round every track: the ground
@@ -668,6 +668,7 @@ function formation(): Bed {
   const low = new Float32Array(nx * nz).fill(-1e9)
   const high = new Float32Array(nx * nz).fill(1e9)
   const cover = new Float32Array(nx * nz).fill(-1e9)
+  const away = new Float32Array(nx * nz).fill(1e3)
   const network = railway()
   const graph = new RailGraph(network)
   const reach = 34
@@ -721,13 +722,14 @@ function formation(): Bed {
             cover[c] = Math.max(cover[c], y + 15 - 0.7 * Math.max(0, d - 8))
             continue
           }
+          away[c] = Math.min(away[c], d)
           if (!bridged[c]) low[c] = Math.max(low[c], y - 0.51 - 0.68 * out)
           high[c] = Math.min(high[c], y - 0.51 + (1.15 + deep) * out)
         }
       }
     }
   }
-  bed = { low, high, cover }
+  bed = { low, high, cover, away }
   return bed
 }
 type Ring = { distance: Float32Array; height: Float32Array }
@@ -824,8 +826,72 @@ function riverbed(x: number, z: number, t: number) {
   return bed + (1.02 * smooth(0.5, 1, t) - 0.52 - bed) * bar
 }
 
+let hills: { steep: Float32Array; brow: Float32Array } | undefined
+/** How steep the hills are over ten metres, rise over run, and the highest ground within seven. */
+function survey() {
+  if (hills) return hills
+  const h = new Float32Array(121 * 85)
+  for (let j = 0; j < 85; j++)
+    for (let i = 0; i < 121; i++) h[j * 121 + i] = laid(-300 + 5 * i, -210 + 5 * j)
+  const steep = new Float32Array(h.length),
+    brow = new Float32Array(h.length)
+  for (let j = 0; j < 85; j++)
+    for (let i = 0; i < 121; i++) {
+      const row = j * 121
+      const west = Math.max(0, i - 1),
+        east = Math.min(120, i + 1),
+        north = Math.max(0, j - 1),
+        south = Math.min(84, j + 1)
+      steep[row + i] = Math.hypot(
+        (h[row + east] - h[row + west]) / (5 * (east - west)),
+        (h[south * 121 + i] - h[north * 121 + i]) / (5 * (south - north)),
+      )
+      let top = 0
+      for (let b = north; b <= south; b++)
+        for (let a = west; a <= east; a++) top = Math.max(top, h[b * 121 + a])
+      brow[row + i] = top
+    }
+  hills = { steep, brow }
+  return hills
+}
+/**
+ * Sandstone hills climb in steps. A hard bed stands as a cliff, and the softer rock over it has
+ * weathered back into a bench with soil enough for trees. So a steep hill goes up in cliffs and
+ * benches that follow its beds, and ravines run down between their spurs. The face beside the line,
+ * the planned cuts, the town and the banks of the river keep the shape they were given.
+ */
+const STEP = { rise: 15, bench: 0.2 }
+function stepped(x: number, z: number, h: number) {
+  const { steep, brow } = survey()
+  let share =
+    smooth(0.7, 1, coarse(steep, x, z)) *
+    smooth(9.5, 14, sample(formation().away, x, z)) *
+    smooth(9, 14, h)
+  for (const [cx, cz, r] of CUTS) share *= smooth(r, r * 1.4, Math.hypot(x - cx, z - cz))
+  if (!share) return h
+  const u = along(x, z),
+    v = uphill(x, z)
+  share *= smooth(0, 14, Math.max(-52 - u, u - 72, -34 - v, v - 92))
+  if (!share) return h
+  const river = reach(RIVER, x, z)
+  share *= smooth(9, 18, river.d - river.w)
+  const spur = h + share * 8 * Math.max(0, fbm(x / 27 + 1.7, z / 27 - 5.2) - 0.3)
+  // The beds dip with the ones the view paints (src/view/bedrock.ts).
+  const level = (spur + 0.04 * x + 6 * noise(x / 70 + 8.3, z / 70 - 2.9)) / STEP.rise
+  const t = level - Math.floor(level)
+  const cliff = 0.3 + 0.2 * noise(x / 38 - 6.1, z / 38 + 3.7)
+  const face = (1 - (1 - cliff) * STEP.bench) / cliff
+  const climb = smin(face * t, 1 - STEP.bench * (1 - t), 0.08)
+  // No cliff stands above the ground it is the edge of.
+  return Math.max(h, smin(spur + share * (climb - t) * STEP.rise, coarse(brow, x, z), 1.5))
+}
+
 /** Laurel Gap's ground before cuts and the player's sculpting. */
 export function laurelgapHeight(x: number, z: number) {
+  return blasted(x, z, stepped(x, z, laid(x, z)))
+}
+/** The lie of the land as it was planned, with every hill in one plane. */
+function laid(x: number, z: number) {
   const [outer, inner] = loops()
   const dp = coarse(outer.distance, x, z),
     dc = coarse(inner.distance, x, z)
@@ -880,8 +946,7 @@ export function laurelgapHeight(x: number, z: number) {
     high = sample(rail.high, x, z)
   h = -smin(-h, -low, 1.5)
   h = smin(h, Math.max(high, low), 1.5)
-  h = Math.max(h, sample(rail.cover, x, z))
-  return blasted(x, z, h)
+  return Math.max(h, sample(rail.cover, x, z))
 }
 
 /** The cursor of a locomotive centred over (x, z), its nose toward the heading. */
