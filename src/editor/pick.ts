@@ -1,4 +1,4 @@
-import { type Point, type RailGraph, STOCK, trainPoses } from '../rail/index.ts'
+import { type Point, type RailGraph, STOCK, trainPoses, type VehiclePose } from '../rail/index.ts'
 import type { Field } from '../world/field.ts'
 import { surfaceY } from '../world/field.ts'
 import { hypot, max, min } from '../world/math.ts'
@@ -45,6 +45,21 @@ function inside(px: number, py: number, poly: Screen[]) {
 const ROOF = 3.4
 
 /**
+ * The point at the centre of a vehicle's length. The pose sits on its bogies, whose
+ * midpoint is the model origin, and the origin sits `offset` ahead of the length
+ * centre, so the centre lies `offset` behind it along the chord.
+ */
+export function lengthCentre(pose: VehiclePose): Point {
+  const { offset = 0 } = STOCK[pose.vehicle]
+  const { position, tangent } = pose
+  return {
+    x: position.x - tangent.x * offset,
+    y: position.y - tangent.y * offset,
+    z: position.z - tangent.z * offset,
+  }
+}
+
+/**
  * The train under a tap in the running scene, which shows trains from the side as well as
  * from above. Each vehicle is the screen outline of its length from the rails to the roof,
  * so a tap on the bodywork counts as well as one on the track beneath.
@@ -61,18 +76,24 @@ export function trainAt(
   let near = reach
   for (const train of layout.trains)
     for (const pose of trainPoses(graph, train)) {
-      // The poses sit on the bogies. The body overhangs them at both ends.
-      const { length, wheelbase } = STOCK[pose.vehicle]
+      // The poses sit on the bogies. The body overhangs them at both ends, about
+      // the length centre, which the origin sits `offset` ahead of.
+      const { length } = STOCK[pose.vehicle]
+      const c = lengthCentre(pose)
       const f = pose.front.position,
         r = pose.rear.position
       const run = hypot(f.x - r.x, f.y - r.y, f.z - r.z) || 1
-      const k = (length - wheelbase) / 2 / run
-      const end = (a: Point, b: Point, lift: number) => ({
-        x: a.x + (a.x - b.x) * k,
-        y: a.y + (a.y - b.y) * k + lift,
-        z: a.z + (a.z - b.z) * k,
+      const end = (along: number, lift: number) => ({
+        x: c.x + ((f.x - r.x) * along) / run,
+        y: c.y + ((f.y - r.y) * along) / run + lift,
+        z: c.z + ((f.z - r.z) * along) / run,
       })
-      const outline = [end(f, r, 0), end(r, f, 0), end(r, f, ROOF), end(f, r, ROOF)].map(project)
+      const outline = [
+        end(length / 2, 0),
+        end(-length / 2, 0),
+        end(-length / 2, ROOF),
+        end(length / 2, ROOF),
+      ].map(project)
       if (!outline.every((p) => p.visible)) continue
       const d = inside(x, y, outline)
         ? 0
