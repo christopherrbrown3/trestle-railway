@@ -1,0 +1,90 @@
+import { Color, type Material, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
+
+/** Where an engine's fire is in the world, and how brightly it lights the engine. */
+export type Firelight = { fireAt: { value: Vector3 }; firelight: { value: Color } }
+export const firelight = (): Firelight => ({
+  fireAt: { value: new Vector3() },
+  firelight: { value: new Color(0, 0, 0) },
+})
+type Warp = { value: Vector3 }
+
+/** Inside the built gauge z stretches, beyond it everything moves out rigidly (plan 2.5). */
+const WARP_VERTEX = /* glsl */ `#include <begin_vertex>
+transformed.z = abs(transformed.z) <= gaugeWarp.z
+  ? transformed.z * gaugeWarp.x
+  : transformed.z + sign(transformed.z) * gaugeWarp.y;`
+
+/**
+ * One function for every warped material, so they share one program per variant and only
+ * the uniform differs between cars. Three calls it with the material as `this`.
+ */
+export function warpChassis(this: Material, shader: WebGLProgramParametersWithUniforms) {
+  shader.uniforms.gaugeWarp = this.userData.gaugeWarp
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 gaugeWarp;')
+    .replace('#include <begin_vertex>', WARP_VERTEX)
+}
+
+/** The ballast under the ashpan, below the `FireboxGlow` marker, where its light lands. */
+const BED = 1.15
+/** A car with no fire is never lit by one, and a part that is not running gear keeps its shape. */
+const UNLIT = firelight()
+const STILL: Warp = { value: new Vector3(1, 0, 0.5) }
+
+/** What a finish needs from the patch. Whatever it leaves out changes nothing. */
+type Needs = {
+  /** The fire that lights it. */
+  fire?: Firelight
+  /** The warp its running gear follows. */
+  gaugeWarp?: Warp
+  /** Whether it glows through its own paint, so white figures light up on a black dial. */
+  through?: boolean
+}
+
+const dressed = new WeakMap<Material, Firelight & { gaugeWarp: Warp; through: { value: number } }>()
+
+/**
+ * The one patch of the American finishes. It warps the running gear to the rails, glows a
+ * cab's dials and lining through their own colours, and lights a steam engine from its fire:
+ * straight from the ashpan onto what faces it, and back up from the glowing ballast onto the
+ * wheels, rods and skirts. The light is part of the finish, so it adds none to the scene
+ * (plan 4.3) and works in Economy.
+ *
+ * It is one function for all three uses, because three.js compiles a program for each
+ * function and each set of maps, and a layout may hold few (plan 5.2).
+ */
+function american(this: Material, shader: WebGLProgramParametersWithUniforms) {
+  Object.assign(shader.uniforms, dressed.get(this))
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 gaugeWarp;')
+    .replace('#include <begin_vertex>', WARP_VERTEX)
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      '#include <common>\nuniform vec3 fireAt,firelight;\nuniform float through;',
+    )
+    .replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+#if defined(USE_COLOR)||defined(USE_COLOR_ALPHA)
+ totalEmissiveRadiance*=mix(vec3(1.),vColor.rgb,through);
+#endif
+ if(firelight.r>0.){
+  vec3 pan=(viewMatrix*vec4(fireAt,1.)).xyz+vViewPosition;
+  vec3 bed=pan-(viewMatrix*vec4(0.,${BED.toFixed(2)},0.,0.)).xyz;
+  float a=dot(pan,pan),b=dot(bed,bed);
+  float direct=max(0.,dot(normal,pan)/sqrt(a))/(.8+a+.03*a*a);
+  float bounce=pow(.5+.5*dot(normal,bed)/sqrt(b),3.)/(.6+b+.02*b*b);
+  totalEmissiveRadiance+=(diffuseColor.rgb+.012)*firelight*(direct+2.2*bounce);
+ }`,
+    )
+}
+
+/** Dress a finish of the American stock in the patch, once. */
+export function dress(material: Material, needs: Needs = {}) {
+  if (dressed.has(material)) return
+  const { fire = UNLIT, gaugeWarp = STILL, through = false } = needs
+  dressed.set(material, { ...fire, gaugeWarp, through: { value: through ? 1 : 0 } })
+  material.onBeforeCompile = american
+  material.needsUpdate = true
+}
