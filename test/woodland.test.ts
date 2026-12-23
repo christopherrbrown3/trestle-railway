@@ -13,7 +13,7 @@ import { placePiece, SCENERY } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/index.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { ALLOWANCES, type Allowance } from '../src/stock/levels.ts'
-import { type Kit, readDetail, readKit, type Shelf } from '../src/view/kit.ts'
+import { type Kit, readDetail, readKit, type Shelf, type View } from '../src/view/kit.ts'
 import { planting, SAPLING, SPREAD } from '../src/view/planting.ts'
 import { rocks } from '../src/view/stones.ts'
 import { WOODS, woodland, woodsFor } from '../src/view/woodland.ts'
@@ -354,6 +354,44 @@ test('trees near the camera are drawn whole, further ones with boughs, and the r
     await settle()
   }
   assert.deepEqual(phone.asked, ['woodland.glb'])
+})
+
+test('a tree keeps its boughs until its picture is sharp, a tall one further out than a small one', async () => {
+  const { views, pictures } = await kit()
+  const sheet = pictures.map.image as { width: number; height: number }
+  /** How far off a plant alone on the board loses its boughs, and how sharp its picture is there. */
+  async function border(kind: Kind, scale: number) {
+    const pieces = [{ ...piece(kind, 3), scale }]
+    const woods = woodland(ground, pieces, woodsLoader().loader, grain)
+    await woods.ready
+    const [{ model, x, y, z, height, radius }] = woods.plants
+    assert.equal(woods.plants.length, 1)
+    const middle = y + height / 2
+    let near = 10
+    let far = 900
+    while (far - near > 0.5) {
+      const away = (near + far) / 2
+      // A camera that jumps finds the level at once. One that creeps lets a tree keep it longer.
+      look(woods, [x, middle + 4000, z], [x, middle, z + 1])
+      const meshes = look(woods, [x, middle, z + away], [x, middle, z], ALLOWANCES.laptop)
+      if (total(meshes, /-middle$/)) near = away
+      else far = away
+    }
+    const { frame } = views.get(model) as View
+    const across = (frame.z * sheet.width) / 8 / (2 * radius)
+    const up = (frame.w * sheet.height) / 8 / height
+    return { near, height, sharp: Math.min(across, up) * near }
+  }
+  const poplar = await border('poplar', 1)
+  const maple = await border('maple', 1)
+  const young = await border('maple', 0.5)
+  const shrub = await border('laurel', 1)
+  assert.ok(poplar.height > maple.height && maple.height > young.height)
+  assert.ok(poplar.near > maple.near && maple.near > young.near)
+  // Pixels of the picture for each metre at the same distance: one measure for every tree.
+  for (const tree of [poplar, young]) assert.ok(Math.abs(tree.sharp / maple.sharp - 1) < 0.02)
+  // Few boughs cost little, so a shrub keeps them twice as far.
+  assert.ok(Math.abs(shrub.sharp / maple.sharp - 2) < 0.04)
 })
 
 test('the woods of Laurel Gap keep to their share of the frame at every setting', async () => {
