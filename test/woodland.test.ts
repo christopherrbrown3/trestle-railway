@@ -93,6 +93,23 @@ test('a tree among others grows tall and bare below, one at an edge keeps branch
   assert.deepEqual([alone.length, alone[0].model, alone[0].crowd], [1, 'oak2', 0])
 })
 
+test('an isolated crown keeps its turn and an edge crown spreads into the available light', () => {
+  const tree = piece('poplar', 7)
+  const [alone] = planting(ground, [tree])
+  const rotated = (angle: number) => ({ ...tree, yaw: angle - alone.yaw })
+  const turn = Math.PI / 2
+  assert.ok(Math.abs(planting(ground, [rotated(turn)])[0].yaw - turn) < 1e-6)
+
+  // Two neighbours north and south leave a half circle of sky on each side.
+  const row = [piece('oak', 1, 0, -8), piece('oak', 2, 0, 8)]
+  const left = planting(ground, [rotated(-turn), ...row])[0]
+  const right = planting(ground, [rotated(turn), ...row])[0]
+  assert.equal(left.model, 'poplar2')
+  assert.equal(right.model, 'poplar2')
+  assert.ok(right.yaw - left.yaw > 1)
+  for (const tree of [left, right]) assert.ok(Math.abs(Math.cos(tree.yaw)) >= 0.7)
+})
+
 test('young trees fill the gaps of a wood and leave open ground alone', () => {
   const pieces = wood(9)
   const plants = planting(ground, pieces)

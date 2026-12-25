@@ -1,6 +1,6 @@
 import { Color } from 'three'
 import { type Field, surfaceY } from '../world/field.ts'
-import { hypot, max, min, mix, noise, PI, random, smooth } from '../world/math.ts'
+import { hypot, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
 import type { Placement } from '../world/types.ts'
 
 // How each tree of an Appalachian wood grew. The layout only says where a tree stands and what
@@ -185,7 +185,6 @@ function planted(field: Field, pieces: readonly Placement[]) {
   const autumn = field.layout.land === 'appalachian'
   const trees = new Neighbours()
   const plants: Plant[] = []
-  const standing: { plant: Plant; species: Species; rng: () => number }[] = []
   for (const piece of pieces) {
     const found = woodlandKind(piece.kind, autumn)
     if (!found || found === 'outcrop' || found === 'coalpile') continue
@@ -226,11 +225,10 @@ function planted(field: Field, pieces: readonly Placement[]) {
       crowd: 0,
     }
     plants.push(plant)
-    standing.push({ plant, species, rng })
     if (!shrub) trees.add(plant)
   }
-  for (const { plant, species, rng } of standing) {
-    const { x, z } = plant
+  for (const plant of plants) {
+    const { x, z, species } = plant
     const bearings: number[] = []
     let press = 0
     trees.near(x, z, 12, (other, d) => {
@@ -257,9 +255,10 @@ function planted(field: Field, pieces: readonly Placement[]) {
     }
     const free = room(field, x, z)
     if (gap > 2.6) {
-      // Light from one side: the form with low branches turns them there.
       plant.model = FORMS[species][1]
-      plant.yaw = toward + (rng() - 0.5) * 0.7
+      // Keep a lone tree's own turn. Along an edge, fan the low branches into the opening,
+      // leaving a quarter turn of light around them so successive crowns don't all line up.
+      if (bearings.length) plant.yaw = toward + sin(plant.yaw) * (gap / 2 - PI / 4)
     }
     // Trees by the line are kept back from it, and stay a little lower for it.
     if (free < plant.radius) {
