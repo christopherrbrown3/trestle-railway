@@ -239,9 +239,12 @@ export class Film {
         if(radius>.36){
           for(int i=0;i<16;i++){
             rad=turn*rad;
-            vec2 xy=st+rad*pixel*radius*sqrt((float(i)+.5)/16.);
+            float away=radius*sqrt((float(i)+.5)/16.);
+            vec2 xy=st+rad*pixel*away;
             float zz=distanceFromEye(xy);
-            float w=zz<z*.945 && zz>focus*.90 ? .04:1.;
+            // What stands before this spot only spreads over it as far as its own blur reaches.
+            float spread=min(1.,max(0.,abs(1.-focus/zz)-.055)*1.7)*blur;
+            float w=zz<z*.945 && zz>focus*.90 && spread<away ? .04:1.;
             vec3 sampleColor=photograph(xy);
             w*=1.+.25*min(3.,sampleColor.g);
             c+=sampleColor*w;
