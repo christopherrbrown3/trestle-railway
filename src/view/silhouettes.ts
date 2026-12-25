@@ -209,7 +209,8 @@ export class Silhouettes {
   private readonly all: Silhouette[]
   constructor(cars: readonly VehicleModel[]) {
     this.root.name = 'Train shadows'
-    this.all = cars.map((car) => new Silhouette(car))
+    // The legacy silhouette cannot read a Bundle's pivot tags or shadow ranges.
+    this.all = cars.filter((car) => !car.bundledShadows).map((car) => new Silhouette(car))
     if (this.all.length) this.root.add(...this.all)
   }
   /** Once the cars have picked their levels for this picture. */

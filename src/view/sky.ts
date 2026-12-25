@@ -9,7 +9,6 @@ import {
   HemisphereLight,
   LinearFilter,
   Mesh,
-  RepeatWrapping,
   type Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -202,21 +201,22 @@ export function ridgeline(samples = SAMPLES) {
   })
 }
 
-function ridgeMap(crests: Float32Array[]) {
-  const n = crests[0].length
-  const data = new Uint8Array(n * 4)
-  for (let i = 0; i < n; i++)
-    for (let k = 0; k < 4; k++) data[i * 4 + k] = Math.round((crests[k][i] / TOP) * 255)
-  const tex = new DataTexture(data, n, 1)
-  tex.wrapS = RepeatWrapping
-  tex.magFilter = tex.minFilter = LinearFilter
-  tex.needsUpdate = true
-  return tex
-}
-
 const GRADIENT = /* glsl */ `
-  uniform sampler2D ridges;
+  uniform sampler2D panorama;
   uniform vec3 sun,zenith,horizon,away,glow,ridgeA,ridgeB,ridgeC,ridgeD;
+  vec4 skyline(float u){
+    vec2 size=vec2(textureSize(panorama,0));
+    float span=size.x-2.;
+    float rows=ceil(${SAMPLES}./span);
+    float sampleAt=mod(u*${SAMPLES}.-.5,${SAMPLES}.);
+    float row=floor(sampleAt/span);
+    vec2 at=vec2((sampleAt-row*span+1.5)/size.x,(row+.5)/size.y);
+    float stepY=rows/size.y;
+    return vec4(textureLod(panorama,at,0.).a,
+      textureLod(panorama,at+vec2(0.,stepY),0.).a,
+      textureLod(panorama,at+vec2(0.,2.*stepY),0.).a,
+      textureLod(panorama,at+vec2(0.,3.*stepY),0.).a)*${((TOP * PI) / 180).toFixed(6)};
+  }
   // A ridge in front of what lies behind it. Mist settles toward its foot, so each layer
   // separates from the next by value as well as hue.
   vec3 layer(vec3 c,float y,float crest,vec3 tone,vec3 mist,float aa){
@@ -229,21 +229,20 @@ const GRADIENT = /* glsl */ `
     const vec3 LIGHT=vec3(.2126,.7152,.0722);
     return tone*min(1.,share*dot(rim,LIGHT)/max(1e-4,dot(tone,LIGHT)));
   }
-  vec3 heavens(vec3 d,float u,float aa){
+  vec3 heavens(vec3 d,float u,float aa,vec4 crest){
     vec2 flat2=normalize(d.xz+vec2(1e-5));
     float toward=.5+.5*dot(flat2,normalize(sun.xz+vec2(1e-5)));
     vec3 rim=mix(away,horizon,toward*toward);
     vec3 c=mix(rim,zenith,pow(smoothstep(0.,.6,max(d.y,0.)),.55));
     float halo=max(0.,dot(d,sun));
     c+=glow*(.55*pow(halo,8.)+1.2*pow(halo,90.));
-    vec4 crest=texture2D(ridges,vec2(u,.5))*${((TOP * PI) / 180).toFixed(6)};
     c=layer(c,d.y,crest.w,below(ridgeD,rim,.92),rim,aa);
     c=layer(c,d.y,crest.z,below(ridgeC,rim,.76),rim,aa);
     c=layer(c,d.y,crest.y,below(ridgeB,rim,.6),rim,aa);
     c=layer(c,d.y,crest.x,below(ridgeA,rim,.44),rim,aa);
     // Below the horizon the hills come nearer, each with mist lying behind it, and take on a little
     // of the bronze of the board's own woods.
-    vec4 knob=texture2D(ridges,vec2(u*2.+.31,.5))*${((TOP * PI) / 180).toFixed(6)};
+    vec4 knob=skyline(u*2.+.31);
     float crowns=.9+.1*sin(u*1900.+5.*sin(d.y*310.))*sin(d.y*560.+4.*sin(u*700.));
     vec3 near=mix(ridgeA,vec3(.36,.2,.12),.22),mist=rim*.42;
     c=layer(c,d.y,knob.x*.8-.04,below(ridgeA,rim,.34)*crowns,mist,aa*3.);
@@ -324,12 +323,12 @@ const GALLERY = /* glsl */ `
   }`
 
 /** The Appalachian backdrop: a gradient sky over four hazy ridges, with no photograph. */
-function ridgedSky(ridges: Texture) {
+function ridgedSky(panorama: Texture) {
   return new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
     uniforms: {
-      ridges: { value: ridges },
+      panorama: { value: panorama },
       sun: { value: v() },
       zenith: { value: new Color() },
       horizon: { value: new Color() },
@@ -372,12 +371,12 @@ function ridgedSky(ridges: Texture) {
     void main(){
      vec3 d=normalize(dir);
      vec2 uv=equirectUv(d);
-     vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4));
+     vec4 crest=skyline(uv.x);
+     vec3 c=heavens(d,uv.x,max(fwidth(d.y),1e-4),crest);
      float pixel=max(length(dFdx(d)),length(dFdy(d))),star=0.;
      if(stars>0.){
-       vec4 crest=texture2D(ridges,vec2(uv.x,.5))*${((TOP * PI) / 180).toFixed(6)};
-       float skyline=max(max(crest.x,crest.y),max(crest.z,crest.w));
-       star=starlight(d,pixel)*stars*smoothstep(skyline,skyline+.12,d.y);
+       float top=max(max(crest.x,crest.y),max(crest.z,crest.w));
+       star=starlight(d,pixel)*stars*smoothstep(top,top+.12,d.y);
      }
      // The museum hall round the table darkens with the hour, so the lamps on the table show.
      vec2 back=wall(d);
@@ -464,6 +463,16 @@ export function ridgePanorama(crests = ridgeline(), width = 512) {
       data[o + 3] = 255
     }
   }
+  // Image-based light and the river read RGB. Store the four silhouette lookup tables
+  // in the otherwise unused alpha, with a wrapped guard texel at each end of a row.
+  const span = width - 2
+  const rows = Math.ceil(n / span)
+  for (const [k, crest] of crests.entries())
+    for (let row = 0; row < rows; row++)
+      for (let i = 0; i < width; i++) {
+        const sample = crest[(row * span + i - 1 + n) % n]
+        data[((k * rows + row) * width + i) * 4 + 3] = Math.round((sample / TOP) * 255)
+      }
   const tex = new DataTexture(data, width, height)
   tex.name = 'ridges'
   tex.mapping = EquirectangularReflectionMapping
@@ -498,7 +507,7 @@ export class Sky {
   private maps: Maps
   private hours = 0
   /** The sky over Appalachian land, made on first use and kept for the next visit. */
-  private appalachian?: { ridges: DataTexture; panorama: DataTexture }
+  private appalachian?: DataTexture
   night = 0
   land: Landscape = 'alpine'
   constructor(scene: Scene, maps: Maps, r: WebGLRenderer) {
@@ -580,26 +589,27 @@ export class Sky {
    * over four ridges and image-based light from that sky. Every other land keeps the Alps.
    */
   setLand(land: Landscape, field?: Field) {
+    const previous = this.scene.environment
     this.land = land
     if (land === 'appalachian') {
-      if (!this.appalachian) {
-        const crests = ridgeline()
-        this.appalachian = { ridges: ridgeMap(crests), panorama: ridgePanorama(crests) }
-      }
-      this.ridged ??= ridgedSky(this.appalachian.ridges)
+      this.appalachian ??= ridgePanorama()
+      this.ridged ??= ridgedSky(this.appalachian)
       this.back.material = this.ridged
       if (field) {
         const { width, depth } = field.layout
         const foot = field.floor - 10
         this.ridged.uniforms.table.value.set(width / 2 - 4, depth / 2 - 4, foot, foot - 58)
       }
-      this.scene.environment = this.appalachian.panorama
+      this.scene.environment = this.appalachian
       this.scene.fog = this.mist
     } else {
       this.back.material = this.alps
       this.scene.environment = this.maps.alps
       this.scene.fog = this.haze
     }
+    // Retire the previous upload and Three's cached lighting convolved from it. Its source
+    // pixels stay here, so returning to that land can render again without another load.
+    if (previous !== this.scene.environment) previous?.dispose()
     this.setTime(this.hours)
   }
   setTime(hours: number) {
@@ -717,7 +727,6 @@ export class Sky {
     this.back.geometry.dispose()
     this.alps.dispose()
     this.ridged?.dispose()
-    this.appalachian?.ridges.dispose()
-    this.appalachian?.panorama.dispose()
+    this.appalachian?.dispose()
   }
 }
