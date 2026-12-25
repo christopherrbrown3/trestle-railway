@@ -750,21 +750,28 @@ try {
       }
       files[lit ? 'rooms' : 'glass'] = canvas.toDataURL('image/webp', 0.9)
     }
-    // Low wooded ridges reflected across the four slots of the rooms atlas.
+    // Low ridges of hardwood reflected across the four slots of the rooms atlas: a blue one far
+    // off, then round crowns side by side, the nearest dark against the evening sky.
     const sky = c.createLinearGradient(0, 0, 0, 512)
-    sky.addColorStop(0, '#354952')
-    sky.addColorStop(0.64, '#95a5a4')
-    sky.addColorStop(1, '#d1bd9c')
+    sky.addColorStop(0, '#3d4f60')
+    sky.addColorStop(0.5, '#8f9ca6')
+    sky.addColorStop(1, '#d6b98e')
     rect(0, 0, 1024, 512, sky)
     for (let row = 0; row < 3; row++) {
       const ridge = [[0, 512]]
+      const pitch = [7, 19, 34][row]
       for (let x = 0; x <= 1024; x++) {
         const u = x / 1024
-        const line = grain(u, 0.2 + row * 0.13, 6, 31) + 0.36 * grain(u, 0.7, 28)
-        const trees = 32 * grain(u, row, 160) + 15 * hash(x, row)
-        ridge.push([x, 241 + 64 * row + line * 152 + trees])
+        const line = grain(u, 0.2 + row * 0.13, 6, 31) + 0.3 * grain(u, 0.7, 17)
+        let crown = 0
+        for (let k = floor(x / pitch) - 1; k <= floor(x / pitch) + 1; k++) {
+          const r = pitch * (0.62 + 0.45 * hash(k, row + 40))
+          const d = (x - (k + 0.5 + 0.6 * (hash(k, row + 80) - 0.5)) * pitch) / r
+          if (abs(d) < 1) crown = max(crown, r * (0.7 + 0.8 * hash(k, row + 120)) * sqrt(1 - d * d))
+        }
+        ridge.push([x, 252 + 70 * row + line * 130 - crown])
       }
-      poly([...ridge, [1024, 512]], ['#49545a', '#2d4042', '#192c2a'][row])
+      poly([...ridge, [1024, 512]], ['#5b6976', '#4a4540', '#25231f'][row])
     }
     for (let j = 0; j < 4; j++) {
       c.save()
@@ -793,7 +800,10 @@ try {
     files.panes = canvas.toDataURL('image/webp', 0.91)
     return files
   }, [font, condensed])
+  // Name single surfaces to write just those: node tools/village/surfaces.mjs panes
+  const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'))
   for (const [name, data] of Object.entries(files)) {
+    if (wanted.length && !wanted.includes(name)) continue
     if (
       process.argv.includes('--appalachian') &&
       !/^(brick|clapboard|timber|tin|signs|panes)(-relief)?$/.test(name)

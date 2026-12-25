@@ -371,22 +371,28 @@ const capture = async (shot) => {
     look = shot.look
     fov = shot.fov
   }
-  // Two pictures: close scenery detail is only fetched after a board's first one.
-  game.draw(0)
-  game.draw(0)
   const field = game.field
   const e = new THREE.Vector3(...eye)
   // Keep the eye at least 0.4 m above the terrain (look section 4, "Settings").
   e.y = Math.max(e.y, field.at(e.x, e.z) + 0.4, 0.4)
   const l = new THREE.Vector3(...look)
   const cam = game.camera
-  cam.fov = fov
-  cam.aspect = game.film.width / game.film.height
-  cam.position.copy(e)
-  cam.lookAt(l)
-  cam.updateProjectionMatrix()
-  cam.updateMatrixWorld()
   const distance = e.distanceTo(l)
+  // The game draws with its lens held here, so each car picks the detail level it shows from this
+  // camera and not from the last one. Twice, because close scenery detail is only fetched after a
+  // board's first picture.
+  const { rig } = game
+  rig.update = () => {
+    cam.fov = fov
+    cam.aspect = game.film.width / game.film.height
+    cam.position.copy(e)
+    cam.lookAt(l)
+    cam.updateProjectionMatrix()
+    cam.updateMatrixWorld()
+  }
+  game.draw(0)
+  game.draw(0)
+  delete rig.update
   game.sky.frame(l, distance)
   // Two passes let shadow maps and reflections settle on the new view. Focus is the distance
   // from eye to target with the film's default aperture, so the subject is always sharp.

@@ -201,10 +201,12 @@ export function createVillage(
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
-    setNight(blend: number) {
+    /** `painted` is false where the film lays the light of the lamps over the picture. */
+    setNight(blend: number, painted = true) {
+      paints.pools = painted ? 1 : 0
       paints.setNight(blend)
       plant?.setNight(blend)
-      yard?.setNight(blend)
+      yard?.setNight(blend, painted)
     },
     /** Once a picture: the drawing buffer's height, and whether this device may show close detail. */
     setDetail(height: number, full: boolean) {

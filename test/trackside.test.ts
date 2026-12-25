@@ -30,6 +30,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { placePiece, RAIL_TOP, SCENERY, siteProblem } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/layout.ts'
 import { GAUGES, type Gauge, RailGraph } from '../src/rail/index.ts'
+import { soft } from '../src/stock/soft.ts'
 import { DENSITY, FULL_TRIANGLES, type TracksideKind } from '../src/village/appalachian/trackside.ts'
 import { createVillage, type VillagePlacement, villageFootprints } from '../src/village/index.ts'
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
@@ -640,9 +641,9 @@ test('night lights the lamps through anchors that this version of three still ha
       'vec4 vLamp',
     ])
       assert.ok(stage.includes(`centroid varying ${inside};`), inside)
-  assert.ok(shader.vertexShader.includes('uniform float lampNight'))
+  assert.ok(shader.vertexShader.includes('uniform float lampNight, lampLit'))
   assert.ok(shader.fragmentShader.includes('totalEmissiveRadiance +='))
-  const { lampNight, lampAt } = shader.uniforms
+  const { lampNight, lampLit, lampAt } = shader.uniforms
   near(lampAt.value.distanceTo((await packed).lamp), 0, 1e-3)
   v.setNight(0.2)
   assert.equal(lampNight.value, 0, 'dark until late dusk')
@@ -650,6 +651,11 @@ test('night lights the lamps through anchors that this version of three still ha
   near(lampNight.value, 0.5)
   v.setNight(1)
   assert.equal(lampNight.value, 1)
+  assert.equal(lampLit.value, 1)
+  // Where the film lays the lamp's light over the picture the frame adds none, but the lamp burns.
+  v.setNight(1, false)
+  assert.equal(lampNight.value, 1)
+  assert.equal(lampLit.value, 0)
   v.dispose()
 })
 
@@ -660,6 +666,9 @@ test('after dark a lamp that shines toward the camera wears a halo in front of i
   await v.ready
   const halos = (v.root.getObjectByName('Trackside halos')?.children ?? []) as Sprite[]
   assert.equal(halos.length, 3, 'one for the tank and one for each head')
+  // Each keeps where its lamp hangs, for the light thrown around it (src/view/lamplight.ts).
+  const [hung] = halos.filter((h) => h.name === 'TankLamp')
+  assert.ok(hung.userData.lamp.y > 3.5 && hung.userData.lamp.y < 4.2)
   /** The halos in a picture from here, the highest first. */
   const from = (eye: Vector3, night = 1) => {
     const camera = new PerspectiveCamera(40, 1.5, 0.1, 1e6)
@@ -718,11 +727,18 @@ test('after dark a lamp that shines toward the camera wears a halo in front of i
   assert.ok(!from(new Vector3(0, 300, 5)).includes(work), 'its shade hides it from above')
 
   let freed = 0
-  const parts = new Set(halos.flatMap(({ material }) => [material, material.map as Texture]))
-  assert.equal(parts.size, 4, 'three colours of one picture')
-  for (const part of parts) (part as Texture).addEventListener('dispose', () => freed++)
+  let sheets = 0
+  // Three colours of one picture, on the sheet every lamp of the game shares, which stays.
+  const flare = soft('flare')
+  for (const { material } of halos) {
+    assert.equal(material.map, flare)
+    material.addEventListener('dispose', () => freed++)
+  }
+  const gone = () => sheets++
+  flare.addEventListener('dispose', gone)
   v.dispose()
-  assert.equal(freed, parts.size)
+  flare.removeEventListener('dispose', gone)
+  assert.deepEqual([freed, sheets], [3, 0])
   assert.equal(v.root.children.length, 0)
 })
 

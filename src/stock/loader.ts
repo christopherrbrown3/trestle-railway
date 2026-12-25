@@ -1,5 +1,5 @@
-import type { WebGLRenderer } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { CompressedTexture, Mesh, Texture, type WebGLRenderer } from 'three'
+import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // One GLTF loader for the whole app, stock and scenery alike (plan 2.7.5). Today's GLBs parse
 // as they always have. A packed file, with meshopt geometry or KTX2 maps, first brings in the
@@ -62,6 +62,53 @@ function attach(loader: GLTFLoader) {
   return decoders
 }
 
+/** Maps by their name and the bytes their file holds, for as long as something draws them. */
+const maps = new Map<string, WeakRef<CompressedTexture>>()
+
+/** A fingerprint of an image as its file packs it. */
+function fingerprint(bytes: Uint8Array) {
+  let hash = 0x811c9dc5
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193)
+  return `${bytes.length}:${hash >>> 0}`
+}
+
+/**
+ * Let a map that another file has already brought share that file's pixels, so the GPU holds it
+ * once: the two coaches carry the same three maps, and the Northern and its tender one. Each
+ * texture stays its own to set and to dispose of, and three.js frees the pixels with the last.
+ */
+export function shareMaps(data: ArrayBuffer, { scene, parser }: GLTF) {
+  const { images = [], textures = [], bufferViews = [] } = parser.json
+  const start = 28 + new DataView(data).getUint32(12, true)
+  const same = new Map<Texture['source'], CompressedTexture>()
+  for (const [texture, association] of parser.associations as Map<
+    unknown,
+    { textures?: number } | undefined
+  >) {
+    // An association can hold no value, so read each defensively; a file without KTX2
+    // maps, such as a scenery kit, has nothing here to share.
+    const at = association?.textures
+    if (!(texture instanceof CompressedTexture) || at === undefined) continue
+    const image = images[textures[at].extensions?.KHR_texture_basisu?.source ?? textures[at].source]
+    const { byteOffset = 0, byteLength } = bufferViews[image.bufferView]
+    const bytes = new Uint8Array(data, start + byteOffset, byteLength)
+    const key = `${image.name}:${texture.format}:${fingerprint(bytes)}`
+    const twin = maps.get(key)?.deref()
+    if (twin && twin.source !== texture.source) same.set(texture.source, twin)
+    else maps.set(key, new WeakRef(texture))
+  }
+  if (!same.size) return
+  scene.traverse((item) => {
+    if (!(item instanceof Mesh)) return
+    for (const value of Object.values(item.material)) {
+      const twin = value instanceof Texture && same.get(value.source)
+      if (!twin) continue
+      value.source = twin.source
+      value.mipmaps = twin.mipmaps
+    }
+  })
+}
+
 class SiteLoader extends GLTFLoader {
   override parse(
     data: ArrayBuffer | string,
@@ -71,7 +118,16 @@ class SiteLoader extends GLTFLoader {
   ) {
     if (!packed(data)) return super.parse(data, path, onLoad, onError)
     attach(this).then(
-      () => super.parse(data, path, onLoad, onError),
+      () =>
+        super.parse(
+          data,
+          path,
+          (file) => {
+            if (typeof data !== 'string') shareMaps(data, file)
+            onLoad(file)
+          },
+          onError,
+        ),
       (error) => onError?.(error),
     )
   }

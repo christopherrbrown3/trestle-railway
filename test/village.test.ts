@@ -141,7 +141,8 @@ test('nearby props share draws, distant batches reuse paint and disposal release
   v.dispose()
   assert.equal(geometries, batches.length)
   assert.equal(paints, materials.size)
-  assert.equal(textures, maps.size)
+  // The soft spots of the lamps and shadows serve every layout and the trains, so they stay.
+  assert.equal(textures, [...maps].filter((map) => map.name !== 'Soft').length)
   assert.equal(v.root.children.length, 0)
   assert.equal(scene.children.length, 0)
 })
@@ -168,6 +169,12 @@ test('night blend lights rooms, enamel signs, pendants and ground pools without 
     near(m.emissiveIntensity, day)
   }
   assert.equal(glow.material.visible, false)
+  // Where the film lays the light over the picture, the painted pools give way to it.
+  v.setNight(1, false)
+  assert.equal(glow.material.visible, false)
+  v.setNight(1)
+  assert.equal(glow.material.visible, true)
+  v.setNight(0)
   assert.equal(v.root.children.length, parts.length)
   v.dispose()
 })

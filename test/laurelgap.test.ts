@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { PerspectiveCamera, Vector3 } from 'three'
 import { SCENERY, siteProblem } from '../src/editor/scenery.ts'
 import {
   assertRenderBudget,
@@ -224,6 +225,16 @@ test('the viaduct, girders, trestle and tunnel meet the plan, with water under e
     const hit = graph.nearest(pose.position)
     assert.equal(hit?.cursor.track, 'viaduct')
   }
+  // The gorge camera of the look guide (section 4) sees all of the engine and tender by then.
+  const lens = new PerspectiveCamera(38, 1.6)
+  lens.position.set(-37.9, 12, 180)
+  lens.lookAt(-37.9, 23, 110)
+  lens.updateMatrixWorld()
+  for (const { front, rear } of trainPoses(graph, layout.trains[0]).slice(0, 2))
+    for (const { position: p } of [front, rear]) {
+      const seen = new Vector3(p.x, p.y, p.z).project(lens)
+      assert.ok(Math.abs(seen.x) < 0.9 && Math.abs(seen.y) < 0.9, `at ${seen.x}`)
+    }
   // The coal loop's short deck girder crosses the river 8 m or more below and upstream of the deck.
   assert.deepEqual([track('narrows').structure, track('narrows').style], ['bridge', 'steel'])
   const girder = middle('narrows')
@@ -326,11 +337,12 @@ test('the town stands on level terraces clear of the line, under the plan budget
       }
     }
   }
-  // The terraces step up the town hill, across the double track from the depot and its houses.
+  // The terraces step up the town hill, across the double track from the depot and its houses. The
+  // watchman lives apart from them, below the viaduct.
   const levels = [
     ...new Set(
       layout.pieces
-        .filter((p) => p.kind === 'camphouse' && p.z > -140)
+        .filter((p) => p.kind === 'camphouse' && p.z > -140 && p.z < 60)
         .map((p) => Math.round(field.at(p.x, p.z))),
     ),
   ]
@@ -399,6 +411,51 @@ test('no house stands in a pit or on a perch, and no building is sunk into the g
   }
 })
 
+test('a cart can climb every street and lane, and the street crosses the line on the level', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  assert.ok(layout.lanes)
+  const main = layout.lanes.find(({ width }) => width === 4)
+  assert.ok(main)
+  /** Where the street runs at a given z: it only ever climbs south. */
+  const street = (z: number) => {
+    const i = main.points.findIndex((p) => p[1] >= z)
+    if (i < 1) return Number.NaN
+    const [a, b] = [main.points[i - 1], main.points[i]]
+    return a[0] + ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1])
+  }
+  let crossed = 0
+  for (const { width, points } of layout.lanes) {
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1],
+        [bx, bz] = points[i]
+      const long = Math.hypot(bx - ax, bz - az)
+      const dx = (bx - ax) / long,
+        dz = (bz - az) / long
+      for (let s = 0; s + 4 <= long; s += 1) {
+        const x = ax + dx * s,
+          z = az + dz * s
+        const y = field.at(x, z)
+        const grade = Math.abs(field.at(x + dx * 4, z + dz * 4) - y) / 4
+        // Footpaths may be steeper. Nothing on wheels goes there.
+        const limit = width < 2 ? 0.4 : 0.17
+        assert.ok(grade < limit, `${(grade * 100).toFixed(0)} % at ${x}, ${z}`)
+        const side = width / 2 - 0.2
+        const tilt = field.at(x + dz * side, z - dx * side) - field.at(x - dz * side, z + dx * side)
+        // A lane leans with the street where it crosses it.
+        const joins = width === 3 && Math.abs(x - street(z)) < 5
+        if (width >= 2 && !joins) assert.ok(Math.abs(tilt) < 0.35, `leans ${tilt} m at ${x}, ${z}`)
+        if (width === 4 && field.at(x, z, field.rail) < 2) {
+          crossed++
+          assert.ok(Math.abs(y - 19.2) < 0.15, `crosses the line at ${y}`)
+        }
+      }
+    }
+  }
+  assert.ok(crossed > 2, 'the street crosses the double track')
+})
+
 test('about 2,500 trees close the slopes in ecological drifts, clear of the line and the water', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
@@ -417,6 +474,14 @@ test('about 2,500 trees close the slopes in ecological drifts, clear of the line
     assert.ok(Math.abs(share(kind) - target) < 0.03, `${kind} ${share(kind)}`)
   assert.ok(layout.pieces.filter((p) => p.kind === 'laurel').length > 300)
   assert.ok(layout.pieces.filter((p) => p.kind === 'outcrop').length > 40)
+  // The steep hills climb in cliffs with benches between them, and the benches carry trees.
+  const ledge = layout.pieces.filter((p) => p.id.startsWith('bench-') && p.kind !== 'laurel')
+  assert.ok(ledge.length > 100, `${ledge.length} trees on the benches`)
+  for (const p of ledge) assert.ok(field.slope(p.x, p.z) < 1.05, `${p.id} stands on a cliff`)
+  let sheer = 0
+  for (let x = 170; x < 298; x += 2)
+    for (let z = -208; z < 20; z += 2) if (field.slope(x, z) > 1.7) sheer++
+  assert.ok(sheer > 400, `${sheer} cells of cliff on the eastern hill`)
   // Drifts: a tree's nearest neighbours share its species far more often than chance would give.
   let same = 0
   for (const a of trees) {

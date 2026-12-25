@@ -31,7 +31,7 @@ import {
   THROWS,
 } from '../src/stock/cab.ts'
 import { VehicleModel } from '../src/stock/index.ts'
-import { stockFile } from './fixtures/glb.ts'
+import { bundledFile, stockFile } from './fixtures/glb.ts'
 import { standin } from './fixtures/rig.ts'
 
 type Controls = Pick<Train, 'direction' | 'speed' | 'throttle' | 'brake' | 'lights'>
@@ -379,7 +379,7 @@ test('the American dials and lining glow through their own colours, and the Swis
       near(dial.emissiveIntensity, panelGlow(1))
       // A black dial under cream figures stays black only if the paint colours its glow.
       const { fragmentShader, uniforms } = compile(dial)
-      assert.match(fragmentShader, /totalEmissiveRadiance\*=mix\(vec3\(1\.\),vColor\.rgb,through\)/)
+      assert.match(fragmentShader, /if\(through==1\.\)totalEmissiveRadiance\*=vColor\.rgb/)
       assert.equal(uniforms.through.value, 1)
       assert.equal(uniforms.firelight.value.r, 0, 'the fire lights the paint, not the dials')
     }
@@ -455,19 +455,28 @@ test('the American stock adds one patched program for each set of maps, and the 
   const programs = new Map<string, Set<string>>()
   const kinds = ['northern', 'northerntender', 'widecab', 'daycoach', 'observation', 'hopper']
   for (const kind of kinds as Vehicle[]) {
-    const car = new VehicleModel(kind, await stockFile(`${kind}.glb`))
+    const car = new VehicleModel(kind, await bundledFile(`${kind}.glb`))
+    car.graft(await bundledFile(`${kind}-detail.glb`))
     car.root.traverse((item) => {
-      if (!(item instanceof Mesh) || item.material.name.endsWith('Glass')) return
-      const { map, normalMap, emissiveMap } = item.material as MeshStandardMaterial
-      const maps = `${!!map} ${!!normalMap} ${emissiveMap?.channel}`
+      if (!(item instanceof Mesh)) return
+      const { map, normalMap, emissiveMap, transparent } = item.material as MeshStandardMaterial
+      const maps = `${transparent} ${!!map} ${!!normalMap} ${emissiveMap?.channel}`
       const patches = programs.get(maps) ?? new Set()
       programs.set(maps, patches.add(item.material.customProgramCacheKey()))
+      // The shadow never tells two finishes apart either.
+      programs.set('shadow', new Set([item.customDepthMaterial?.customProgramCacheKey() ?? '']))
     })
     car.dispose()
   }
-  const counts = [...programs.values()].map((patches) => patches.size)
-  // Only plainly mapped paint needs both: the engine's by its fire, and the cars' without one.
-  assert.deepEqual(counts.sort(), [1, 1, 1, 1, 2])
+  // Glass, paint, paint with relief, the coaches' lit lining, and one shadow for them all.
+  assert.deepEqual([...programs.keys()].sort(), [
+    'false true false 1',
+    'false true false undefined',
+    'false true true undefined',
+    'shadow',
+    'true false false undefined',
+  ])
+  for (const [maps, patches] of programs) assert.equal(patches.size, 1, maps)
   const swiss = new VehicleModel('electric', await stockFile('electric.glb'))
   swiss.root.traverse((item) => {
     if (!(item instanceof Mesh) || item.material.name === 'Chassis') return

@@ -1,4 +1,12 @@
-import { Group, LOD, Mesh, type MeshStandardMaterial, type Texture } from 'three'
+import {
+  Group,
+  InterleavedBuffer,
+  InterleavedBufferAttribute,
+  LOD,
+  Mesh,
+  type MeshStandardMaterial,
+  type Texture,
+} from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { VillagePlacement } from '../index.ts'
 import { halfTurn, lettering, Paints, rightAngle, sides, Workshop } from '../workshop.ts'
@@ -149,11 +157,26 @@ function release(root: Group) {
 type Source = { ready: Promise<Group>; users: number }
 const sources = new WeakMap<GLTFLoader, Source>()
 
+/**
+ * The file pads its vertex colours with an alpha that is always one. Reading only the colour
+ * lets the tipple draw with the village's own shader programs.
+ */
+function opaque(scene: Group) {
+  scene.traverse((item) => {
+    if (!(item instanceof Mesh)) return
+    const { color } = item.geometry.attributes
+    if (color?.itemSize !== 4 || color instanceof InterleavedBufferAttribute) return
+    const rows = new InterleavedBuffer(color.array, 4)
+    item.geometry.setAttribute('color', new InterleavedBufferAttribute(rows, 3, 0, color.normalized))
+  })
+  return scene
+}
+
 function loadTipple(loader: GLTFLoader) {
   let source = sources.get(loader)
   if (!source) {
     const url = `${import.meta.env?.BASE_URL ?? './'}village/tipple.glb`
-    const ready = loader.loadAsync(url).then(({ scene }) => scene)
+    const ready = loader.loadAsync(url).then(({ scene }) => opaque(scene))
     source = { ready, users: 0 }
     sources.set(loader, source)
     ready.catch(() => sources.delete(loader))

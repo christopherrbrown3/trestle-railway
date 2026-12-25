@@ -3,20 +3,15 @@ import {
   type BufferGeometry,
   type Camera,
   Color,
-  DataTexture,
-  DataUtils,
   Frustum,
   Group,
-  HalfFloatType,
   InstancedMesh,
-  LinearFilter,
   LOD,
   MathUtils,
   Matrix4,
   Mesh,
   type MeshStandardMaterial,
   Quaternion,
-  RGBAFormat,
   ShaderChunk,
   Sphere,
   Sprite,
@@ -25,6 +20,7 @@ import {
   Vector3,
 } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { FLARE, soft } from '../../stock/soft.ts'
 import type { VillagePlacement } from '../index.ts'
 import { Paints, Workshop } from '../workshop.ts'
 import { crossbuck } from './crossbuck.ts'
@@ -86,16 +82,22 @@ const glsl = ({ r, g, b }: Color) => `vec3(${[r, g, b].map((x) => x.toFixed(3))}
  * sight of the tank's work lamp at `lampAt`, whose light is worked out here for each pixel. On a
  * lamp the vertex colour is data: light by day, light by night and the grey of the unlit glass.
  * The instance colour is the shade of the paint, with 2 more in red where the signal shows
- * approach.
+ * approach. `lampLit` is how much of the lamp's light is worked out here, none where the film
+ * lays it over the picture (src/view/lamplight.ts).
  */
-export function weathered(source: MeshStandardMaterial, night: Clock, lampAt: { value: Vector3 }) {
+export function weathered(
+  source: MeshStandardMaterial,
+  night: Clock,
+  lampAt: { value: Vector3 },
+  lampLit: Clock = night,
+) {
   const m = source.clone()
   m.metalnessMap = null
   m.onBeforeCompile = (s: Shader) => {
     readInside(s)
-    Object.assign(s.uniforms, { lampNight: night, lampAt })
+    Object.assign(s.uniforms, { lampNight: night, lampLit, lampAt })
     s.vertexShader = `
-      uniform float lampNight;
+      uniform float lampNight, lampLit;
       uniform vec3 lampAt;
       centroid varying vec4 vLamp;
       ${s.vertexShader}`.replace(
@@ -119,7 +121,7 @@ export function weathered(source: MeshStandardMaterial, night: Clock, lampAt: { 
         vLamp = vec4(mix(vec3(1.), aspect, kind - 2.) * (5.5 * mix(color.r, color.g, lampNight)), 2.);
       } else {
         vColor = vec4(color.rgb * mix(vec3(1.), own, kind), 1.);
-        vLamp = vec4(mat3(modelViewMatrix) * toLamp, (code - 64. * kind) / 63. * lampNight);
+        vLamp = vec4(mat3(modelViewMatrix) * toLamp, (code - 64. * kind) / 63. * lampLit);
       }
       `,
     )
@@ -166,26 +168,6 @@ const lamps: Record<string, { width: Pair; open: Pair; light?: Color }> = {
   SignalLower: { width: [0.95, 2], open: [0.45, 0.95], light: new Color(0.75, 0.05, 0.02) },
 }
 
-/**
- * A tight core and a faint wide skirt, as a lamp looks through night air and a lens. The fall is
- * in the colour, not the alpha, so it looks alike with and without the film's light buffer.
- */
-function flare() {
-  const size = 64
-  const texels = new Uint16Array(size * size * 4).fill(DataUtils.toHalfFloat(1))
-  for (let i = 0; i < size * size; i++) {
-    const x = ((i % size) + 0.5) / size - 0.5
-    const y = (Math.floor(i / size) + 0.5) / size - 0.5
-    const near = Math.max(0, 1 - 2 * Math.hypot(x, y))
-    texels.fill(DataUtils.toHalfFloat(near ** 6 + 0.1 * near ** 2), 4 * i, 4 * i + 3)
-  }
-  const map = new DataTexture(texels, size, size, RGBAFormat, HalfFloatType)
-  map.magFilter = LinearFilter
-  map.minFilter = LinearFilter
-  map.needsUpdate = true
-  return map
-}
-
 type Halo = { sprite: Sprite; at: Vector3; aim: Vector3; scale: number; width: Pair; open: Pair }
 
 /**
@@ -196,26 +178,30 @@ function hang(scene: Group, items: Item[]) {
   const group = new Group()
   group.name = 'Trackside halos'
   const list: Halo[] = []
-  const map = flare()
   for (const { kind, matrix, aspect } of items) {
     for (const mark of scene.getObjectByName(models[kind].pivot)?.children ?? []) {
       const lamp = lamps[mark.name]
       if (!lamp) continue
       const sprite = new Sprite(
         new SpriteMaterial({
-          map,
-          color: lamp.light ?? aspect.clone().multiplyScalar(0.5),
+          map: soft('flare'),
+          color: (lamp.light ?? aspect).clone().multiplyScalar(lamp.light ? FLARE : FLARE / 2),
           transparent: true,
           blending: AdditiveBlending,
           depthWrite: false,
           toneMapped: false,
         }),
       )
+      sprite.name = mark.name
       sprite.visible = false
       group.add(sprite)
+      const at = mark.position.clone().applyMatrix4(matrix)
+      // Where the lamp hangs, for the light it throws around it (src/view/lamplight.ts). The halo
+      // itself moves toward every camera.
+      sprite.userData.lamp = at
       list.push({
         sprite,
-        at: mark.position.clone().applyMatrix4(matrix),
+        at,
         aim: new Vector3(0, 0, 1).applyQuaternion(mark.quaternion).transformDirection(matrix),
         scale: matrix.getMaxScaleOnAxis(),
         width: lamp.width,
@@ -244,7 +230,6 @@ function hang(scene: Group, items: Item[]) {
     },
     dispose() {
       group.removeFromParent()
-      map.dispose()
       for (const { sprite } of list) sprite.material.dispose()
     },
   }
@@ -378,6 +363,7 @@ export function mountTrackside(
 
   const source = acquire(loader)
   const night = { value: 0 }
+  const lit = { value: 0 }
   const lampAt = { value: new Vector3() }
   const lod = new LOD()
   lod.name = 'Trackside'
@@ -396,7 +382,7 @@ export function mountTrackside(
   const stock = (scene: Group, level: Level) => {
     for (const kind of new Set(items.map((item) => item.kind))) {
       const mesh = part(scene, kind, level)
-      finish ??= weathered(mesh.material, night, lampAt)
+      finish ??= weathered(mesh.material, night, lampAt, lit)
       const count = items.filter((item) => item.kind === kind).length
       const copies = new InstancedMesh(mesh.geometry, finish, count)
       copies.name = `${models[kind].pivot}_Satin_${level}`
@@ -544,8 +530,9 @@ export function mountTrackside(
 
   return {
     ready,
-    setNight(blend: number) {
+    setNight(blend: number, painted = true) {
       night.value = lampLight(blend)
+      lit.value = painted ? night.value : 0
     },
     /** Once a picture: the height of the drawing buffer, and whether close detail is allowed. */
     setDetail(height: number, full: boolean) {
