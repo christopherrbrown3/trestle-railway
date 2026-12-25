@@ -25,4 +25,3 @@ node tools/woodland/pack.mjs --fresh
 ```
 
 Run both twice and compare the printed SHA-256 values. To work on one part, name it after `--`: `sprays`, `boughs`, `canopy`, `bark`, `stone` or a plant such as `oak1` for its far views, or `meshes` for the meshes alone. Raw sheets and models stay in `output/woodland/`.
-
