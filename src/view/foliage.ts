@@ -1,13 +1,16 @@
 import {
+  CustomBlending,
   DoubleSide,
   FrontSide,
   type IUniform,
   MeshDepthMaterial,
   MeshLambertMaterial,
+  OneFactor,
   ShaderChunk,
   type Texture,
   Vector3,
   Vector4,
+  ZeroFactor,
 } from 'three'
 import { beside, patch, type Sheet, type View } from './kit.ts'
 
@@ -241,6 +244,26 @@ const CARD = /* glsl */ `
 `
 
 /**
+ * Leaf alpha chooses which samples to cover. Replace their colour but keep the opaque alpha
+ * the film cleared them to. The sky draws last and marks stars in that channel. Writing leaf
+ * coverage there too would turn every soft edge into a string of stars at night.
+ */
+function foliage(map: Texture, name: string) {
+  return new MeshLambertMaterial({
+    name,
+    map,
+    side: DoubleSide,
+    alphaTest: 0.5,
+    alphaToCoverage: true,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: ZeroFactor,
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneFactor,
+  })
+}
+
+/**
  * The leaves of near trees, a card for each spray, or whole middle trees, a card for each bough
  * and their limbs in the same mesh. `contrast` gives back what the size of the cards takes, and
  * `spread` makes them larger than they grew, to close the gaps a tree of few cards would show.
@@ -252,9 +275,7 @@ export function leaves(
   contrast: number,
   spread: number,
 ) {
-  const mat = new MeshLambertMaterial({ map: sheet.map, side: DoubleSide, alphaTest: 0.5 })
-  mat.alphaToCoverage = true
-  mat.name = name
+  const mat = foliage(sheet.map, name)
   mat.customProgramCacheKey = () => 'woods-leaves'
   mat.onBeforeCompile = (s: Shader) => {
     Object.assign(s.uniforms, gaze, {
@@ -589,9 +610,7 @@ export function pictures({ map, places }: Sheet, kinds: readonly View[], plants:
     frames: { value: kinds.map((k) => k.frame) },
     reliefs: { value: kinds.map((k) => k.relief) },
   }
-  const colour = new MeshLambertMaterial({ map, side: DoubleSide, alphaTest: 0.5 })
-  colour.alphaToCoverage = true
-  colour.name = 'picture'
+  const colour = foliage(map, 'picture')
   colour.customProgramCacheKey = () => `woods-picture-${n}`
   colour.onBeforeCompile = (s: Shader) => {
     Object.assign(s.uniforms, uniforms)

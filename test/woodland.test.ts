@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  CustomBlending,
   type InstancedBufferGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
+  OneFactor,
   PerspectiveCamera,
   Texture,
   Vector3,
+  ZeroFactor,
 } from 'three'
 import { placePiece, SCENERY } from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/index.ts'
@@ -371,6 +374,26 @@ test('trees near the camera are drawn whole, further ones with boughs, and the r
     await settle()
   }
   assert.deepEqual(phone.asked, ['woodland.glb'])
+})
+
+test('only the sky writes starlight into the film, even at a half-covered leaf edge', async () => {
+  const woods = woodland(ground, wood(3), woodsLoader().loader, grain)
+  await woods.ready
+  look(woods, [0, 8, 20], [0, 8, 0], ALLOWANCES.studio)
+  await settle()
+  look(woods, [0, 8, 20], [0, 8, 0], ALLOWANCES.studio)
+  const levels = new Set<string>()
+  for (const mesh of woods.root.children) {
+    if (!(mesh instanceof Mesh) || !mesh.material.alphaToCoverage) continue
+    const m = mesh.material
+    levels.add(m.name)
+    assert.equal(m.blending, CustomBlending)
+    // Replace the colour on each covered sample and keep the opaque background alpha.
+    assert.deepEqual([m.blendSrc, m.blendDst], [OneFactor, ZeroFactor])
+    assert.deepEqual([m.blendSrcAlpha, m.blendDstAlpha], [ZeroFactor, OneFactor])
+    assert.ok(mesh.renderOrder < 0)
+  }
+  assert.deepEqual(levels, new Set(['sprays', 'boughs', 'picture']))
 })
 
 test('a young tree lets go of its boughs as soon as its picture is sharp, a shrub twice as far out', async () => {
