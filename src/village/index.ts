@@ -1,4 +1,4 @@
-import { Group } from 'three'
+import { type BufferGeometry, Group } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { camphouse } from './appalachian/camphouse.ts'
 import { chapel } from './appalachian/chapel.ts'
@@ -15,7 +15,7 @@ import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
 import { platform, station } from './station.ts'
 import { van } from './van.ts'
-import { Paints, Workshop } from './workshop.ts'
+import { blockShadow, Paints, Workshop } from './workshop.ts'
 
 const models = {
   van,
@@ -113,7 +113,11 @@ export const villageFootprints = {
 
 // Retain only occupied blocks. Neighbourhoods unchanged across overlapping
 // loads share their buffers, while each village keeps its own night controls.
-type Block = { batch: ReturnType<Workshop['finish']>; users: number }
+type Block = {
+  batch: ReturnType<Workshop['finish']>
+  shadow?: BufferGeometry | null
+  users: number
+}
 const built = new Map<string, Block>()
 
 // A tipple or trackside model file that has not arrived by now is given up on, so a stalled
@@ -135,6 +139,7 @@ export function createVillage(
   winter = false,
   loader: GLTFLoader | null = null,
   grace = TIPPLE_GRACE,
+  batchShadows = false,
 ) {
   const root = new Group()
   root.name = winter ? 'Wintertal' : 'Lichtensee'
@@ -191,7 +196,8 @@ export function createVillage(
     }
     entry.users++
     occupied.set(key, entry)
-    b.mount(root, paints, entry.batch)
+    if (batchShadows && entry.shadow === undefined) entry.shadow = blockShadow(entry.batch)
+    b.mount(root, paints, entry.batch, batchShadows ? (entry.shadow ?? undefined) : undefined)
   }
   const plant = loader && tipples.length ? mountTipples(root, tipples, loader) : undefined
   if (plant) paints.pending.push(within(plant.ready, grace))
@@ -222,6 +228,7 @@ export function createVillage(
         if (--entry.users === 0) {
           built.delete(key)
           for (const geo of entry.batch.values()) geo.dispose()
+          entry.shadow?.dispose()
         }
       }
       occupied.clear()

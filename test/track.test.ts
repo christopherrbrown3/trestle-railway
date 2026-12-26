@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Box3, type InstancedMesh, Matrix4, type Mesh, Raycaster, Texture, Vector3 } from 'three'
+import {
+  Box3,
+  type InstancedMesh,
+  Matrix4,
+  type Mesh,
+  PerspectiveCamera,
+  Raycaster,
+  Texture,
+  Vector3,
+} from 'three'
 import { addRailTemplate } from '../src/build/rail-tools.ts'
 import { GAUGES, type Gauge, RailGraph, type Structure } from '../src/rail/index.ts'
 import { structures } from '../src/view/engineering.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { buildRail } from '../src/view/track.ts'
+import { TrackDetail } from '../src/view/track-detail.ts'
 import { Field } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Landscape } from '../src/world/types.ts'
@@ -21,6 +31,54 @@ const maps = {
   'rock-n': new Texture(),
 } as Maps
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-5, `${a} ≈ ${b}`)
+
+test('track hardware keeps visible runs and restores them after a camera turn', () => {
+  const layout = emptyLayout()
+  layout.land = 'appalachian'
+  layout.gauge = 'standard'
+  addRailTemplate(layout, 'oval')
+  const graph = new RailGraph(layout.network)
+  const rails = buildRail(new Field(layout, graph), graph, maps)
+  rails.updateMatrixWorld(true)
+  const spikes = rails.getObjectByName('Spike heads') as InstancedMesh
+  const detail = spikes.parent
+  assert.ok(detail instanceof TrackDetail)
+  const total = spikes.count
+  const matrices = spikes.instanceMatrix.array.slice()
+  const shades = spikes.instanceColor?.array.slice()
+  const camera = new PerspectiveCamera(35, 1, 0.1, 2000)
+  camera.position.set(0, 250, 250)
+  camera.lookAt(0, 300, 500)
+  camera.updateMatrixWorld(true)
+  detail.update(camera)
+  assert.equal(spikes.count, 0)
+
+  const first = new Matrix4()
+  spikes.getMatrixAt(0, first)
+  const aim = new Vector3().setFromMatrixPosition(first)
+  camera.position.copy(aim).add(new Vector3(0, 12, 1))
+  camera.lookAt(aim)
+  camera.updateMatrixWorld(true)
+  detail.update(camera)
+  const near = spikes.count
+  assert.ok(near > 0 && near < total, `${near} of ${total} spikes are in the close view`)
+  const drawn = spikes.instanceMatrix.array.slice(0, near * 16)
+
+  camera.position.set(0, 1500, 0)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld(true)
+  detail.update(camera)
+  assert.equal(spikes.count, total)
+  assert.deepEqual(spikes.instanceMatrix.array, matrices)
+  assert.deepEqual(spikes.instanceColor?.array, shades)
+
+  camera.position.copy(aim).add(new Vector3(0, 12, 1))
+  camera.lookAt(aim)
+  camera.updateMatrixWorld(true)
+  detail.update(camera)
+  assert.equal(spikes.count, near)
+  assert.deepEqual(spikes.instanceMatrix.array.slice(0, near * 16), drawn)
+})
 function line(gauge: Gauge, structure: Structure = 'ground', land: Landscape = 'plain') {
   const layout = emptyLayout()
   layout.gauge = gauge

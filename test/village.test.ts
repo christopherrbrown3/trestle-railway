@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { Box3, Group, type Material, Mesh, MeshStandardMaterial, type Texture, Vector3 } from 'three'
+import {
+  Box3,
+  Group,
+  type Material,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  type Texture,
+  Vector3,
+} from 'three'
 import { RailGraph } from '../src/rail/index.ts'
+import { SHADOWS } from '../src/view/silhouettes.ts'
 import {
   createVillage,
   type VillageKind,
@@ -18,6 +28,35 @@ const at = (kind: VillageKind, x = 0): VillagePlacement => ({ kind, x, y: 0, z: 
 const meshes = (root: Group) => root.children.filter((child) => child instanceof Mesh)
 const near = (value: number, expected: number) =>
   assert.ok(Math.abs(value - expected) < 0.0001, `${value} ≈ ${expected}`)
+
+test('Appalachian villages share an opaque shadow mesh per block until the last table leaves', () => {
+  const placements = [at('depot'), at('store', 32)]
+  const plain = createVillage(placements)
+  const a = createVillage(placements, false, null, undefined, true)
+  const b = createVillage(placements, false, null, undefined, true)
+  const [caster] = meshes(a.root).filter((mesh) => mesh.castShadow)
+  assert.equal(meshes(a.root).filter((mesh) => mesh.castShadow).length, 1)
+  assert.equal(caster.layers.mask, 1 << SHADOWS)
+  assert.equal(caster.layers.test(new PerspectiveCamera().layers), false)
+  const casters = meshes(plain.root).filter((mesh) => mesh.castShadow)
+  assert.ok(casters.length > 1)
+  const positions = (mesh: Mesh) => {
+    const { index } = mesh.geometry
+    assert.ok(index)
+    const points = mesh.geometry.getAttribute('position')
+    return Array.from(index.array, (i) => [points.getX(i), points.getY(i), points.getZ(i)])
+  }
+  assert.deepEqual(positions(caster), casters.flatMap(positions))
+  assert.equal(meshes(b.root).find((mesh) => mesh.castShadow)?.geometry, caster.geometry)
+  let freed = 0
+  caster.geometry.addEventListener('dispose', () => freed++)
+  a.dispose()
+  assert.equal(freed, 0)
+  b.dispose()
+  assert.equal(freed, 0, 'the same block is still in use on an ordinary table')
+  plain.dispose()
+  assert.equal(freed, 1)
+})
 
 function checkEnvelopes(winter: boolean) {
   const normal = new Vector3()
