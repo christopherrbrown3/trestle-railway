@@ -58,6 +58,8 @@ export function blockShadow(batch: ReadonlyMap<Finish, BufferGeometry>) {
       faces.push(
         new BufferGeometry()
           .setAttribute('position', geometry.getAttribute('position'))
+          // Keep the stock depth program used by the original village meshes.
+          .setAttribute('normal', geometry.getAttribute('normal'))
           .setIndex(geometry.index),
       )
   return faces.length > 1 ? mergeGeometries(faces) : null
