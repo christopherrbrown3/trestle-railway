@@ -649,6 +649,11 @@ export class VehicleModel {
     return this.meshes.middle.length > 0 || this.meshes.far.length > 0
   }
 
+  /** The packed model already has one shadow draw, driven by the same pivots as the paint. */
+  get bundledShadows() {
+    return this.rigs.size > 0
+  }
+
   /** The level this car draws now. */
   get level(): Level {
     return this.shown ?? this.resolve(this.wanted)

@@ -27,7 +27,9 @@ import {
   Vector4,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { soft } from '../stock/soft.ts'
+import { SHADOWS } from '../view/silhouettes.ts'
 
 export type Point = [number, number, number]
 export type Patch = [number, number, number, number]
@@ -39,6 +41,29 @@ export const brass = 0xcaa86b
 export const oak = 0x86543b
 export const dark = 0x513c32
 export const bone = 0xe8dcc0
+
+const casts = (key: Finish) =>
+  key !== 'shadow' &&
+  key !== 'glow' &&
+  key !== 'bulb' &&
+  key !== 'glass' &&
+  key !== 'panes' &&
+  key !== 'prints'
+
+/** The opaque faces of a neighbourhood share one draw in the sun's depth map. */
+export function blockShadow(batch: ReadonlyMap<Finish, BufferGeometry>) {
+  const faces = []
+  for (const [finish, geometry] of batch)
+    if (casts(finish))
+      faces.push(
+        new BufferGeometry()
+          .setAttribute('position', geometry.getAttribute('position'))
+          // Keep the stock depth program used by the original village meshes.
+          .setAttribute('normal', geometry.getAttribute('normal'))
+          .setIndex(geometry.index),
+      )
+  return faces.length > 1 ? mergeGeometries(faces) : null
+}
 
 // Width and height of a repeating sample in metres. Named prints and windows use atlas UVs.
 const period = {
@@ -191,6 +216,7 @@ function acquire(name: string) {
 
 export class Paints {
   materials = new Map<Finish, MeshStandardMaterial | MeshBasicMaterial>()
+  shadow?: MeshBasicMaterial
   private samples = new Map<string, Print>()
   pending: Promise<void>[] = []
 
@@ -307,6 +333,7 @@ export class Paints {
   }
 
   dispose() {
+    this.shadow?.dispose()
     for (const m of this.materials.values()) m.dispose()
     for (const [name, sample] of this.samples) {
       if (--sample.users === 0) {
@@ -754,16 +781,23 @@ export class Workshop {
     this.bins.clear()
     return batch
   }
-  mount(group: Group, paints: Paints, batch: Map<Finish, BufferGeometry>) {
+  mount(group: Group, paints: Paints, batch: Map<Finish, BufferGeometry>, shadow?: BufferGeometry) {
     for (const [key, geometry] of batch) {
       const mesh = new Mesh(geometry, paints.material(key, this.winter))
       mesh.name = mesh.material.name
       const decal = key === 'shadow' || key === 'glow'
       if (decal) mesh.renderOrder = key === 'shadow' ? 2 : 3
-      mesh.castShadow =
-        !decal && key !== 'bulb' && key !== 'glass' && key !== 'panes' && key !== 'prints'
+      mesh.castShadow = !shadow && casts(key)
       mesh.receiveShadow = !decal
       group.add(mesh)
+    }
+    if (shadow) {
+      paints.shadow ??= new MeshBasicMaterial()
+      const caster = new Mesh(shadow, paints.shadow)
+      caster.name = 'Village block shadow'
+      caster.layers.set(SHADOWS)
+      caster.castShadow = true
+      group.add(caster)
     }
   }
 }

@@ -69,7 +69,7 @@ test('switching between Alpine and Appalachian land swaps the backdrop and sun p
   sky.setLand('appalachian')
   const ridged = backdrop(scene)
   assert.notEqual(ridged, alps)
-  assert.ok(ridged.uniforms.ridges && !ridged.uniforms.atlas)
+  assert.equal(ridged.uniforms.panorama.value, scene.environment)
   assert.notEqual(scene.environment, maps.alps)
   assert.ok(sky.elevation >= 8 && sky.elevation <= 12, `sun ${sky.elevation}° up at golden hour`)
   assert.notDeepEqual(sky.direction.toArray(), alpine.toArray())
@@ -116,6 +116,29 @@ test('Alpine light is exactly as it was before Appalachian land existed', () => 
   sky.dispose()
 })
 
+test('changing land releases inactive sky uploads and retains the same source for a return', () => {
+  const scene = new Scene()
+  const local = { ...maps, alps: new Texture() }
+  const sky = new Sky(scene, local, renderer)
+  let alpine = 0,
+    ridge = 0
+  local.alps.addEventListener('dispose', () => alpine++)
+  sky.setLand('appalachian')
+  const panorama = scene.environment
+  assert.ok(panorama)
+  panorama.addEventListener('dispose', () => ridge++)
+  assert.equal(alpine, 1)
+  sky.setLand('appalachian')
+  assert.equal(ridge, 0)
+  sky.setLand('winter')
+  assert.equal(scene.environment, local.alps)
+  assert.equal(ridge, 1)
+  sky.setLand('appalachian')
+  assert.equal(scene.environment, panorama)
+  assert.equal(alpine, 2)
+  sky.dispose()
+})
+
 test('Appalachian light is warm and low at the opening and dark at night without moonlight', () => {
   const scene = new Scene()
   const sky = new Sky(scene, maps, renderer)
@@ -143,13 +166,24 @@ test('four ridges stand 1.5 to 5 degrees above the horizon, paler and higher wit
   for (let k = 1; k < 4; k++) assert.ok(means[k] > means[k - 1], `ridge ${k} stands behind`)
   // Each farther ridge still shows above the one in front somewhere round the horizon.
   for (let k = 1; k < 4; k++) assert.ok(crests[k].some((h, i) => h > crests[k - 1][i] + 0.2))
-  const sky = ridgePanorama(crests, 64)
+  const width = 128
+  const sky = ridgePanorama(crests, width)
   const data = sky.image.data as Uint8Array
   const at = (u: number, v: number) => {
-    const o = (Math.floor(v * 32) * 64 + Math.floor(u * 64)) * 4
+    const o = (Math.floor(v * (width / 2)) * width + Math.floor(u * width)) * 4
     return data[o] + data[o + 1] + data[o + 2]
   }
   assert.ok(at(0.5, 0.95) > at(0.5, 0.05), 'sky above, dark earth below')
+  // Each strip has a copy of its neighbours at the ends, including the azimuth seam.
+  const span = width - 2
+  const rows = Math.ceil(crests[0].length / span)
+  for (const [k, crest] of crests.entries()) {
+    for (let row = 0; row < rows; row++)
+      for (let x = 0; x < width; x++) {
+        const sample = crest[(row * span + x - 1 + crest.length) % crest.length]
+        assert.equal(data[((k * rows + row) * width + x) * 4 + 3], Math.round((sample / 6) * 255))
+      }
+  }
 })
 
 test('the gallery cabinet stands under each board, whatever its size', () => {

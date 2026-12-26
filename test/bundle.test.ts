@@ -19,6 +19,7 @@ import { MAX_PARTS } from '../src/stock/finish.ts'
 import { LEVELS, type Level, VehicleModel, warpZ } from '../src/stock/index.ts'
 import { shareMaps } from '../src/stock/loader.ts'
 import { soft } from '../src/stock/soft.ts'
+import { Silhouettes } from '../src/view/silhouettes.ts'
 import { bundledFile, readStock, stockFile } from './fixtures/glb.ts'
 
 // The American stock draws each finish of a car once, and its shadow once. The merged car must
@@ -223,6 +224,25 @@ test('one draw casts the shadow of everything a car shows, and nothing it hides'
       }
     car.dispose()
   }
+})
+
+test('the Appalachian shadow pass leaves packed cars on their own rigged caster', async () => {
+  const packed = new VehicleModel('hopper', await bundledFile('hopper.glb'))
+  const legacy = new VehicleModel('coach', await stockFile('coach.glb'))
+  const silhouettes = new Silhouettes([packed, legacy])
+  silhouettes.follow()
+  assert.deepEqual(
+    silhouettes.root.children.map(({ name }) => name),
+    ['Shadow of coach'],
+  )
+  const casters = packed.body.children.filter(
+    (item) => item instanceof Bundle && item.visible && item.castShadow,
+  )
+  assert.equal(casters.length, 1)
+  assert.ok(casters[0] instanceof Bundle && casters[0].customDepthMaterial)
+  silhouettes.dispose()
+  packed.dispose()
+  legacy.dispose()
 })
 
 test('two cars of one model share their geometry and pose their parts apart', async () => {

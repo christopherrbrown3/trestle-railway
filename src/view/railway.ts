@@ -161,12 +161,13 @@ class Table {
         kind: p.kind as VillageKind,
         y: surfaceY(this.field, p),
       }))
-    this.addresses = JSON.stringify([winter, buildings])
+    const appalachian = layout.land === 'appalachian'
+    this.addresses = JSON.stringify([winter, appalachian, buildings])
     if (previous?.addresses === this.addresses) {
       this.village = previous.village
     } else {
       // Tipples load B6's model through the shared decoder-ready loader; nothing else uses it.
-      this.village = createVillage(buildings, winter, gltf)
+      this.village = createVillage(buildings, winter, gltf, undefined, appalachian)
       this.root.add(this.village.root)
     }
   }
@@ -364,7 +365,7 @@ export class Railway {
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
       this.sky.setLand(layout.land, candidate.field)
-      this.sky.sun.shadow.camera.layers[candidate.shadows ? 'enable' : 'disable'](SHADOWS)
+      this.sky.sun.shadow.camera.layers[layout.land === 'appalachian' ? 'enable' : 'disable'](SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
         this.lamps.gather(candidate.village.root)

@@ -31,7 +31,7 @@ const look = (page: Page) =>
       sky: {
         land: string
         elevation: number
-        back: { material: { uniforms: Record<string, unknown> } }
+        back: { material: { uniforms: { panorama?: { value: unknown } } } }
       }
     }
     return {
@@ -39,7 +39,7 @@ const look = (page: Page) =>
       land: game.sky.land,
       time: game.time,
       elevation: game.sky.elevation,
-      ridges: 'ridges' in game.sky.back.material.uniforms,
+      ridges: game.sky.back.material.uniforms.panorama?.value === game.scene.environment,
       environment: game.scene.environment?.name ?? '',
     }
   }) as Promise<Look>
