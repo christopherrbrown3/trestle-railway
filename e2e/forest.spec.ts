@@ -1,4 +1,4 @@
-import type { InstancedMesh, Scene } from 'three'
+import type { InstancedBufferGeometry, InstancedMesh, Mesh, Scene } from 'three'
 import { encodeLayout } from '../src/library/index.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -50,20 +50,23 @@ test('plant the autumn forest and place both stone kinds on Appalachian land', a
     await expect.poll(() => page.evaluate(() => window.trestle.editor.session.busy)).toBe(false)
   }
   await frames(page, 2)
-  // A successful edit alone would also pass with the missing stand-ins.
+  // A successful edit alone would also pass with nothing on the board.
   const drawn = await page.evaluate(() => {
     const { scene } = window.trestle.game as unknown as { scene: Scene }
-    const result: string[] = []
+    const stones: string[] = []
+    let plants = 0
     scene.traverseVisible((object) => {
       const mesh = object as InstancedMesh
-      if (mesh.isInstancedMesh && mesh.count && /-(near|middle|far)$/.test(mesh.name))
-        result.push(mesh.name.split('-')[0])
+      if (/^(outcrop|coalpile)\d-(near|far)$/.test(mesh.name) && mesh.count)
+        stones.push(mesh.name.split(/\d/)[0])
+      // Every plant throws a shadow, whatever level the camera sees it at.
+      if (/^woods-shade-(flat|round)$/.test(mesh.name))
+        plants += (mesh as unknown as Mesh<InstancedBufferGeometry>).geometry.instanceCount
     })
-    return result
+    const crowns = scene.getObjectByName('woods-crowns') as InstancedMesh
+    return { plants, crowns: crowns.count, stones: stones.sort() }
   })
-  expect(drawn.map((kind) => (kind === 'rhododendron' ? 'laurel' : kind)).sort()).toEqual(
-    [...kinds].sort(),
-  )
+  expect(drawn).toEqual({ plants: 4, crowns: 4, stones: ['coalpile', 'outcrop'] })
   expect(shaders).toEqual([])
   expect(errors).toEqual([])
 })

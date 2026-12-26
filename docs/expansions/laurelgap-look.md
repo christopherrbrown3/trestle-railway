@@ -278,16 +278,18 @@ Today's forest is 220 triangles for each broadleaf crown, 304 for each conifer a
 
 Procedural TypeScript can reach the bar for fourteen of the fifteen kit pieces and for both trestles, provided the rules below are followed. For the trees, outcrops, laurel and signal, the existing generators fail the bar, and the K PR must write a new generator rather than retint or rescale today's. The coal tipple should be built in Blender.
 
+K1 wrote that generator, and on Laurel Gap the owner turned its trees down. On 22 December 2026 the owner decided that whatever is an object is modelled in Blender, so K1b replaced K1's trees, laurel, outcrops and coal pile. Their rows below say what is there now.
+
 "Procedural" costs are on top of work the plan already schedules. Bytes are download size. Triangles are per placed instance, before the shadow pass. A1's detail budgets take precedence where they differ.
 
 | Piece | Build | Why | Cost |
 | --- | --- | --- | --- |
-| `oak` | Procedural, new crown generator (K1) | Instanced in thousands, so it must cost no bytes and vary by seed. Today's card clusters fail (`birch-close.jpg`). A skeleton of trunk and limbs, with leaf clumps at the limb tips, gives structure and sky holes | No bytes (leaf atlas painted on a canvas at startup). At most 450 triangles on average, with structure coming from placement rather than count. About 3 draw calls per species |
-| `maple` | Procedural, new crown generator (K1) | As oak. Dense oval crown, palmate leaf atlas, red or orange outer leaves over a darker core | As oak |
-| `poplar` | Procedural, new crown generator (K1) | As oak. Tall clear bole with a narrow high crown. Its tulip leaf atlas is the simplest of the three | As oak |
-| `laurel` | Procedural, new shrub generator (K1) | Multi-stem gnarled thickets with leaf whorls at the tips. Must touch the ground, unlike today's shrub. Two variants by seed: laurel and rhododendron | No bytes. At most 300 triangles |
-| `outcrop` | Procedural, new generator (K1) | Sandstone is blocky and bedded, which suits generated geometry: stacked chamfered slabs stepping back at each bed, jittered corners, a planar map per bed, moss and litter on top faces, the base buried. Today's icosahedron boulder fails | No bytes. At most 400 triangles |
-| `coalpile` | Procedural (K1) | A heap with noise, a lumpy normal, `Coal`-like sparkle and a dust skirt on the ground | No bytes. At most 300 triangles |
+| `oak` | **Blender (K1b)** | K1's generator met its triangle count and failed the bar: flat clumps on bare poles. A grown skeleton with every leaf modelled, photographed for the levels further off, gives crowns volume, sky holes and leaves that hold up at a metre | 4.7 MiB for the whole kit. Triangles by quality setting, in section 2.7.7 of the plan |
+| `maple` | **Blender (K1b)** | As oak. Dense oval crown, palmate leaves, red or orange outside and greener within | As oak |
+| `poplar` | **Blender (K1b)** | As oak. Tall clear bole with a narrow high crown and notched tulip leaves | As oak |
+| `laurel` | **Blender (K1b)** | Multi-stem thickets with whorls of leathery leaves at the tips, down to the ground. The seed picks mountain laurel or rhododendron | As oak |
+| `outcrop` | **Blender (K1b)** | K1's stacked slabs read as beige boxes. Three ledges are carved as solid sandstone with beds, open joints, missing blocks and recessed shale, then baked. Every bed has its own length and turns back into the bank at both ends, so no ledge has a straight side. The board's own rock lends them its grain. They turn to face out of the bank and sink into it | 1,700 triangles near, 280 further off |
+| `coalpile` | **Blender (K1b)** | A heap of 3,400 modelled lumps, baked, with a dust skirt on the ground | As the outcrop |
 | `camphouse` | Procedural (K2) | The village kit already proves frame and masonry buildings (`chalet-close.jpg`). Add clapboard, rolled roofing and pier foundations, with paint and porch chosen by seed | Under the plan's 0.22 station equivalents. K2's new maps (brick, clapboard, corrugated iron, signage) total about 0.3–0.6 MiB of WebP at today's 10–160 KiB each |
 | `store` | Procedural (K2) | Two-storey brick or frame company store with a porch and painted signage in the prints atlas | Under 0.45 station equivalents. Shares K2's maps |
 | `chapel` | Procedural (K2) | The Lichtensee church shows the kit can do a white church with a steeple well (`church-close.jpg`). Swap render for clapboard and add lancet windows | Under 0.50 station equivalents. Shares K2's maps |

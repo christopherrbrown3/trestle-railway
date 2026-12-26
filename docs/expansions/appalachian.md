@@ -9,10 +9,10 @@ This is the working contract for [#65](https://github.com/christopherrbrown3/tre
 | D1 | Gauge, and which trains run where | **Any train runs on any layout at full prototype size, and overhang on tight curves is accepted.** Each layout keeps its own track gauge: Laurel Gap is standard, and the Swiss layouts stay metre. Every vehicle's running gear follows the rails of the layout it is on (section 2.5). | owner | Nothing refuses a train for its gauge or overhang. At most a soft note appears. T3, T3b and T7 carry the work. No existing GLB is rebuilt |
 | D2 | Road name and mark | **Ridge & Hollow Railroad, RHRR** (section 6). Railinc's register needs an account and was not checked | owner | Lettering, heralds and numbers in B2–B5 |
 | D3 | Physical phone | **The owner tests Laurel Gap on the owner's own phone before release.** The producer asks for it when Q1 starts, with the checklist in 5.4. Automated runs keep WebKit emulation | owner | Q1 |
-| D4 | Budget for later expansions | Open. This expansion leaves about 2 MiB under the 46 MiB cap, with locally served mesh compression already in the plan (2.7.5). Old West and City will still need per-world loading | — | Nothing now |
+| D4 | Budget for later expansions | Open. The 45 MiB expansion target leaves 1 MiB under the 46 MiB cap, with locally served mesh compression already in the plan (2.7.5). Old West and City will still need per-world loading | — | Nothing now |
 | D5 | Bell control | **A Bell button beside the horn, key N (B stays the brake), shown only when the driven locomotive has a bell.** The horn button reads Whistle for steam | producer | T9 |
 | D6 | Names and release | **Keep the name Laurel Gap. It ships as 2.0.0**, because each expansion bumps the major version. The producer runs Publish Trestle after the playtest | owner | L2, R1 |
-| D7 | Build cap | **Raise the build cap from 28 MiB to 46 MiB.** The expansion stays at or below 44 MiB and 410 KiB of gzipped JavaScript, under the unchanged 480 KiB hard cap. The measured detail budgets (2.7) need those bytes, and today's five GLBs stay untouched. The script limit was 390 KiB until 23 December 2026: 20 KiB more costs a player a fraction of a second, once, and carries the close-ups of rock, plants, river and forest | producer | 2.7, 5.2 |
+| D7 | Build cap | **Raise the build cap from 28 MiB to 46 MiB.** The expansion stays at or below 45 MiB and 415 KiB of gzipped JavaScript, under the unchanged 480 KiB script cap. The close views of rock, plants and river took the script target from 390 to 410 KiB on 23 December 2026. K1b adds 4.66 MiB of Blender assets and about 8 KiB of script for planting, detail levels and lighting. With that measured cost the targets move from 44 to 45 MiB and from 410 to 415 KiB (2.7.5) | producer | 2.7, 5.2 |
 | D9 | Content-Security-Policy | **The page's Content-Security-Policy gains only `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'`, so the meshopt decoder and the BasisU transcoder run from the site's own origin. Nothing loads from anywhere else** | producer | T13 |
 
 ### Why the running gear follows the rails (D1)
@@ -54,6 +54,7 @@ Each pull request is small, focused and linked to #65 as "Part of #65", and only
 | **T12** | Claude | Packing (2.7.5): the raw GLB export from `tools/stock/build.py`, and `tools/stock/pack.mjs`, which writes the two packed files for each vehicle with meshopt compression and KTX2 maps, from pinned devDependencies and no network call at build time | *`tools/stock/pack.mjs`*, the raw-export step in `tools/stock/build.py` | B1. Merges after B1 and before B2, so B2–B5 commit packed files |
 | **T13** | Claude | The runtime level picker and the decoders (2.7.2, 2.7.5): a level per car once a frame after the poses, the bundled meshopt decoder, the BasisU transcoder copied into `public/basis/`, and the Content-Security-Policy change (D9). A test checks that the copies match `node_modules` | the level picker in *`src/stock/levels.ts`*, *`public/basis/`*, the CSP in `index.html`, and its test | T7, T12 |
 | **K1** | Claude | Autumn forest kit: oak, maple, poplar, laurel, outcrop, coal pile (all instanced), autumn tints on Appalachian land. New crown, shrub and outcrop generators, not new tints on today's trees, which fail the bar ([look](laurelgap-look.md#5-pipeline-verdict) section 5). Colour varies inside each crown, foliage has a back-light term and shrubs touch the ground. Expect a larger PR than a retint | `src/view/forest.ts`, own `SCENERY` rows | T1 |
+| **K1b** | Claude | The woods again. The owner turned down K1's code-built trees on Laurel Gap and asked for modelled ones, so the trees, laurel, ledges and coal are made in Blender and drawn at three levels of detail, with a budget for each quality setting (2.7.7). `forest.ts` keeps the Alpine woods | *`tools/woodland/`*, *`public/woodland/`*, *`src/view/{woodland,foliage,planting,stones}.ts`*, `src/view/forest.ts`, `docs/assets.md` row | L1 |
 | **K2** | Claude | Coal town buildings: company house, company store, clapboard church, plus the shared Appalachian village finishes | `src/village/appalachian/{camphouse,store,chapel}.ts`, finishes in `src/village/workshop.ts`, `tools/village/surfaces.mjs`, `public/village/*.webp` (new maps), own footprint and `PIECE_COST` rows, `docs/village.md` | T1 |
 | **K3** | Claude | Depot with canopied platform, and the coal tipple that straddles a siding: the straddle rule, a procedural stand-in tipple, and the cached GLB loader that shows B6's tipple once it lands | `src/village/appalachian/{depot,tipple}.ts`, `restingLift` and the straddle rule in `src/editor/scenery.ts`, own rows | T3, K2 |
 | **K4** | Claude | Trackside details: water tank, signal, crossing sign, mail cart. The signal is a new American searchlight or semaphore model and does not reuse today's colour-light signal | `src/village/appalachian/{tank,signal,crossbuck,mailcart}.ts`, own rows | T1, K2 finishes |
@@ -320,7 +321,7 @@ The byte caps are measured rates with no rounding down. Geometry packs to 13 byt
 
 - **Packing (T12).** Blender exports a raw GLB with PNG maps to `output/stock/raw/<id>.glb`, and `tools/stock/pack.mjs` writes the two packed files into `public/stock`. It uses `EXT_meshopt_compression` and `KHR_mesh_quantization` with float positions, 8-bit normals and colours, and float texture coordinates. Float positions cost 1–4 % more than 16-bit ones and leave every mesh node without a transform, so tests and the warp read vehicle coordinates as they do today. It keeps every named node, marker and material and encodes the maps as above. The suggested tools are glTF Transform with the meshoptimizer encoder, and ktx2-encoder for BasisU. All three are MIT licensed and pinned as devDependencies, so a build makes no network call once they are installed. gltfpack 1.3 and ktx2-encoder 0.6 each gave identical bytes on two runs, so the rule of two matching builds holds.
 - **Decoders (T13), all served from the site's own origin.** The meshopt decoder is bundled, with its WebAssembly inside the module, and decodes on the main thread with no workers. `KTX2Loader` uses the BasisU transcoder (`basis_transcoder.js` and `.wasm`) copied from three 0.187.0 into `public/basis/`, under Apache-2.0. A test checks that the copies match `node_modules`. The transcoder runs in a same-origin worker file, never a `blob:` URL. The Content-Security-Policy gains only `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'` (D9).
-- **Build size.** At the caps the expansion's stock is 6.25 MiB of base files and 18.70 MiB of detail files, 24.95 MiB in all, against the 7.7 MiB planned before A1. The decoders add 0.56 MiB and about 56 KiB of gzipped JavaScript. The build becomes 16.38 + 24.95 + 0.56 + 1.9 for the other expansion assets = 43.8 MiB. So the expansion stays at or below 44 MiB and 410 KiB of gzipped JavaScript, under a 46 MiB cap and the unchanged 480 KiB (D7).
+- **Build size.** The stock allowances total 24.95 MiB (6.25 MiB of base files and 18.70 MiB of detail files). The six American vehicles use 17.4 MiB. The tipple and trackside models use 4.2 MiB, the rock, portal and ground plants 0.6 MiB, and the woods 4.66 MiB (2.7.7). With the scenery, stock, decoders and all other files included, K1b measured 44.63 MiB with 414.45 KiB of gzipped JavaScript. The targets are 45 MiB and 415 KiB, within the hard caps of 46 MiB and 480 KiB (D7).
 - **What a player downloads.** Stock loads only for the vehicles a layout shows. A laptop opening Laurel Gap fetches 6.8 MiB of base files and decoders before its trains draw, then up to 18.7 MiB of detail files in the background. Phones and Economy fetch the 6.8 MiB and never a detail file. meshopt data about halves again if the host gzips `.glb` responses (the Northern measured 1.97 MiB packed and 0.97 MiB gzipped), while KTX2 barely shrinks.
 - **Memory.** With every full level loaded, expect about 40 MB of geometry and 25–40 MiB of maps on the GPU. ETC1S transcodes to 4 or 8 bits a texel and UASTC to 8. Phones hold about 10 MB of geometry and 8 MiB of maps. A 2048² map decoded from PNG would take 21 MiB on its own.
 - **Later expansions (D4).** At this standard, Old West and City would each add about 25 MiB to the build, though not to each player's download. A whole-build cap would pass 80 MiB by the third world. Per-world loading fixes that: a core budget for the app and the Swiss worlds, a budget for each world's own files, and scenery maps loaded when a world opens rather than at start. Packing today's five GLBs the same way would save about 4.6 MiB. It changes shipped files, so it is its own PR after 2.0.0, with before-and-after captures.
@@ -357,6 +358,27 @@ Bytes came from packing the five shipped GLBs and B2's work-in-progress Northern
 | 2048² photograph, colour or normal | 5.0–8.1 MiB | 0.55–1.05 MiB | 4.5–4.8 MiB |
 | 1024² drawn normal map | 67 KiB | — | 74 KiB |
 | 1024² drawn lettering | 85 KiB | 27 KiB | 80 KiB |
+
+#### 2.7.7 The woods
+
+K1 held the whole forest to 65,000 triangles at every setting. That is what a phone can spare from its 150,000 once shadows are drawn, and on 2,400 trees it is 27 triangles each: flat clumps on bare poles, which the owner turned down on Laurel Gap. A laptop has room for ten times as much, so since K1b the budget follows the setting, as the stock's does in 2.7.2. The rows are the same three.
+
+| Row of 2.7.2 | Triangles of trees and shrubs in the picture | Whole trees within | Trees of boughs within | Full ledges within |
+| --- | ---: | ---: | ---: | ---: |
+| Studio, Fine | 600,000 | 90 m | 145 m | 90 m |
+| Auto on a laptop, desktop or tablet | 380,000 | 90 m | 145 m | 65 m |
+| Economy, a phone on Auto, and Auto at 0.85 or lower | 65,000 | none | 145 m | 22 m |
+
+The distances hold for a full-grown tree and a lens of 40°. A longer lens carries them further in proportion. All pictures of a kind have the same number of pixels, so the picture of a young tree is sharp sooner, and the tree changes its levels nearer to the camera. Shrubs and saplings have so few boughs that they keep them twice as far as that.
+
+- **Three levels.** A whole tree has every limb and a card for each spray of leaves, 2,800–6,300 triangles. A tree of boughs has a card for each leafy branch, 680–960. Everything further off is one square, two triangles, that shows a picture of the whole tree with its depth, so crowns still meet and shade one another. A tree that changes level in view crosses over pixel by pixel within a third of a second. One that comes into view, or a camera that jumps, finds the right level at once.
+- **Where they change.** Boughs end at 145 m, not further out, because there the pictures look better: every leaf of the tree was in front of the camera that took them, and boughs of 128 pixels show as flat pads. Much nearer than that, a picture comes apart into its layers.
+- **Nearest first.** When the trees in the picture would cost more than the row allows, whole trees take at most half of it, the nearest first, then boughs, and the rest stay pictures.
+- **Half for the trains.** The woods take about half of each row, so a train at full detail and a closed forest fit in one picture. By the rate in 2.7.6 the Studio share costs about 2 ms a frame on the M2.
+- **Drawn first.** A closed wood hides most of the ground it stands on, so it is drawn before everything else, near trees before far ones, and the graphics card skips what they cover.
+- **Shadows cost the same everywhere.** The pictures alone cast them, at two triangles a plant. Near the camera they take the shape of the crown, so that bough shades bough, and further off they are flat boards.
+- **Few buffers and maps.** Buffers and textures are what 5.2 counts after triangles. All models of a level lie in one mesh and all plants of a level in one buffer, and every picture is on one of three sheets.
+- **Files.** `public/woodland/woodland.glb` (3.0 MiB) holds boughs, pictures and stone, and every device loads it when a layout first shows the woods. `woodland-detail.glb` (1.7 MiB) holds the whole trees and is fetched after the first picture, only where the row draws them.
 
 ### 2.8 Stand-ins and handoff
 
@@ -401,12 +423,12 @@ The fit uses the swing of a chord across a curve: `P²/8R` inward at the middle 
 
 | Id | Label | Group | Built in | Cost cap | Placement |
 | --- | --- | --- | --- | ---: | --- |
-| `oak` | Oak | trees | `forest.ts` | 0 | like birch, 18 m |
-| `maple` | Maple | trees | `forest.ts` | 0 | 15 m |
-| `poplar` | Tulip poplar | trees | `forest.ts` | 0 | straight trunk, 24 m |
-| `laurel` | Laurel | trees | `forest.ts` | 0 | shrub. The seed picks mountain laurel or rhododendron |
-| `outcrop` | Sandstone outcrop | trees | `forest.ts` stones | 0 | blocky, bedded, set into the slope |
-| `coalpile` | Coal pile | details | `forest.ts` stones | 0 | black heap, no clearance to buildings |
+| `oak` | Oak | trees | `tools/woodland` (Blender) | 0 | like birch, 18 m |
+| `maple` | Maple | trees | `tools/woodland` (Blender) | 0 | 15 m |
+| `poplar` | Tulip poplar | trees | `tools/woodland` (Blender) | 0 | straight trunk, 24 m |
+| `laurel` | Laurel | trees | `tools/woodland` (Blender) | 0 | shrub. The seed picks mountain laurel or rhododendron |
+| `outcrop` | Sandstone outcrop | trees | `tools/woodland` (Blender) | 0 | blocky, bedded, set into the slope |
+| `coalpile` | Coal pile | details | `tools/woodland` (Blender) | 0 | black heap, no clearance to buildings |
 | `depot` | Brick station | buildings | `village/appalachian/depot.ts` | 1.0 | faces the line, platform edge at 1.75 m, canopy 36 m |
 | `tipple` | Coal tipple | buildings | B6's `public/village/tipple.glb` (Blender), loaded by `village/appalachian/tipple.ts`, with K3's procedural stand-in until B6 lands | 0.85 | `straddle: true`. Snaps centred over the nearest siding with the legs outside the 2.6 m clearance |
 | `camphouse` | Company house | buildings | `village/appalachian/camphouse.ts` | 0.22 | level site. The seed picks paint and porch |
@@ -563,7 +585,7 @@ Q1 measures Laurel Gap against Wintertal in the same run on the same machine, an
 
 | Check | Tool | Limit |
 | --- | --- | --- |
-| Build size | `npm run build` (`scripts/budget.mjs`) | 46 MiB and 480 KiB hard (D7). This expansion: at most 44 MiB and 410 KiB |
+| Build size | `npm run build` (`scripts/budget.mjs`) | The expansion targets at most 45 MiB and 415 KiB of gzipped JavaScript. Hard caps remain 46 MiB and 480 KiB (D7) |
 | Each GLB | `test/rig.test.ts`, `scripts/stock-stats.mjs` | the table in 2.7 |
 | Layout budget | `test/laurelgap.test.ts` | the targets in 3.5 |
 | Frame rate, Safari | `scripts/check-safari.mjs` in Safari 27 on the M2, 1680 × 871, Auto quality | median at least 55 fps and p95 at most 25 ms in the overview and following cameras |

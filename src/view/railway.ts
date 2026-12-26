@@ -41,6 +41,7 @@ import { SHADOWS, Silhouettes } from './silhouettes.ts'
 import { Sky } from './sky.ts'
 import { buildRail } from './track.ts'
 import { pointCap, smokes, Weather, type Working } from './weather.ts'
+import { woodland } from './woodland.ts'
 
 type Rolling = { train: Train; cars: VehicleModel[]; distance: number; poses: VehiclePose[] }
 type RouteLight = { node: string; lamp: MeshStandardMaterial }
@@ -110,6 +111,7 @@ class Table {
   readonly weather: Weather
   readonly fleet: Rolling[] = []
   readonly village: ReturnType<typeof createVillage>
+  readonly woods: ReturnType<typeof woodland>
   readonly addresses: string
   readonly signals: RouteLight[]
   /** The trains' shadows, one draw a car, on Appalachian land. */
@@ -149,7 +151,8 @@ class Table {
       this.rails = buildRail(this.field, this.graph, maps)
       this.root.add(this.rails)
     }
-    this.root.add(forest(this.field, maps))
+    this.woods = woodland(this.field, layout.pieces, gltf, maps)
+    this.root.add(forest(this.field, maps), this.woods.root)
     this.signals = signals(this.graph, this.root, this.field)
     const buildings = layout.pieces
       .filter((p) => Object.hasOwn(villageFootprints, p.kind))
@@ -190,6 +193,7 @@ class Table {
     const ready = await Promise.allSettled([
       this.village.ready,
       this.dressing?.ready,
+      this.woods.ready,
       ...requests.flat(),
     ])
     const problem = ready.find((x) => x.status === 'rejected')
@@ -260,6 +264,7 @@ class Table {
     if (this.village.root.parent === this.root) this.village.dispose()
     this.weather.dispose()
     this.shadows?.dispose()
+    this.woods.dispose()
     for (const item of this.fleet) for (const model of item.cars) model.dispose()
     release(this.root)
   }
@@ -490,10 +495,8 @@ export class Railway {
     )
     this.table.shadows?.follow()
     const { film } = this
-    this.table.village.setDetail(
-      film.renderer.domElement.height,
-      allowance(film.quality, phoneLike(), film.adaptive).highest === 'full',
-    )
+    const allowed = allowance(film.quality, phoneLike(), film.adaptive)
+    this.table.village.setDetail(film.renderer.domElement.height, allowed.highest === 'full')
     this.sky.frame(this.rig.subject, this.rig.radius)
     if (target) {
       const { train, pose } = target
@@ -579,6 +582,7 @@ export class Railway {
       // The pools painted under the lamps give way to the light itself.
       if (this.film.lamplit) this.table.village.setNight(this.sky.night, false)
     }
+    this.table.woods.allow(allowed, film.lamplit)
     const lines = this.film.renderer.domElement.height
     const { quality } = this.film
     const small = quality === 'economy' || (quality === 'auto' && phoneLike())
