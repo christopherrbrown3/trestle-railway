@@ -4,7 +4,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Group,
-  type InstancedMesh,
+  InstancedMesh,
   type InterleavedBufferAttribute,
   Matrix4,
   Mesh,
@@ -15,6 +15,7 @@ import {
 } from 'three'
 import { release } from '../src/view/parts.ts'
 import { Heap, pack, Scatter, type Scattering } from '../src/view/scatter.ts'
+import { ScatterBatch } from '../src/view/scatter-batch.ts'
 
 /** A triangle standing in for a model: enough to follow where its vertices go. */
 function triangle(name: string, size?: [number, number, number]) {
@@ -120,6 +121,62 @@ test('only what is in the picture is laid out, each at the level its distance de
   const [, y, z] = first(scatter, 2)
   assert.equal(z, -98)
   assert.ok(y < -1.7 && y > -2, `${y}`)
+})
+
+test('compact draws retain every selected vertex transform and shadow classification', () => {
+  const { scatter } = field({ compact: true }, [
+    [0, -5],
+    [0, -20],
+    [2, -60],
+    [0, 40],
+  ])
+  scatter.update(camera())
+  const [near, middle, far, cast, rest] = scatter.children as InstancedMesh[]
+  assert.deepEqual([near.count, middle.count, far.count, cast.count, rest.count], [0, 0, 0, 1, 1])
+  assert.equal(cast.castShadow, true)
+  assert.equal(rest.castShadow, false)
+  assert.deepEqual(cast.geometry.drawRange, { start: 0, count: 3 })
+  assert.deepEqual(rest.geometry.drawRange, { start: 3, count: 6 })
+  const { array: matrices } = cast.geometry.getAttribute('instanceMatrix')
+  for (const [form, x, z] of [
+    [0, 0, -5],
+    [3, 0, -20],
+    [6, 2, -60],
+  ]) {
+    for (let i = form; i < form + 3; i++) {
+      assert.equal(matrices[16 * i + 12], x)
+      assert.equal(matrices[16 * i + 14], z)
+    }
+  }
+  assert.deepEqual(
+    Array.from(cast.geometry.index?.array.slice(0, 9) ?? []),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8],
+  )
+  const mirror = camera()
+  mirror.projectionMatrix.elements[2] = 0.1
+  scatter.update(mirror)
+  assert.equal(cast.geometry.drawRange.count, 3, 'the mirror retains the main selections')
+  scatter.update(camera(0, 0, Math.PI))
+  assert.equal(cast.visible, false)
+  assert.equal(rest.geometry.drawRange.count, 3)
+  assert.equal(matrices[14], 40)
+})
+
+test('a draw above the batch capacity keeps all its hardware instances', () => {
+  const kit = pack([triangle('Small'), triangle('Crowd')])
+  const material = new MeshBasicMaterial()
+  const batch = new ScatterBatch(material, 0)
+  const small = new InstancedMesh(new BufferGeometry(), material, 1)
+  small.geometry.setDrawRange(0, 3)
+  const crowd = new InstancedMesh(new BufferGeometry(), material, 22_000)
+  crowd.geometry.setDrawRange(3, 3)
+  batch.add(small, kit, 0)
+  batch.add(crowd, kit, 16)
+  batch.draw(kit, new Float32Array(16))
+  assert.equal(small.visible, false)
+  assert.equal(crowd.visible, true)
+  assert.equal(crowd.count, 22_000)
+  assert.equal(batch.meshes[1].geometry.drawRange.count, 3)
 })
 
 test('a small move keeps the picture and a turn or a long lens lays it out again', () => {
