@@ -445,6 +445,7 @@ export function rockface(rock: Bedrock, bed: Riverbed, kit: Kit, material: Mater
     near: [15, 46],
     room: [60, 220, 800],
     shadows: 2,
+    compact: true,
     order: 1,
     height: (x, z) => rock.height(x, z),
     lay,
