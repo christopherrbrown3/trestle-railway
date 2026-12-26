@@ -2,6 +2,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  CustomBlending,
   DataTexture,
   DynamicDrawUsage,
   FloatType,
@@ -17,6 +18,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   type MeshDepthMaterial,
+  NormalBlending,
   RGBAFormat,
   Sphere,
   Vector2,
@@ -343,6 +345,8 @@ const LENS = 1 / Math.tan((20 * Math.PI) / 180)
 /** Milliseconds a board waits for its woods. After that it opens, and they follow. */
 export const GRACE = 20_000
 
+type Frame = { row: Allowance; lamplit: boolean }
+
 /** The woods of one table. Its `root` fills up by the time it is `ready`. */
 export function woodland(
   field: Field,
@@ -354,7 +358,7 @@ export function woodland(
   const root = new LOD()
   root.name = 'Woods'
   root.autoUpdate = true
-  let row: Allowance = ALLOWANCES.laptop
+  const frame: Frame = { row: ALLOWANCES.laptop, lamplit: false }
   let gone = false
   let whole = () => !plants.length
   const plants = planting(field, pieces)
@@ -364,9 +368,10 @@ export function woodland(
     plants,
     stones,
     ready: Promise.resolve(),
-    /** The row of the plan's budget the setting and the device are on. */
-    allow(next: Allowance) {
-      row = next
+    /** The detail budget and whether this frame reads stars from the film. */
+    allow(row: Allowance, lamplit = false) {
+      frame.row = row
+      frame.lamplit = lamplit
     },
     /** Whether trees near the camera can be drawn at the finest level this row allows. */
     whole: () => whole(),
@@ -380,15 +385,7 @@ export function woodland(
   const mounted = source.base.then(
     (kit) => {
       if (gone) return
-      whole = mount(
-        root,
-        plants,
-        stones,
-        kit,
-        grain,
-        () => row,
-        () => fetchDetail(loader, source, kit),
-      )
+      whole = mount(root, plants, stones, kit, grain, frame, () => fetchDetail(loader, source, kit))
     },
     // A board without its trees is still a railway.
     (error) => console.warn('The woods did not load.', error),
@@ -407,7 +404,7 @@ function mount(
   stones: Rock[],
   kit: Kit,
   grain: Grain,
-  row: () => Allowance,
+  frame: Frame,
   more: () => void,
 ) {
   const gaze: Eye = eye()
@@ -467,7 +464,9 @@ function mount(
     paints.round.dispose()
   })
 
+  const canopy: Material[] = [paints.colour]
   const level = (...parts: Part[]) => {
+    for (const { material } of parts) if (material.alphaToCoverage) canopy.push(material)
     const made = new Level(names, counts, parts)
     for (const stand of made.stands) if (stand) root.add(...stand.meshes)
     return made
@@ -595,9 +594,11 @@ function mount(
     const time = performance.now()
     const passed = min((time - last) / 1000, 0.1)
     last = time
-    const limit = woodsFor(row())
+    const limit = woodsFor(frame.row)
     if (limit.near > 0 && !kit.detail) more()
     if (kit.detail && !near) detail(kit.detail)
+    // Only a lamplit print needs to keep the alpha channel. Leave blending off by day.
+    for (const m of canopy) m.blending = frame.lamplit ? CustomBlending : NormalBlending
     camera.getWorldDirection(forward)
     const due = choice.due(eyeAt, forward, p, limit, near)
     if (!due && !levels.busy) return
@@ -616,5 +617,5 @@ function mount(
     }
     fill()
   }
-  return () => !!near || woodsFor(row()).near === 0
+  return () => !!near || woodsFor(frame.row).near === 0
 }

@@ -497,7 +497,6 @@ export class Railway {
     const { film } = this
     const allowed = allowance(film.quality, phoneLike(), film.adaptive)
     this.table.village.setDetail(film.renderer.domElement.height, allowed.highest === 'full')
-    this.table.woods.allow(allowed)
     this.sky.frame(this.rig.subject, this.rig.radius)
     if (target) {
       const { train, pose } = target
@@ -583,6 +582,7 @@ export class Railway {
       // The pools painted under the lamps give way to the light itself.
       if (this.film.lamplit) this.table.village.setNight(this.sky.night, false)
     }
+    this.table.woods.allow(allowed, film.lamplit)
     const lines = this.film.renderer.domElement.height
     const { quality } = this.film
     const small = quality === 'economy' || (quality === 'auto' && phoneLike())

@@ -6,6 +6,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  NormalBlending,
   OneFactor,
   PerspectiveCamera,
   Texture,
@@ -376,24 +377,28 @@ test('trees near the camera are drawn whole, further ones with boughs, and the r
   assert.deepEqual(phone.asked, ['woodland.glb'])
 })
 
-test('only the sky writes starlight into the film, even at a half-covered leaf edge', async () => {
+test('only the lamplit film needs leaves to preserve the sky’s starlight channel', async () => {
   const woods = woodland(ground, wood(3), woodsLoader().loader, grain)
   await woods.ready
   look(woods, [0, 8, 20], [0, 8, 0], ALLOWANCES.studio)
   await settle()
-  look(woods, [0, 8, 20], [0, 8, 0], ALLOWANCES.studio)
-  const levels = new Set<string>()
-  for (const mesh of woods.root.children) {
-    if (!(mesh instanceof Mesh) || !mesh.material.alphaToCoverage) continue
-    const m = mesh.material
-    levels.add(m.name)
-    assert.equal(m.blending, CustomBlending)
-    // Replace the colour on each covered sample and keep the opaque background alpha.
-    assert.deepEqual([m.blendSrc, m.blendDst], [OneFactor, ZeroFactor])
-    assert.deepEqual([m.blendSrcAlpha, m.blendDstAlpha], [ZeroFactor, OneFactor])
-    assert.ok(mesh.renderOrder < 0)
+  // Detail can arrive at night. Turning the lamps off and on needn't move the camera.
+  for (const lamplit of [true, false, true]) {
+    woods.allow(ALLOWANCES.studio, lamplit)
+    look(woods, [0, 8, 20], [0, 8, 0])
+    const levels = new Set<string>()
+    for (const mesh of woods.root.children) {
+      if (!(mesh instanceof Mesh) || !mesh.material.alphaToCoverage) continue
+      const m = mesh.material
+      levels.add(m.name)
+      assert.equal(m.blending, lamplit ? CustomBlending : NormalBlending)
+      // Replace the colour on each covered sample and keep the opaque background alpha.
+      assert.deepEqual([m.blendSrc, m.blendDst], [OneFactor, ZeroFactor])
+      assert.deepEqual([m.blendSrcAlpha, m.blendDstAlpha], [ZeroFactor, OneFactor])
+      assert.ok(mesh.renderOrder < 0)
+    }
+    assert.deepEqual(levels, new Set(['sprays', 'boughs', 'picture']))
   }
-  assert.deepEqual(levels, new Set(['sprays', 'boughs', 'picture']))
 })
 
 test('a young tree lets go of its boughs as soon as its picture is sharp, a shrub twice as far out', async () => {

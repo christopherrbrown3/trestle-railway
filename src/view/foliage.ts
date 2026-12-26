@@ -1,5 +1,4 @@
 import {
-  CustomBlending,
   DoubleSide,
   FrontSide,
   type IUniform,
@@ -244,9 +243,10 @@ const CARD = /* glsl */ `
 `
 
 /**
- * Leaf alpha chooses which samples to cover. Replace their colour but keep the opaque alpha
- * the film cleared them to. The sky draws last and marks stars in that channel. Writing leaf
- * coverage there too would turn every soft edge into a string of stars at night.
+ * Leaf alpha chooses which samples to cover. For a lamplit print the woods also enable the
+ * blend below to replace their colour but keep the opaque alpha the film cleared them to.
+ * The sky draws last and marks stars in that channel. Writing leaf coverage there too would
+ * turn every soft edge into a string of stars at night.
  */
 function foliage(map: Texture, name: string) {
   return new MeshLambertMaterial({
@@ -255,7 +255,6 @@ function foliage(map: Texture, name: string) {
     side: DoubleSide,
     alphaTest: 0.5,
     alphaToCoverage: true,
-    blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: ZeroFactor,
     blendSrcAlpha: ZeroFactor,
