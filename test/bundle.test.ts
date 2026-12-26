@@ -297,7 +297,7 @@ test('the soft spots are views of one sheet', () => {
   assert.ok(data[4 * (width * 32 + left + 32)] > 230)
 })
 
-test('a map two files carry is held once, and a different map of the same name is not', () => {
+test('missing parser associations are skipped while stock maps still share', () => {
   /** A one-map file as the loader hands it over, with the map's bytes at the end. */
   const file = (name: string, bytes: number[]) => {
     const json = { images: [{ name, bufferView: 0 }], textures: [{ source: 0 }] }
@@ -309,7 +309,15 @@ test('a map two files carry is held once, and a different map of the same name i
     const scene = new Group()
     scene.add(new Mesh(undefined, new MeshStandardMaterial({ map, emissiveMap: lit })))
     const bufferViews = [{ byteLength: bytes.length }]
-    const parser = { json: { ...json, bufferViews }, associations: new Map([[map, { textures: 0 }]]) }
+    // GLTFLoader also records scene objects without an association. A scenery kit has these
+    // entries but no textures; stock's valid association must still reach the sharing path.
+    const parser = {
+      json: { ...json, bufferViews },
+      associations: new Map<unknown, { textures?: number } | undefined>([
+        [new Group(), undefined],
+        [map, { textures: 0 }],
+      ]),
+    }
     shareMaps(data, { scene, parser } as unknown as GLTF)
     return { map, lit }
   }
