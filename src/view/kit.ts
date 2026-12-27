@@ -46,6 +46,8 @@ export type View = {
 /** The stones. Colour is stored as its square root, with the open sky above each point in alpha. */
 export type Quarry = Record<'near' | 'far', Shelf> & { sheet: Sheet }
 export type Kit = {
+  /** Named WebGL chunks shipped alongside the models on layouts that need them. */
+  glsl: Record<string, string>
   /** The far level of every plant. */
   views: Map<string, View>
   /** The middle level, limbs and boughs. */
@@ -120,7 +122,11 @@ function sheet(root: Object3D, level: string): Sheet {
 }
 
 /** Read the parsed base file: the middle and far level of every plant, and the stones. */
-export function readKit(scene: Object3D): Kit {
+function readKit(scene: Object3D, shader: string): Kit {
+  const glsl: Record<string, string> = {}
+  const chunks = shader.split(/^#pragma chunk (\w+)$/m)
+  for (let i = 1; i < chunks.length; i += 2) glsl[chunks[i]] = chunks[i + 1]
+  if (!glsl.shadow) throw new Error('Incomplete woodland shader')
   scene.updateMatrixWorld(true)
   const views = new Map<string, View>()
   scene.traverse(({ name, userData: facts }) => {
@@ -133,6 +139,7 @@ export function readKit(scene: Object3D): Kit {
     })
   })
   return {
+    glsl,
     views,
     middle: shelve(scene, 'tree_middle'),
     pictures: sheet(scene, 'tree_middle'),
@@ -161,7 +168,16 @@ const url = (file: string) => `${import.meta.env?.BASE_URL ?? './'}woodland/${fi
 export function fetchKit(loader: GLTFLoader) {
   let source = sources.get(loader)
   if (!source) {
-    source = { base: loader.loadAsync(url('woodland.glb')).then(({ scene }) => readKit(scene)) }
+    const shader = new URL('../../tools/woodland/foliage.glsl.txt', import.meta.url)
+    const chunks = fetch(loader.manager.resolveURL(shader.href)).then((response) => {
+      if (!response.ok) throw new Error('Missing woodland shader')
+      return response.text()
+    })
+    source = {
+      base: Promise.all([loader.loadAsync(url('woodland.glb')), chunks]).then(([{ scene }, text]) =>
+        readKit(scene, text),
+      ),
+    }
     sources.set(loader, source)
     source.base.catch(() => sources.delete(loader))
   }

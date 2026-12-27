@@ -2,7 +2,7 @@
 // stand-in takes the place of each KTX2 sheet, with its name and its size.
 
 import { readFile } from 'node:fs/promises'
-import { type Group, Texture } from 'three'
+import { type Group, LoadingManager, Texture } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -31,11 +31,15 @@ const files = {
   'woodland.glb': read('woodland.glb'),
   'woodland-detail.glb': read('woodland-detail.glb'),
 }
+const shader = new URL('../../tools/woodland/foliage.glsl.txt', import.meta.url)
+const chunks = `data:text/plain;base64,${await readFile(shader, 'base64')}`
 
 /** A loader that serves the woods from disk, and the files it was asked for. */
 export function woodsLoader() {
   const asked: string[] = []
-  const loader = new GLTFLoader()
+  const loader = new GLTFLoader(
+    new LoadingManager().setURLModifier((url) => (url === shader.href ? chunks : url)),
+  )
   loader.loadAsync = async (url: string) => {
     const file = url.replace(/^.*\/woodland\//, '')
     asked.push(file)

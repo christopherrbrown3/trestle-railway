@@ -13,7 +13,7 @@ Every tree, shrub and ledge of the Appalachian kit is modelled here in Blender: 
 
 `pack.mjs` lays the eleven pictures out on three sheets and joins the models of a level into one mesh, because the graphics card pays for every texture and every buffer, large or small. Where each picture and each model lies is written into the files.
 
-The runtime is `src/view/planting.ts` (which form stands where, saplings, colours), `src/view/kit.ts` (reads the files), `src/view/woodland.ts` (levels and budgets), `src/view/foliage.ts` (shaders) and `src/view/stones.ts`.
+The runtime is `src/view/planting.ts` (which form stands where, saplings, colours), `src/view/kit.ts` (reads the files), `src/view/woodland.ts` (levels and budgets), `src/view/foliage.ts` (shaders) and `src/view/stones.ts`. The build gives `foliage.glsl.txt` its own content hash. A board with woods loads this WebGL source alongside the base kit. Each `#pragma chunk` names a section to insert in a three.js shader. Sprays, boughs and trunks share a colour program, and flat and rounded shadows share a depth program.
 
 ## Build from the repository root
 

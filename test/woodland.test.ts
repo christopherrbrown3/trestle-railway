@@ -4,20 +4,23 @@ import {
   CustomBlending,
   type InstancedBufferGeometry,
   InstancedMesh,
+  type Material,
   Matrix4,
   Mesh,
   NormalBlending,
   OneFactor,
   PerspectiveCamera,
+  ShaderLib,
   Texture,
   Vector3,
+  type WebGLProgramParametersWithUniforms,
   ZeroFactor,
 } from 'three'
 import { placePiece, SCENERY } from '../src/editor/scenery.ts'
 import { PIECE_COST, parseLayout } from '../src/library/index.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { ALLOWANCES, type Allowance } from '../src/stock/levels.ts'
-import { type Kit, readDetail, readKit, type Shelf, type View } from '../src/view/kit.ts'
+import { fetchKit, type Kit, readDetail, type Shelf, type View } from '../src/view/kit.ts'
 import { planting, SAPLING, SPREAD } from '../src/view/planting.ts'
 import { LEDGE_RADIUS, rocks } from '../src/view/stones.ts'
 import { WOODS, woodland, woodsFor } from '../src/view/woodland.ts'
@@ -257,7 +260,7 @@ const total = (meshes: Mesh[], pattern: RegExp) =>
 
 async function kit(): Promise<Kit> {
   const { loader } = woodsLoader()
-  const found = readKit((await loader.loadAsync('./woodland/woodland.glb')).scene)
+  const found = await fetchKit(loader).base
   readDetail(found, (await loader.loadAsync('./woodland/woodland-detail.glb')).scene)
   return found
 }
@@ -536,7 +539,7 @@ test('only the lamplit film needs leaves to preserve the sky’s starlight chann
       assert.deepEqual([m.blendSrcAlpha, m.blendDstAlpha], [ZeroFactor, OneFactor])
       assert.ok(mesh.renderOrder < 0)
     }
-    assert.deepEqual(levels, new Set(['sprays', 'boughs', 'picture']))
+    assert.deepEqual(levels, new Set(['bark', 'sprays', 'boughs', 'picture']))
   }
 })
 
@@ -786,6 +789,46 @@ test('all the woods share three maps and a few buffers, however many plants ther
   // The plan counts every one of them against the whole table (5.2).
   assert.equal(maps.size, 3)
   assert.ok(buffers.size <= 52, `${buffers.size} buffers`)
+})
+
+test('shared woodland programs have matching sources with distinct material uniforms', async () => {
+  const woods = woodland(ground, wood(5), woodsLoader().loader, grain)
+  await woods.ready
+  look(woods, [0, 8, 44], [0, 8, 0], ALLOWANCES.studio)
+  await settle()
+  look(woods, [0, 8, 44], [0, 8, 0], ALLOWANCES.studio)
+  const paints = new Map<string, Material>()
+  for (const mesh of woods.root.children) {
+    if (!(mesh instanceof Mesh)) continue
+    for (const mat of [mesh.material, mesh.customDepthMaterial]) if (mat) paints.set(mat.name, mat)
+  }
+  const compile = (name: string, base: 'lambert' | 'depth') => {
+    const mat = paints.get(name)
+    assert.ok(mat, name)
+    const { vertexShader, fragmentShader } = ShaderLib[base]
+    const shader = {
+      vertexShader,
+      fragmentShader,
+      uniforms: {},
+    } as WebGLProgramParametersWithUniforms
+    mat.onBeforeCompile(shader, undefined as never)
+    const source = [mat.customProgramCacheKey(), shader.vertexShader, shader.fragmentShader]
+    assert.doesNotMatch(source.join('\n'), /undefined|#pragma chunk/)
+    return { source, uniforms: shader.uniforms }
+  }
+  const bark = compile('bark', 'lambert')
+  assert.equal(bark.uniforms.woody.value, true)
+  for (const name of ['sprays', 'boughs']) {
+    const leaves = compile(name, 'lambert')
+    assert.deepEqual(leaves.source, bark.source)
+    assert.equal(leaves.uniforms.woody.value, false)
+  }
+  const flat = compile('picture-shade-flat', 'depth')
+  const round = compile('picture-shade-round', 'depth')
+  assert.deepEqual(flat.source, round.source)
+  assert.equal(flat.uniforms.flatCrown.value, true)
+  assert.equal(round.uniforms.flatCrown.value, false)
+  compile('picture', 'lambert')
 })
 
 test('the ground finds each crown once, and the maps go with the last table that shows them', async () => {

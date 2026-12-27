@@ -30,7 +30,7 @@ import { ALLOWANCES, type Allowance } from '../stock/levels.ts'
 import type { Field } from '../world/field.ts'
 import { hypot, max, min } from '../world/math.ts'
 import type { Placement } from '../world/types.ts'
-import { bark, type Eye, eye, GRID, leaves, pictures, SHELF } from './foliage.ts'
+import { type Eye, eye, GRID, leaves, pictures, SHELF } from './foliage.ts'
 import { buffers, fetchDetail, fetchKit, type Kit, type Shelf, share, type View } from './kit.ts'
 import { type Plant, planting, SHRUBS, SPREAD } from './planting.ts'
 import { type Grain, type Rock, rockery, rocks } from './stones.ts'
@@ -407,7 +407,7 @@ function mount(
   frame: Frame,
   more: () => Promise<void>,
 ) {
-  const gaze: Eye = eye()
+  const gaze: Eye = eye(kit.glsl)
   const names = [...kit.views.keys()]
   const views = [...kit.views.values()]
   const stock = plants.filter((plant) => kit.views.has(plant.model))
@@ -486,7 +486,7 @@ function mount(
         material: leaves(sheet, 'sprays', gaze, 1.75, 1),
         turn: 'leaves',
       },
-      { shelf: wood, suffix: '-wood-near', material: bark(sheet, gaze), turn: 'trunks' },
+      { shelf: wood, suffix: '-wood-near', material: leaves(sheet, 'bark', gaze), turn: 'trunks' },
     )
   }
 
