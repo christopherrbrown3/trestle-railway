@@ -1110,6 +1110,23 @@ function river(maps: Maps) {
     f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
    }
+   // Cobbles on the bed, rounded by the river: how much of a stone is here and not the dark gap
+   // beside it, how its dome faces the light, and a number of its own.
+   vec3 cobbles(vec2 p,vec2 toward){
+    vec2 cell=floor(p),here=fract(p),lean=vec2(0.);
+    float near=9.,next=9.,own=0.;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      vec2 o=vec2(float(i),float(j)),id=cell+o;
+      float k=hash(id);
+      vec2 r=o+.22+.56*vec2(k,fract(k*57.31))-here;
+      // No stone is round: each is longer one way than the other.
+      float turn=k*6.2832,c=cos(turn),s=sin(turn);
+      float d=length(mat2(c,s,-s,c)*r*vec2(.84,1.18))*(1.3-.5*fract(k*331.9));
+      if(d<near){next=near;near=d;lean=r;own=fract(k*913.7);}
+      else next=min(next,d);
+    }
+    return vec3(smoothstep(.02,.24,next-near)*smoothstep(.62,.4,near),1.02-.8*near-.7*dot(lean,toward),own);
+   }
    void main(){
     float t=seconds;
     vec2 uv=anchor.xz;
@@ -1135,7 +1152,10 @@ function river(maps: Maps) {
     // light, so pools mirror a blue sky and not a brown one.
     float dim=dot(light,${LUMA})/.72;
     vec3 gloss=texture2D(env,equirectUv(ray)).rgb*dim;
-    float fresnel=.03+.97*pow(clamp(1.-dot(n,viewDir),0.,1.),5.);
+    // Ripples keep turning some of the surface to the sky, so even looking straight down the water
+    // holds a sheen.
+    float fresnel=.05+.95*pow(clamp(1.-dot(n,viewDir),0.,1.),4.4);
+    fresnel+=.5*max(0.,ripple.x*.7-ripple.y*.7);
     if(reflected){
       vec2 st=reflectionCoord.xy/reflectionCoord.w;
       gloss=texture2D(mirror,clamp(st+ripple*vec2(.12,.29)*(1.+1.5*rough),.002,.998)).rgb;
@@ -1146,16 +1166,37 @@ function river(maps: Maps) {
     // river reads as pools and shallows from the overview too.
     float relief=lump(uv*.052+9.)*.5+lump(uv*.15+2.)*.32+lump(uv*.41)*.18;
     float sound=max(0.,depth*(.35+1.3*relief)-.2*shoal);
-    // Tea-brown water over stones: the blue goes first, then the bed itself. What is left in a
+    // Clear, faintly tea-brown water over cobbles. Depth dims the bed evenly, and what is left in a
     // pool is the water's own dark olive, a little deeper in the scour hole at a pier.
-    vec3 cobble=texture2D(stones,uv*.42).rgb/.068;
+    vec3 through=exp(-sound*vec3(1.2,1.22,1.62));
+    vec3 pool=mix(${rgb(0x484d42)},${rgb(0x2a332e)},smoothstep(.15,1.5,sound));
+    // Stones shift under the ripples, more the deeper they lie. Beyond the reach of the lens they
+    // melt into the tone of the whole bed.
+    float span=max(length(dFdx(uv)),length(dFdy(uv)));
+    vec2 under=uv+ripple*(.25+.9*min(sound,1.));
+    vec3 grit=texture2D(stones,under*.42).rgb/.068;
     float heap=dot(texture2D(stones,uv*.083+.4).rgb,${LUMA})/.068;
-    vec3 floorTone=cobble*mix(.6,1.35,clamp(heap*.8-.2,0.,1.))*${rgb(0x6a5c40)};
-    vec3 through=exp(-sound*vec3(1.35,1.5,2.9));
-    vec3 pool=mix(${rgb(0x4c5a3e)},${rgb(0x2f3a30)},smoothstep(.15,1.5,sound));
-    // The palette is as seen. The warm key light and the film's curve take a share of each
-    // channel, which this returns to the shallows. The pools stay the darkest thing on the board.
-    vec3 body=mix(pool*mix(vec3(1.5,1.65,1.45),vec3(.84,.92,.86),smoothstep(.25,1.4,sound)),floorTone*vec3(1.25,1.25,1.05),through*.72);
+    vec3 floorTone=${rgb(0x5f584d)}*mix(vec3(1.),grit,.5);
+    float seen=(1.-smoothstep(.12,.5,span))*smoothstep(.04,.22,through.g);
+    if(seen>0.){
+      vec2 toward=normalize(sun.xz);
+      vec3 small=cobbles(under*2.3,toward),large=cobbles(under*.95+7.3,toward);
+      // Big stones lie singly among the small ones, thicker on the bars.
+      float big=step(large.z,.36+.3*heap*shoal)*smoothstep(.1,.35,large.x);
+      vec3 lie=mix(small,large,big);
+      // Sandstone buff, slate, rust and river grey.
+      float pick=lie.z;
+      vec3 hue=mix(${rgb(0x6b6459)},${rgb(0x4d5153)},smoothstep(.2,.5,pick));
+      hue=mix(hue,${rgb(0x6e4f3c)},smoothstep(.62,.7,pick)*.75);
+      hue=mix(hue,${rgb(0x8d8678)},smoothstep(.84,.9,pick));
+      vec3 bedded=hue*lie.y*mix(.3,1.3,lie.x)*mix(vec3(1.),grit,.35);
+      floorTone=mix(floorTone,bedded,seen*(.72+.28*big));
+    }
+    floorTone*=mix(.72,1.2,clamp(heap*.8-.2,0.,1.));
+    // Sunlight drawn into a moving net over the shallows.
+    float net=1.-abs(lump(uv*1.9+ripple*3.+t*.21)-lump(uv.yx*2.3-ripple*3.-t*.17));
+    floorTone*=1.+lit*(.9*pow(net,9.)-.25)*(1.-smoothstep(.1,.6,span));
+    vec3 body=mix(pool*mix(vec3(1.35,1.4,1.35),vec3(.84,.92,.86),smoothstep(.25,1.4,sound)),floorTone*1.45,through*.9);
     body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
     // White water: clumps of foam carried downstream and smeared a little along the current,

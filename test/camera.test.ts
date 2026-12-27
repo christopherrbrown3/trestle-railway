@@ -273,3 +273,44 @@ test('the woods of Laurel Gap leave both trains in sight all the way round, in e
         assert.ok(lost / marks < 0.03, `${start.name}, ${view}: ${lost} of ${marks} hidden`)
       }
 })
+
+test('the overview of Laurel Gap takes in the whole board and shows the sunlit face of the viaduct', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const plants = planting(field, layout.pieces)
+  const { length } = graph.span('viaduct')
+  for (const aspect of [1.2, 1.6, 1680 / 871, 2.4]) {
+    const rig = new Cameras()
+    rig.camera.aspect = aspect
+    rig.set('overview', field, true)
+    rig.update(1, field, graph)
+    const lens = rig.camera.position
+    for (const x of [-layout.width / 2, layout.width / 2])
+      for (const z of [-layout.depth / 2, layout.depth / 2])
+        for (const y of [0, field.at(x, z) + 20]) {
+          const p = v(x, y, z).project(rig.camera)
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1, `${aspect}: ${x}, ${y}, ${z}`)
+        }
+    let hidden = 0
+    const marks = Array.from({ length: 40 }, (_, i) => {
+      const at = graph.sample({ track: 'viaduct', s: ((i + 0.5) / 40) * length, dir: 1 })
+      return { foot: asV(at.position).addScaledVector(Y, -12), tangent: asV(at.tangent) }
+    })
+    for (const { foot, tangent } of marks) {
+      const face = tangent.clone().cross(Y)
+      const ray = lens.clone().sub(foot)
+      // The lens and the sun stand on the same side of the bridge.
+      assert.ok(face.dot(ray) * (face.x * EVENING.x + face.z * EVENING.z) > 0)
+      const flat = ray.x ** 2 + ray.z ** 2
+      const blocked = plants.some(({ x, y, z, radius, height }) => {
+        const u = ((x - foot.x) * ray.x + (z - foot.z) * ray.z) / flat
+        if (u <= 0 || u > 1) return false
+        const off = Math.hypot(x - foot.x - u * ray.x, z - foot.z - u * ray.z)
+        return off < radius && foot.y + u * ray.y < y + height * Math.sqrt(1 - (off / radius) ** 2)
+      })
+      if (blocked) hidden++
+    }
+    assert.ok(hidden <= 4, `${aspect}: ${hidden} of 40 places on the towers hidden`)
+  }
+})
