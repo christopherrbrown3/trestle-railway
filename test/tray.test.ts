@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { SCENERY } from '../src/editor/scenery.ts'
+import { FORMAT_1 } from '../src/library/layout.ts'
 import { offered } from '../src/preview.ts'
 import { BRIDGE_STYLES } from '../src/rail/types.ts'
 import {
@@ -100,18 +101,17 @@ test('the tray opens on the layout’s own theme', () => {
 })
 
 test('a plate beyond the loaded strip falls back to its drawn mark', () => {
-  // public/scenery.png is 2720 × 120: seventeen 160 × 120 plates.
-  assert.equal(plateCount(2720, 120), 17)
+  // A cached 1.1.2 strip must still line up with the first seventeen registry entries.
+  const cached = plateCount(2720, 120)
+  assert.equal(cached, FORMAT_1.kinds.length)
+  assert.deepEqual(objects.slice(0, cached), FORMAT_1.kinds)
   assert.equal(plateCount(160, 120), 1)
   assert.equal(plateCount(159, 120), 0)
   assert.equal(plateCount(0, 0), 0)
-  // K5 widens the strip to every kind, with no change to the tray.
+  // The complete strip covers every kind, even those still hidden in production.
   assert.equal(plateCount(160 * objects.length, 120), objects.length)
-  assert.ok(plated('pine', 17))
-  assert.ok(plated('fence', 17))
-  assert.ok(!plated('oak', 17))
-  assert.ok(!plated('crossbuck', 17))
   for (const kind of objects) {
+    assert.equal(plated(kind, cached), FORMAT_1.kinds.includes(kind), kind)
     assert.equal(plated(kind, 0), false, kind)
     assert.equal(plated(kind, objects.length), true, kind)
   }

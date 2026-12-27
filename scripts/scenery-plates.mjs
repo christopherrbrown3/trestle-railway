@@ -1,29 +1,38 @@
-// Rebuild the editor's single transparent strip from the same generators used on the board.
+// Rebuild the editor's single transparent strip from the models used on the board.
 import { writeFile } from 'node:fs/promises'
+import sharp from 'sharp'
 import { withRenderer } from './renderer.mjs'
 
 const width = 160
 const height = 120
+const inset = 4
+const size = 800
 const path = 'public/scenery.png'
-await withRenderer('webkit', { width: 800, height: 800 }, async (page, version) => {
+await withRenderer('webkit', { width: size, height: size }, async (page, version) => {
   const errors = []
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text())
   })
-  const { png, kinds } = await page.evaluate(
-    async ({ width, height }) => {
+  const plates = await page.evaluate(
+    async ({ size }) => {
       const THREE = await import('/node_modules/three/build/three.module.js')
       const { objects } = await import('/src/world/types.ts')
-      const { isTree } = await import('/src/editor/scenery.ts')
+      const { isTree, RAIL_TOP, SCENERY } = await import('/src/editor/scenery.ts')
+      const { gltf, useRenderer } = await import('/src/stock/loader.ts')
       const { forest } = await import('/src/view/forest.ts')
+      const { woodlandKind } = await import('/src/view/planting.ts')
+      const { fetchKit, fetchDetail } = await import('/src/view/kit.ts')
+      const { woodland } = await import('/src/view/woodland.ts')
       const { release } = await import('/src/view/parts.ts')
       const { loadMaps } = await import('/src/view/materials.ts')
+      const { ridgePanorama } = await import('/src/view/sky.ts')
       const { createVillage } = await import('/src/village/index.ts')
+      const { isTrackside } = await import('/src/village/appalachian/trackside.ts')
       const { emptyLayout } = await import('/src/world/lichtensee.ts')
       const { Field } = await import('/src/world/field.ts')
       const { RailGraph } = await import('/src/rail/index.ts')
 
-      // Azimuth from the front (+Z), elevation and a fixed variation for each miniature.
+      // Azimuth from the front (+Z), elevation, seed and an optional exposure for dark finishes.
       const sittings = {
         pine: [22, 8, 8],
         larch: [20, 7, 2],
@@ -42,26 +51,35 @@ await withRenderer('webkit', { width: 800, height: 800 }, async (page, version) 
         lamp: [-86, 14, 1],
         fence: [42, 18, 1],
         van: [35, 18, 1],
+        oak: [39, 1, 6],
+        maple: [9, 2, 6],
+        poplar: [32, 6, 1],
+        laurel: [-42, 5, 4],
+        outcrop: [28, 17, 4],
+        coalpile: [94, 13, 3],
+        depot: [-56, 13, 1],
+        tipple: [26, 9, 1, 1.85],
+        camphouse: [-32, 18, 4],
+        store: [28, 14, 1],
+        chapel: [-33, 14, 1],
+        tank: [55, 10, 2, 1.85],
+        signal: [62, 5, 3],
+        mailcart: [-24, 16, 1, 1.35],
+        crossbuck: [9, 6, 1],
       }
-      const atlas = document.createElement('canvas')
-      atlas.width = width * objects.length
-      atlas.height = height
-      const context = atlas.getContext('2d')
-      context.imageSmoothingQuality = 'high'
       const canvas = document.querySelector('canvas')
-      const size = 800
       const copy = document.createElement('canvas')
       copy.width = copy.height = size
       const pixels = copy.getContext('2d', { willReadFrequently: true })
       const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
+      useRenderer(renderer)
       renderer.setSize(size, size)
       renderer.toneMapping = THREE.ACESFilmicToneMapping
-      renderer.toneMappingExposure = 1.15
       renderer.shadowMap.enabled = true
       renderer.shadowMap.type = THREE.PCFShadowMap
       const scene = new THREE.Scene()
       const maps = await loadMaps(() => {})
-      scene.environment = maps.alps
+      const ridges = ridgePanorama()
       scene.environmentIntensity = 0.51
       const key = new THREE.DirectionalLight(0xffeed7, 3.5)
       const rim = new THREE.DirectionalLight(0xffefcc, 2.2)
@@ -69,22 +87,42 @@ await withRenderer('webkit', { width: 800, height: 800 }, async (page, version) 
       key.shadow.mapSize.set(1024, 1024)
       key.shadow.bias = -0.00015
       scene.add(key, key.target, rim, rim.target, new THREE.HemisphereLight(0xddeeff, 0xf0cfad, 1.42))
-      const camera = new THREE.OrthographicCamera()
       const layout = emptyLayout()
       const field = new Field(layout, new RailGraph(layout.network))
       const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
-      function pose(root, bearing, elevation) {
-        const bounds = new THREE.Box3().setFromObject(root)
+      // A level patch in the red maple drift. A plain board would give the trees summer leaves.
+      const bench = { ...emptyLayout('Plates', 'standard'), land: 'appalachian' }
+      const bank = new Field(bench, new RailGraph(bench.network))
+      bank.heights.fill(0)
+      const kit = fetchKit(gltf)
+      fetchDetail(gltf, kit, await kit.base)
+      await kit.detail
+
+      function pose(root, piece, bearing, elevation, perspective) {
+        // The woods and trackside kit choose detail through a perspective lens and share
+        // geometry across models. Frame the editor footprint until we have a silhouette to fit.
+        const { half, height } = SCENERY[piece.kind]
+        const bounds = perspective
+          ? new THREE.Box3().setFromCenterAndSize(
+              new THREE.Vector3(piece.x, height / 2, piece.z),
+              new THREE.Vector3(2 * half[0], height, 2 * half[1]),
+            )
+          : new THREE.Box3().setFromObject(root)
         const centre = bounds.getCenter(new THREE.Vector3())
         const r = bounds.getSize(new THREE.Vector3()).length() * 0.52
         const angle = (bearing * Math.PI) / 180
+        const camera = perspective
+          ? new THREE.PerspectiveCamera(20, 1, 0.01, 10 * r)
+          : new THREE.OrthographicCamera(-r, r, r, -r, 0.01, 8 * r)
         camera.position
-          .setFromSphericalCoords(4 * r, Math.PI / 2 - (elevation * Math.PI) / 180, angle)
+          .setFromSphericalCoords(
+            (perspective ? 6 : 4) * r,
+            Math.PI / 2 - (elevation * Math.PI) / 180,
+            angle,
+          )
           .add(centre)
         camera.lookAt(centre)
-        Object.assign(camera, { left: -r, right: r, bottom: -r, top: r, near: 0.01, far: 8 * r })
-        camera.updateProjectionMatrix()
         key.target.position.copy(centre)
         rim.target.position.copy(centre)
         key.position.setFromSphericalCoords(4 * r, 0.78, angle - 0.88).add(centre)
@@ -99,11 +137,12 @@ await withRenderer('webkit', { width: 800, height: 800 }, async (page, version) 
         })
         key.shadow.camera.updateProjectionMatrix()
         key.shadow.normalBias = 0.003 * r
+        return camera
       }
 
       // Fit the visible silhouette. Empty tree instances, station footings and
       // the contact shadow plane should never determine the thumbnail scale.
-      function frame(kind, index) {
+      function frame(kind) {
         pixels.clearRect(0, 0, size, size)
         pixels.drawImage(canvas, 0, 0)
         const data = pixels.getImageData(0, 0, size, size).data
@@ -129,56 +168,118 @@ await withRenderer('webkit', { width: 800, height: 800 }, async (page, version) 
           bottom >= size - 1
         )
           throw Error(`Empty or clipped model: ${kind}`)
-        const w = right - left + 1
-        const h = bottom - top + 1
-        const fit = Math.min((width - 8) / w, (height - 8) / h)
-        context.drawImage(
-          copy,
-          left,
-          top,
-          w,
-          h,
-          index * width + (width - w * fit) / 2,
-          (height - h * fit) / 2,
-          w * fit,
-          h * fit,
-        )
+        return {
+          png: copy.toDataURL(),
+          box: { left, top, width: right - left + 1, height: bottom - top + 1 },
+        }
       }
-      try {
-        for (const [index, kind] of objects.entries()) {
-          const [bearing, elevation, seed] = sittings[kind]
-          const piece = { kind, seed, id: kind, x: 0, y: 0, z: 0, lift: 0, yaw: 0, scale: 1 }
-          const grove = isTree(kind)
+
+      async function model(piece) {
+        const { kind } = piece
+        // Coal is in Details on the shelf but comes from the same kit as sandstone.
+        if (woodlandKind(kind, false)) {
+          piece.x = -36
+          piece.z = 48
+          const woods = woodland(bank, [piece], gltf, maps)
+          await woods.ready
+          const [subject] = [...woods.plants, ...woods.stones]
+          return { root: woods.root, detail: `${subject.model}-near`, dispose: woods.dispose }
+        }
+        if (isTree(kind)) {
           layout.pieces = [piece]
-          const building = grove ? undefined : createVillage([piece])
-          await building?.ready
-          building?.setNight(kind === 'lamp' ? 1 : 0.22)
-          const root = building?.root ?? forest(field, maps)
-          if (grove) root.position.y = -field.at(0, 0)
+          const root = forest(field, maps)
+          root.position.y = -field.at(0, 0)
+          return { root }
+        }
+        // The village mounts the middle and far tipples. Photograph the full Blender file.
+        if (kind === 'tipple') {
+          const { scene: root } = await gltf.loadAsync('/village/tipple-detail.glb')
+          root.traverse((node) => {
+            if (!node.isMesh) return
+            node.castShadow = node.receiveShadow = true
+            if (node.material.name === 'Glow') node.material.emissiveIntensity = 0
+          })
+          return { root }
+        }
+        const village = createVillage([piece], false, gltf)
+        await village.ready
+        village.setNight(kind === 'lamp' ? 1 : 0.22)
+        return { ...village, detail: isTrackside(piece) ? '_Satin_full' : undefined }
+      }
+
+      try {
+        const frames = []
+        for (const kind of objects) {
+          const [bearing, elevation, seed, exposure = 1.15] = sittings[kind]
+          const piece = { kind, seed, id: kind, x: 0, y: 0, z: 0, lift: 0, yaw: 0, scale: 1 }
+          const subject = await model(piece)
+          const { root, detail } = subject
           root.traverse((node) => {
             if (node.material?.transparent) node.visible = false
           })
-          renderer.clippingPlanes = grove ? [floor] : []
+          const autumn = SCENERY[kind].theme === 'appalachian'
+          scene.environment = autumn ? ridges : maps.alps
+          renderer.toneMappingExposure = exposure
+          // The tipple's origin is at rail top, the depot's on its paving.
+          floor.constant =
+            kind === 'tipple' ? RAIL_TOP : kind === 'depot' ? RAIL_TOP + SCENERY.platform.height : 0
+          renderer.clippingPlanes = isTree(kind) || autumn ? [floor] : []
           scene.add(root)
-          pose(root, bearing, elevation)
+          const camera = pose(root, piece, bearing, elevation, !!detail)
+          if (isTrackside(piece)) {
+            // The village requests the close file on the second picture, as on the board.
+            for (let i = 0; i < 2; i++) {
+              subject.setDetail(size, true)
+              renderer.render(scene, camera)
+            }
+            await subject.settled()
+          }
           renderer.render(scene, camera)
-          frame(kind, index)
-          if (building) building.dispose()
-          else release(root)
+          if (
+            detail &&
+            !root.getObjectsByProperty('visible', true).some((m) => m.name.endsWith(detail))
+          )
+            throw Error(`Missing close detail: ${kind}`)
+          frames.push(frame(kind))
+          subject.dispose?.()
+          if (root.parent) release(root)
         }
-        return { png: atlas.toDataURL('image/png'), kinds: objects }
+        return frames
       } finally {
+        ridges.dispose()
         for (const map of Object.values(maps)) map.dispose()
         key.shadow.dispose()
         renderer.dispose()
       }
     },
-    { width, height },
+    { size },
   )
   if (errors.length) throw Error(errors.join('\n'))
-  const data = Buffer.from(png.split(',')[1], 'base64')
+  // Reduce each silhouette once, with the same Lanczos filter even on the smallest lettering.
+  const background = '#0000'
+  const cell = { width: width - 2 * inset, height: height - 2 * inset, channels: 4 }
+  const cells = []
+  for (const [i, { png, box }] of plates.entries()) {
+    const input = await sharp(Buffer.from(png.split(',')[1], 'base64'))
+      .extract(box)
+      .resize(cell.width, cell.height, { fit: 'contain', background })
+      .raw()
+      .toBuffer()
+    cells.push({ input, raw: cell, left: i * width + inset, top: inset })
+  }
+  const raw = { width: width * plates.length, height, channels: 4 }
+  const rgba = await sharp({ create: { ...raw, background } })
+    .composite(cells)
+    .raw()
+    .toBuffer()
+  // Rounding RGB to multiples of five costs at most two steps in eight bits. Keep the
+  // full alpha of fine edges, especially spokes and foliage.
+  for (let i = 0; i < rgba.length; i += 4)
+    for (let c = i; c < i + 3; c++) rgba[c] = Math.round(rgba[c] / 5) * 5
+  const data = await sharp(rgba, { raw })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer()
+  if (data.length > 512 * 1024) throw Error(`Scenery strip exceeds 512 KiB: ${data.length} bytes`)
   await writeFile(path, data)
-  console.log(
-    `WebKit ${version} • ${path} • ${width * kinds.length} × ${height} • ${data.length} bytes`,
-  )
+  console.log(`WebKit ${version} • ${path} • ${raw.width} × ${height} • ${data.length} bytes`)
 })

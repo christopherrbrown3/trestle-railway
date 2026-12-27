@@ -10,11 +10,13 @@ import {
   KHRTextureBasisu,
 } from '@gltf-transform/extensions'
 import { MeshoptDecoder } from 'meshoptimizer'
+import sharp from 'sharp'
 import { Box3, Triangle, Vector3 } from 'three'
-import { FORMAT_1 } from '../src/library/layout.ts'
 import { GAUGES, STOCK, type Vehicle } from '../src/rail/types.ts'
+import { plateCount } from '../src/ui/tray-model.ts'
 import { villageFootprints } from '../src/village/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
+import { objects } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 import { RIG, rigNodes } from './fixtures/rig.ts'
 
@@ -404,15 +406,35 @@ test('ui fonts are local variable WOFF2 files inside the cap', () => {
   assert.match(css, /font-family: Oswald/)
 })
 
-test('one transparent model plate per scenery tool ships in the compact PNG', () => {
+test('one transparent model plate per scenery tool ships in the compact PNG', async () => {
   const plates = read('public/scenery.png')
   assert.equal(plates.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
   assert.equal(plates.toString('ascii', 12, 16), 'IHDR')
-  // The strip holds the kinds 1.1.2 knows. The Appalachian kinds join it when K5 redraws it.
-  assert.equal(plates.readUInt32BE(16), FORMAT_1.kinds.length * 160)
-  assert.equal(plates.readUInt32BE(20), 120)
   assert.equal(plates[25], 6, 'RGBA colour is required to show the casing through the margins')
   assert.ok(plates.length <= 512 * KiB)
+  const { data, info } = await sharp(plates)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const width = 160
+  const height = 120
+  const margin = 4
+  assert.equal(info.width, objects.length * width)
+  assert.equal(info.height, height)
+  assert.equal(plateCount(info.width, info.height), objects.length)
+  for (const [index, kind] of objects.entries()) {
+    let solid = 0
+    for (let y = 0; y < height; y++) {
+      const start = y * info.width + index * width
+      for (let x = 0; x < width; x++) {
+        const alpha = data[start + x]
+        if (alpha >= 128) solid++
+        if (x < margin || x >= width - margin || y < margin || y >= height - margin)
+          assert.equal(alpha, 0, `${kind} bleeds into its margin at ${x},${y}`)
+      }
+    }
+    assert.ok(solid > 100, `${kind} has no silhouette`)
+  }
 })
 
 test('the wordmark is a real local SVG inside the cap', () => {
