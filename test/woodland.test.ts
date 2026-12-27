@@ -9,11 +9,14 @@ import {
   Mesh,
   NormalBlending,
   OneFactor,
+  OrthographicCamera,
   PerspectiveCamera,
+  RawShaderMaterial,
   ShaderLib,
   Texture,
   Vector3,
   type WebGLProgramParametersWithUniforms,
+  type WebGLRenderer,
   ZeroFactor,
 } from 'three'
 import { placePiece, SCENERY } from '../src/editor/scenery.ts'
@@ -633,7 +636,13 @@ test('a dense custom forest fits on a phone without dropping any placed trees', 
       width: 960,
       depth: 960,
       strokes: [],
-      pieces: wood(120).map((p) => ({ ...p, x: (p.x * 8) / 7, z: (p.z * 8) / 7 })),
+      pieces: wood(120).map((p) => ({
+        ...p,
+        x: (p.x * 8) / 7,
+        z: (p.z * 8) / 7,
+        // Small trees leave the most room for young growth.
+        scale: 0.5,
+      })),
     }),
     true,
   )
@@ -748,6 +757,45 @@ test('pictures are drawn from the camera outwards, so that near crowns can hide 
   }
 })
 
+test('shadows are drawn from the sun outwards at every hour, without dropping a plant', async () => {
+  const { loader } = woodsLoader()
+  const woods = woodland(land, gap.pieces, loader, grain)
+  await woods.ready
+  const eye = [205, 118, 235]
+  look(woods, eye, [0, 20, 0], ALLOWANCES.laptop)
+  const sun = new OrthographicCamera()
+  for (const way of [
+    [0.89, 0.17, 0.41],
+    [0.89, 0.9, 0.41],
+  ]) {
+    sun.position.set(way[0], way[1], way[2]).normalize()
+    sun.lookAt(0, 0, 0)
+    sun.updateMatrixWorld()
+    const { x: a, y: b, z: c } = sun.position
+    const flat = woods.root.children.find((m) => m.name === 'woods-shade-flat') as Mesh
+    // The shadow map asks before each draw. The next choice follows the light it saw.
+    const nothing = undefined as never
+    flat.onBeforeShadow(nothing, flat as never, sun, sun, flat.geometry, nothing, nothing)
+    eye[0] += 1
+    const meshes = look(woods, eye, [0, 20, 0], ALLOWANCES.laptop)
+    const found: number[] = []
+    for (const mesh of meshes.filter((m) => /^woods-shade/.test(m.name))) {
+      const { array } = mesh.geometry.getAttribute('listed')
+      let last = -Infinity
+      for (let k = 0; k < count(mesh); k++) {
+        const i = array[k * 2]
+        const { x, y, z, height } = woods.plants[i]
+        const d = -(x * a + (y + height / 2) * b + z * c)
+        assert.ok(d > last - 1.001, `plant ${i} comes ${last - d} m late`)
+        last = Math.max(last, d)
+        found.push(i)
+      }
+    }
+    assert.equal(new Set(found).size, woods.plants.length)
+    assert.equal(found.length, woods.plants.length)
+  }
+})
+
 test("the river's mirror and a camera at rest leave the levels of the picture alone", async () => {
   const { loader } = woodsLoader()
   const woods = woodland(ground, wood(9), loader, grain)
@@ -802,10 +850,10 @@ test('shared woodland programs have matching sources with distinct material unif
     if (!(mesh instanceof Mesh)) continue
     for (const mat of [mesh.material, mesh.customDepthMaterial]) if (mat) paints.set(mat.name, mat)
   }
-  const compile = (name: string, base: 'lambert' | 'depth') => {
+  const compile = (name: string) => {
     const mat = paints.get(name)
     assert.ok(mat, name)
-    const { vertexShader, fragmentShader } = ShaderLib[base]
+    const { vertexShader, fragmentShader } = ShaderLib.lambert
     const shader = {
       vertexShader,
       fragmentShader,
@@ -816,19 +864,50 @@ test('shared woodland programs have matching sources with distinct material unif
     assert.doesNotMatch(source.join('\n'), /undefined|#pragma chunk/)
     return { source, uniforms: shader.uniforms }
   }
-  const bark = compile('bark', 'lambert')
+  const bark = compile('bark')
   assert.equal(bark.uniforms.woody.value, true)
   for (const name of ['sprays', 'boughs']) {
-    const leaves = compile(name, 'lambert')
+    const leaves = compile(name)
     assert.deepEqual(leaves.source, bark.source)
     assert.equal(leaves.uniforms.woody.value, false)
   }
-  const flat = compile('picture-shade-flat', 'depth')
-  const round = compile('picture-shade-round', 'depth')
+  // Both shadows ask for the extension before three.js compiles the one program they share.
+  const depth = (name: string) => {
+    const mat = paints.get(name)
+    assert.ok(mat instanceof RawShaderMaterial, name)
+    const asked: string[] = []
+    const extensions = { has: (key: string) => asked.push(key) }
+    mat.onBeforeCompile(mat as never, { extensions } as unknown as WebGLRenderer)
+    assert.deepEqual(asked, ['EXT_conservative_depth'])
+    const source = [mat.customProgramCacheKey(), mat.vertexShader, mat.fragmentShader]
+    assert.doesNotMatch(source.join('\n'), /undefined|#pragma chunk|#include/)
+    return { source, uniforms: mat.uniforms }
+  }
+  const flat = depth('picture-shade-flat')
+  const round = depth('picture-shade-round')
   assert.deepEqual(flat.source, round.source)
+  // An extension comes before any code, or WebGL 2 refuses the shader.
+  const [, , fragment] = flat.source
+  const code = fragment
+    .replace(/\/\/.*/g, '')
+    .split('\n')
+    .filter((line) => line.trim())
+  assert.match(code[0], /^#extension GL_EXT_conservative_depth : enable$/)
+  assert.match(fragment, /layout\(depth_greater\) out highp float gl_FragDepth;/)
+  assert.equal(flat.uniforms.map.value, round.uniforms.map.value)
   assert.equal(flat.uniforms.flatCrown.value, true)
   assert.equal(round.uniforms.flatCrown.value, false)
-  compile('picture', 'lambert')
+  const picture = compile('picture')
+  assert.deepEqual(picture.source, bark.source)
+  assert.equal(picture.uniforms.picture.value, true)
+  assert.equal(bark.uniforms.picture.value, false)
+  assert.equal(picture.uniforms.woody.value, false)
+  assert.equal(picture.uniforms.plants.value, bark.uniforms.plants.value)
+  // The renderer also keys a Lambert program on whether the geometry has normals.
+  for (const mesh of woods.root.children) {
+    if (mesh instanceof Mesh && ['bark', 'sprays', 'boughs', 'picture'].includes(mesh.material.name))
+      assert.ok(mesh.geometry.hasAttribute('normal'), mesh.name)
+  }
 })
 
 test('the ground finds each crown once, and the maps go with the last table that shows them', async () => {

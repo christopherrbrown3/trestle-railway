@@ -1,9 +1,10 @@
 import {
   DoubleSide,
+  GLSL3,
   type IUniform,
-  MeshDepthMaterial,
   MeshLambertMaterial,
   OneFactor,
+  RawShaderMaterial,
   ShaderChunk,
   type Texture,
   Vector3,
@@ -67,113 +68,94 @@ function foliage(map: Texture, name: string) {
 }
 
 /**
- * Trunks, sprays of leaves and the boughs of middle trees share a program. Sprays are cards,
- * as are the leaves of each bough. `contrast` gives back what the size of the cards takes, and
- * `spread` makes them larger than they grew, to close the gaps a tree of few cards would show.
- */
-export function leaves(
-  sheet: Sheet,
-  name: 'bark' | 'sprays' | 'boughs',
-  { glsl, soft }: Eye,
-  contrast = 1,
-  spread = 1,
-) {
-  const mat = foliage(sheet.map, name)
-  mat.customProgramCacheKey = () => 'woods-leaves'
-  mat.onBeforeCompile = (s: Shader) => {
-    const wood = name === 'bark'
-    const at = (key: string) => (wood ? new Vector4().fromArray(sheet.places[key]) : new Vector4())
-    Object.assign(s.uniforms, {
-      soft,
-      woody: { value: wood },
-      hideAt: { value: at('bark') },
-      reliefAt: { value: at('barkRelief') },
-      contrast: { value: contrast },
-      spread: { value: spread },
-      toRelief: { value: beside(sheet, name, `${name}Relief`) },
-    })
-    s.vertexShader = patch(glsl.plant + glsl.head + s.vertexShader, {
-      beginnormal_vertex: 'vec3 objectNormal = turned(normal);',
-      begin_vertex: glsl.stand,
-    })
-    s.fragmentShader = patch(glsl.tint + s.fragmentShader, {
-      lights_lambert_pars_fragment: glsl.light,
-      shadowmap_pars_fragment: `#include <shadowmap_pars_fragment>${glsl.sun}`,
-      lights_fragment_begin: SUNLIT,
-      map_pars_fragment: `#include <map_pars_fragment>${glsl.tiled}`,
-      map_fragment: glsl.colour,
-      alphatest_fragment: '',
-      normal_fragment_begin: '',
-      normal_fragment_maps: '',
-      aomap_fragment: glsl.shade,
-    })
-  }
-  return mat
-}
-
-/**
  * Every plant beyond the middle distance is one square with a picture of its tree from this
  * side, one of sixty-four. The picture knows its own depth, so it takes the light as the tree
  * itself does. All plants cast their shadows this way: the ones near the camera with the shape
  * of their crowns, so that bough shades bough, and the others as flat boards.
  */
-export function pictures({ map, places }: Sheet, kinds: readonly View[], plants: Texture, gaze: Eye) {
+export function pictures(sheet: Sheet, kinds: readonly View[], plants: Texture, gaze: Eye) {
   const n = kinds.length
   const { glsl, ...eye } = gaze
-  const defines = `#define PICTURE\n#define KINDS ${n}\n#define GRID_SIZE ${GRID}.\n#define SHELF ${SHELF}\n`
+  const defines = `#define KINDS ${n}\n#define GRID_SIZE ${GRID}.\n#define SHELF ${SHELF}\n`
   const vertex = defines + glsl.plant + glsl.views + glsl.viewHead
   const look = glsl.tiled + glsl.views + glsl.look
   const uniforms = {
     ...eye,
     plants: { value: plants },
     viewerReach: { value: 170 },
-    canopyAt: { value: new Vector4().fromArray(places.canopy) },
+    canopyAt: { value: new Vector4().fromArray(sheet.places.canopy) },
     boxes: { value: kinds.map((k) => k.box) },
     insets: { value: kinds.map((k) => k.inset) },
     frames: { value: kinds.map((k) => k.frame) },
     reliefs: { value: kinds.map((k) => k.relief) },
   }
-  const colour = foliage(map, 'picture')
-  colour.customProgramCacheKey = () => `woods-picture-${n}`
-  colour.onBeforeCompile = (s: Shader) => {
-    Object.assign(s.uniforms, uniforms)
-    s.vertexShader = patch(vertex + s.vertexShader, {
-      beginnormal_vertex: 'vec3 objectNormal = vec3(0., 1., 0.);',
-      begin_vertex: glsl.viewStand,
-      project_vertex: glsl.upright,
-    })
-    s.fragmentShader = patch(defines + glsl.tint + s.fragmentShader, {
-      lights_lambert_pars_fragment: glsl.light + look,
-      shadowmap_pars_fragment: `#include <shadowmap_pars_fragment>${glsl.sun}`,
-      map_fragment: glsl.picture,
-      alphatest_fragment: '',
-      normal_fragment_begin: `vec3 normal = normalize((viewMatrix * vec4(lean, 0.)).xyz);
-       vec3 nonPerturbedNormal = normal;`,
-      normal_fragment_maps: '',
-      lights_fragment_begin: SUNLIT,
-    })
-  }
-  // Both depth passes use the same program. Only the closer crowns look up relief.
-  const shade = (pass: 'round' | 'flat') => {
-    const mat = new MeshDepthMaterial({ side: DoubleSide })
-    mat.name = `picture-shade-${pass}`
-    mat.customProgramCacheKey = () => `woods-shade-${n}`
+  // A single Lambert program for all three levels. Only pictures read their site from
+  // the texture. The other two levels get it from per-instance attributes. The uniform
+  // chooses once per draw, so adjacent pixels always follow the same path.
+  const leaves = (
+    atlas: Sheet,
+    name: 'bark' | 'sprays' | 'boughs' | 'picture',
+    contrast = 1,
+    spread = 1,
+  ) => {
+    const mat = foliage(atlas.map, name)
+    mat.customProgramCacheKey = () => `woods-leaves-${n}`
     mat.onBeforeCompile = (s: Shader) => {
-      Object.assign(s.uniforms, uniforms, { flatCrown: { value: pass === 'flat' } })
-      const shadow = '#define WOODS_SHADOW\n'
-      s.vertexShader = patch(shadow + vertex + s.vertexShader, {
-        begin_vertex: glsl.viewStand,
+      const wood = name === 'bark'
+      const picture = name === 'picture'
+      const at = (key: string) => (wood ? new Vector4().fromArray(atlas.places[key]) : new Vector4())
+      Object.assign(s.uniforms, uniforms, {
+        picture: { value: picture },
+        woody: { value: wood },
+        hideAt: { value: at('bark') },
+        reliefAt: { value: at('barkRelief') },
+        contrast: { value: contrast },
+        spread: { value: spread },
+        toRelief: { value: picture ? new Vector4() : beside(atlas, name, `${name}Relief`) },
       })
-      s.fragmentShader = patch(shadow + defines + s.fragmentShader, {
-        map_pars_fragment: `#include <map_pars_fragment>${look}`,
-        map_fragment: glsl.shadow,
+      s.vertexShader = patch(vertex + glsl.head + s.vertexShader, {
+        beginnormal_vertex:
+          'find(); vec3 objectNormal = picture ? vec3(0., 1., 0.) : turned(normal);',
+        begin_vertex: `vec3 transformed; float seatDepth;
+          if (picture) { ${glsl.viewStand}${glsl.upright} } else { ${glsl.stand} }`,
+        project_vertex: `#include <project_vertex>
+          if (picture) gl_Position.z = seatDepth * gl_Position.w;`,
+      })
+      s.fragmentShader = patch(defines + glsl.tint + s.fragmentShader, {
+        lights_lambert_pars_fragment: glsl.light + look,
+        shadowmap_pars_fragment: `#include <shadowmap_pars_fragment>${glsl.sun}`,
+        lights_fragment_begin: SUNLIT,
+        map_fragment: `vec3 normal, place; float sift = 0.;
+          if (picture) { ${glsl.picture} } else { ${glsl.colour} }
+          vec3 nonPerturbedNormal = normal;`,
         alphatest_fragment: '',
+        normal_fragment_begin: '',
+        normal_fragment_maps: '',
+        aomap_fragment: glsl.shade,
       })
     }
     return mat
   }
+  // Both depth passes use the same program. Only the closer crowns look up relief. Three puts
+  // code of its own before that of other materials, and an extension has to come first.
+  const shade = (pass: 'round' | 'flat') => {
+    const mat = new RawShaderMaterial({
+      name: `picture-shade-${pass}`,
+      glslVersion: GLSL3,
+      side: DoubleSide,
+      uniforms: { ...uniforms, map: { value: sheet.map }, flatCrown: { value: pass === 'flat' } },
+      vertexShader:
+        glsl.shadowHead + vertex + glsl.shadowStand.replace('#include <viewStand>', glsl.viewStand),
+      fragmentShader: glsl.shadowSeen + defines + look + glsl.shadow,
+    })
+    mat.onBeforeCompile = (_, renderer) => {
+      renderer.extensions.has('EXT_conservative_depth')
+    }
+    return mat
+  }
   return {
-    colour,
+    colour: leaves(sheet, 'picture'),
+    leaves,
     /** How far from the camera a crown still shades itself, in metres. */
     reach: uniforms.viewerReach,
     round: shade('round'),

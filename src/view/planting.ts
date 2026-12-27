@@ -349,10 +349,11 @@ function sapling(
   pick: number,
   own: () => number,
 ): Plant[] {
-  // Few stand right under a crown, most where the sky shows between crowns.
-  if (pick > mix(0.96, 0.2, smooth(0, 0.45, cover))) return []
+  // None stand under a crown, and a few where the sky shows between crowns.
+  if (pick > mix(0.5, 0, smooth(-0.25, 0.2, cover))) return []
   const light = smooth(0.34, -0.2, cover)
-  const most = max(9.5, beside.height * 0.74)
+  // Never over the old trees round it, which stand low where a taller one would hide the line.
+  const most = max(min(9.5, beside.height * 0.85), beside.height * 0.74)
   const tall = mix(3.4, most, light * own() ** 0.6) * (0.8 + 0.4 * own())
   const { species, hue: near } = beside
   const kind = own()
@@ -398,7 +399,7 @@ function mantle(
   own: () => number,
 ): Plant[] {
   const close = smooth(9, 3.4, nearest)
-  if (pick > 0.12 + 0.62 * close) return []
+  if (pick > 0.08 + 0.54 * close) return []
   const { x, z } = by
   const kind = own()
   if (kind < 0.36 || close < 0.3) {

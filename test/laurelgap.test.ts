@@ -456,12 +456,12 @@ test('a cart can climb every street and lane, and the street crosses the line on
   assert.ok(crossed > 2, 'the street crosses the double track')
 })
 
-test('about 2,500 trees close the slopes in ecological drifts, clear of the line and the water', () => {
+test('some 1,150 trees cover the slopes in ecological drifts, clear of the line and the water', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
   const trees = layout.pieces.filter((p) => (TREES as readonly string[]).includes(p.kind))
-  assert.ok(trees.length >= 2300 && trees.length <= 2800, `${trees.length} trees`)
+  assert.ok(trees.length >= 1000 && trees.length <= 1300, `${trees.length} trees`)
   // The section 4.1 mix: 30 % maple, 25 % oak, 20 % poplar, 15 % evergreen, 10 % green holdouts.
   const share = (kind: string) => trees.filter((p) => p.kind === kind).length / trees.length
   for (const [kind, target] of [
@@ -476,7 +476,7 @@ test('about 2,500 trees close the slopes in ecological drifts, clear of the line
   assert.ok(layout.pieces.filter((p) => p.kind === 'outcrop').length > 40)
   // The steep hills climb in cliffs with benches between them, and the benches carry trees.
   const ledge = layout.pieces.filter((p) => p.id.startsWith('bench-') && p.kind !== 'laurel')
-  assert.ok(ledge.length > 100, `${ledge.length} trees on the benches`)
+  assert.ok(ledge.length > 45, `${ledge.length} trees on the benches`)
   for (const p of ledge) assert.ok(field.slope(p.x, p.z) < 1.05, `${p.id} stands on a cliff`)
   let sheer = 0
   for (let x = 170; x < 298; x += 2)

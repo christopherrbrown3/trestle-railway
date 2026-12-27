@@ -17,7 +17,6 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  type MeshDepthMaterial,
   NormalBlending,
   RGBAFormat,
   Sphere,
@@ -28,9 +27,9 @@ import {
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { ALLOWANCES, type Allowance } from '../stock/levels.ts'
 import type { Field } from '../world/field.ts'
-import { hypot, max, min } from '../world/math.ts'
+import { max, min } from '../world/math.ts'
 import type { Placement } from '../world/types.ts'
-import { type Eye, eye, GRID, leaves, pictures, SHELF } from './foliage.ts'
+import { type Eye, eye, GRID, pictures, SHELF } from './foliage.ts'
 import { buffers, fetchDetail, fetchKit, type Kit, type Shelf, share, type View } from './kit.ts'
 import { type Plant, planting, SHRUBS, SPREAD } from './planting.ts'
 import { type Grain, type Rock, rockery, rocks } from './stones.ts'
@@ -214,7 +213,7 @@ class Row {
     this.buffer.needsUpdate = true
   }
   /** Throw shadows and never be seen. */
-  shade(depth: MeshDepthMaterial) {
+  shade(depth: Material) {
     const { mesh } = this
     mesh.castShadow = true
     mesh.customDepthMaterial = depth
@@ -229,13 +228,13 @@ class Row {
 }
 
 /** Put numbers in order of their distance, near to far, by the metre. That is all it takes to
- * draw most crowns before the ones they hide. */
-function ranked(distance: Float32Array, order: Uint32Array) {
-  const starts = new Uint32Array(1026)
-  const slot = (d: number) => min(1024, Math.floor(d))
-  for (const d of distance) starts[slot(d) + 1]++
+ * draw most crowns before the ones they hide, from the camera or from the sun. */
+function ranked(distance: Float32Array, order: Uint32Array, starts: Uint32Array) {
+  starts.fill(0)
+  const slot = (d: number) => max(0, min(1024, Math.floor(d)))
+  for (let i = 0; i < distance.length; i++) starts[slot(distance[i]) + 1]++
   for (let i = 1; i < starts.length; i++) starts[i] += starts[i - 1]
-  for (const [i, d] of distance.entries()) order[starts[slot(d)]++] = i
+  for (let i = 0; i < distance.length; i++) order[starts[slot(distance[i])]++] = i
 }
 
 /** The camera something was chosen for, and how many metres and how far round it may move. */
@@ -286,12 +285,14 @@ class Levels {
   /** How far each plant has come from its past level to the one it has now, 0 to 1. */
   readonly come: Float32Array
   private seen: Uint8Array
+  private spare: Uint8Array
   private readonly crossing = new Set<number>()
   constructor(count: number) {
     this.now = new Uint8Array(count)
     this.past = new Uint8Array(count)
     this.come = new Float32Array(count).fill(1)
     this.seen = new Uint8Array(count)
+    this.spare = new Uint8Array(count)
   }
   get busy() {
     return this.crossing.size > 0
@@ -299,7 +300,8 @@ class Levels {
   /** Give the plants in view their levels, one after another. The others go back to pictures. */
   set(inView: readonly number[], level: (plant: number) => number, cut: boolean) {
     const { now, past, come, crossing, seen: before } = this
-    this.seen = new Uint8Array(before.length)
+    this.seen = this.spare.fill(0)
+    this.spare = before
     for (const i of inView) {
       this.seen[i] = 1
       const next = level(i)
@@ -312,8 +314,8 @@ class Levels {
       }
       if (cut || !before[i]) this.arrive(i)
     }
-    for (const [i, was] of before.entries()) {
-      if (!was || this.seen[i]) continue
+    for (let i = 0; i < before.length; i++) {
+      if (!before[i] || this.seen[i]) continue
       now[i] = PICTURE
       this.arrive(i)
     }
@@ -448,6 +450,8 @@ function mount(
   const corners = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0])
   square.setAttribute('position', new BufferAttribute(corners, 3))
   square.setIndex([0, 1, 2, 0, 2, 3])
+  // A square with normals shares the same Lambert variant as the modelled trees.
+  square.computeVertexNormals()
   const lineup = (name: string) => new Row(name, square, paints.colour, stock.length)
   const distant = lineup('woods-far')
   distant.mesh.onBeforeRender = (renderer) => {
@@ -458,6 +462,20 @@ function mount(
   const boards = lineup('woods-shade-flat').shade(paints.flat)
   const crowns = lineup('woods-shade-round').shade(paints.round)
   root.add(distant.mesh, boards.mesh, crowns.mesh)
+  const bins = new Uint32Array(1026)
+  let turned = 0
+  // The way to the sun, and the plants in the order in which its light meets them.
+  const sun = new Vector3()
+  const sunlit = new Uint32Array(stock.length)
+  boards.mesh.onBeforeShadow = (_renderer, _object, _camera, { matrixWorld }) => {
+    const [x, y, z] = matrixWorld.elements.slice(8, 11)
+    if (sun.x * x + sun.y * y + sun.z * z > 0.9995) return
+    sun.set(x, y, z)
+    // The middle of the table lies 512 m into the range that `ranked` tells apart.
+    const depth = stock.map((p) => 512 - p.x * x - (p.y + p.height / 2) * y - p.z * z)
+    ranked(Float32Array.from(depth), sunlit, bins)
+    turned++
+  }
   paints.colour.addEventListener('dispose', () => {
     library.dispose()
     paints.flat.dispose()
@@ -474,7 +492,7 @@ function mount(
   const middle = level({
     shelf: kit.middle,
     suffix: '-middle',
-    material: leaves(kit.pictures, 'boughs', gaze, 1.5, 1.25),
+    material: paints.leaves(kit.pictures, 'boughs', 1.5, 1.25),
     turn: 'boughs',
   })
   let near: Level | undefined
@@ -483,10 +501,10 @@ function mount(
       {
         shelf: sprays,
         suffix: '-near',
-        material: leaves(sheet, 'sprays', gaze, 1.75, 1),
+        material: paints.leaves(sheet, 'sprays', 1.75, 1),
         turn: 'leaves',
       },
-      { shelf: wood, suffix: '-wood-near', material: leaves(sheet, 'bark', gaze), turn: 'trunks' },
+      { shelf: wood, suffix: '-wood-near', material: paints.leaves(sheet, 'bark'), turn: 'trunks' },
     )
   }
 
@@ -550,15 +568,21 @@ function mount(
   function choose(limit: Woods, cut: boolean, lens: number) {
     const keep = limit === WOODS.phone ? light : undefined
     seen.length = 0
-    for (const [i, { x, y, z, height }] of stock.entries()) {
+    // This walk touches thousands of trees on a moving frame. Avoid a temporary
+    // pair per tree and use ordinary Euclidean distance within the layout bounds.
+    for (let i = 0; i < stock.length; i++) {
       if (keep && !keep[i]) continue
-      away[i] = hypot(x - eyeAt.x, y + height / 2 - eyeAt.y, z - eyeAt.z)
+      const { x, y, z, height } = stock[i]
+      const dx = x - eyeAt.x,
+        dy = y + height / 2 - eyeAt.y,
+        dz = z - eyeAt.z
+      away[i] = Math.sqrt(dx * dx + dy * dy + dz * dz)
       // A plant keeps the level it has a little longer, or it would flicker at the border.
       gaps[i] = (away[i] / lens) * pace[i] * (cut ? 1 : STAY[levels.now[i]])
       if (gaps[i] < limit.middle * reach[i] * 1.1 && inView(i, 1, 0.03)) seen.push(i)
     }
     seen.sort((a, b) => gaps[a] - gaps[b])
-    ranked(away, sorted)
+    ranked(away, sorted, bins)
     order = keep ? sorted.filter((i) => keep[i]) : sorted
     // The far squares are always there. What is left of the budget goes to the nearest first, up
     // to half of it for whole trees and the rest for boughs.
@@ -611,8 +635,11 @@ function mount(
     paints.reach.value = limit.shade
     boards.clear()
     crowns.clear()
-    for (const i of order)
-      (away[i] < limit.shade + 6 && inView(i, 6, 0.12) ? crowns : boards).put(i, 1)
+    const keep = limit === WOODS.phone ? light : undefined
+    for (const i of turned ? sunlit : order) {
+      if (keep && !keep[i]) continue
+      ;(away[i] < limit.shade + 6 && inView(i, 6, 0.12) ? crowns : boards).put(i, 1)
+    }
     boards.commit()
     crowns.commit()
   }
@@ -623,7 +650,8 @@ function mount(
       if (level === PICTURE) distant.put(i, share)
       else (level === WHOLE && near ? near : middle).put(kinds[i], records, i * STRIDE, share)
     }
-    for (const i of order) {
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k]
       const share = max(levels.come[i], 1 / 64)
       draw(i, levels.now[i], share)
       if (share < 1) draw(i, levels.past[i], -share)
@@ -668,7 +696,7 @@ function mount(
       const lens = p[5] / LENS
       setStones(eyeAt, frustum, limit.stone * lens)
       choose(limit, !!due?.cut, lens)
-      if (shading.due(eyeAt, forward, p, limit)) shadow(limit)
+      if (shading.due(eyeAt, forward, p, limit, turned)) shadow(limit)
     }
     fill()
   }
