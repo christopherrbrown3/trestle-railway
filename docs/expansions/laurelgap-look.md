@@ -15,7 +15,8 @@ Laurel Gap is a late October afternoon in the southern West Virginia coalfield, 
 - **Three planes in every view.** A dark, textured foreground (laurel, rock, ties), a lit middle ground where the subject sits (viaduct, train, depot) and hazy ridges behind. Put the horizon in the upper or lower third, never across the middle.
 - **The viaduct is the hero.** The overview frames it with the sun raking across its face, as section 3.5 of the plan asks. Nothing taller than the deck stands between the overview camera and the viaduct.
 - **Lead lines.** The river and the rails lead into the frame. The coal loop runs low beside the water and the passenger loop runs high along the ridge, so the eye climbs the gorge.
-- **Closed canopy.** On a slope the forest is continuous and no grass shows between the trees. Open ground exists only where people cleared it: town terraces, the right of way, yards, river bars and the lips of cuts. Lichtensee's scattered Alpine planting does not carry over (see `retint-overview.jpg` in section 5).
+- **The train in sight.** The owner's call of 27 December 2026: no tree may hide the train from the game's own cameras, so the woods stand back from the line and step down to it. This comes before the closed canopy.
+- **Closed canopy.** Away from the line, on a slope the forest is continuous and no grass shows between the trees. Open ground exists only where people cleared it: town terraces, the right of way, yards, river bars and the lips of cuts. Lichtensee's scattered Alpine planting does not carry over (see `retint-overview.jpg` in section 5).
 - **Interrupt the forest.** Every 60–100 m along the line something made by people breaks the trees: a cut, a portal, a house, a signal, a crossing.
 - **Reserve strong colour** for the Tuscan red train and for sunlit red maples. Buildings stay muted: a white chapel, dull red brick and faded paint on the company houses.
 

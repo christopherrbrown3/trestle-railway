@@ -1340,7 +1340,8 @@ function town(layout: Layout) {
 }
 
 // ---- The forest -----------------------------------------------------------------------------
-// About 2,500 trees close the canopy on every slope, in drifts that follow the ground: red maple by
+// Some 1,200 trees stand back from the line and keep the trains in sight (`skyline`). Away from it
+// they close over the slopes in drifts that follow the ground: red maple by
 // water, tulip poplar in the coves and on the lower slopes, oak on the ridges, hemlock in the
 // ravines with laurel thickets beneath, and a few green holdouts. Open ground is only where people
 // cleared it: the town, the right of way and the river.
