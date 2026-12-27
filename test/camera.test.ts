@@ -5,6 +5,7 @@ import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
 import { planting, SHRUBS } from '../src/view/planting.ts'
+import { CLIMB, Sight } from '../src/view/sight.ts'
 import { EVENING } from '../src/view/sky.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
@@ -272,4 +273,82 @@ test('the woods of Laurel Gap leave both trains in sight all the way round, in e
         assert.ok(marks > 60, `${start.name}, ${view}: only ${marks} marks`)
         assert.ok(lost / marks < 0.03, `${start.name}, ${view}: ${lost} of ${marks} hidden`)
       }
+})
+
+/** The engine of a train as three points along its boiler. */
+function boiler(pose: { position: { x: number; y: number; z: number }; tangent: Vector3 | object }) {
+  const along = asV(pose.tangent as Vector3)
+  return [-6, 0, 6].map((d) => ({
+    point: asV(pose.position as Vector3)
+      .addScaledVector(along, d)
+      .addScaledVector(Y, 2.2),
+    weight: 1,
+  }))
+}
+
+for (const view of ['follow', 'trackside'] as const)
+  test(`trees a player plants across the ${view} lens move it, not the train out of sight`, () => {
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    // The coal train opens on open ground, where a tree can stand taller than the line.
+    const train = layout.trains[1]
+    const pose = trainPoses(graph, train)[0]
+    const look = () => {
+      const field = new Field(layout, graph)
+      const rig = new Cameras()
+      rig.camera.aspect = 1.6
+      rig.reset(field, true)
+      rig.set(view, field, true)
+      rig.update(0, field, graph, { train, pose, eye: v() })
+      return { field, lens: rig.camera.position.clone() }
+    }
+    const open = look().lens
+    // A screen of oaks two thirds of the way from the engine to where the lens stood.
+    const engine = asV(pose.position)
+    const across = open.clone().sub(engine).cross(Y).normalize()
+    for (let i = -3; i <= 3; i++) {
+      const { x, z } = engine
+        .clone()
+        .lerp(open, 0.55)
+        .addScaledVector(across, i * 4)
+      layout.pieces.push({ id: `screen${i}`, kind: 'oak', x, z, yaw: 0, scale: 1.3, seed: 7 + i, lift: 0 })
+    }
+    const { field, lens } = look()
+    const sight = new Sight(field)
+    const marks = boiler(pose)
+    assert.ok(sight.hidden(marks, open) > 0.6, 'the screen hides the engine from the old place')
+    assert.ok(sight.hidden(marks, lens) < 0.35, `${sight.hidden(marks, lens)} hidden`)
+    assert.ok(!sight.cover.crowds(lens), 'and the lens is not among its leaves')
+  })
+
+test('in the cuts of Laurel Gap the chase lens swings or closes in before it climbs overhead', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  for (const start of layout.trains) {
+    const train = structuredClone(start)
+    train.throttle = 0.5
+    const rig = new Cameras()
+    rig.camera.aspect = 1.6
+    rig.reset(field, true)
+    let frames = 0,
+      steep = 0,
+      wasCab = false
+    const prior = v()
+    for (let i = 0; i < 160 * 30; i++) {
+      if (i) stepTrains(graph, [train], 1 / 30)
+      const pose = trainPoses(graph, train)[0]
+      rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+      const lens = rig.camera.position
+      if (i && !rig.inCab && !wasCab)
+        assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump on ${train.cursor.track}`)
+      prior.copy(lens)
+      wasCab = rig.inCab
+      if (rig.inCab) continue
+      const off = lens.clone().sub(asV(pose.position))
+      frames++
+      if (Math.atan2(off.y - 1.85, Math.hypot(off.x, off.z)) > CLIMB + 0.09) steep++
+    }
+    assert.ok(steep / frames < 0.03, `${start.name}: ${steep} of ${frames} from above`)
+  }
 })

@@ -1,20 +1,76 @@
 import type { Vector3 } from 'three'
 import { type VillageKind, villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
-import { abs, clamp, cos, hypot, max, min, random, sin, smooth } from '../world/math.ts'
+import { abs, clamp, cos, hypot, max, min, PI, random, sin, smooth } from '../world/math.ts'
+import { Cover } from './cover.ts'
+import { type Plant, planting, woodlandKind } from './planting.ts'
+import { type Rock, rocks } from './stones.ts'
+
+/** What the woods of a table drew, if the caller has it to hand. */
+export type Growth = { plants: readonly Plant[]; stones: readonly Rock[] }
+/** A part of the train to keep in sight, and how much it matters. */
+export type Mark = { point: Vector3; weight: number }
+
+/** A chase lens climbs no steeper than this. It swings round or comes closer instead. */
+export const CLIMB = 0.79
+/** Turns of the arm to try, in radians, after the one the player left it at. */
+const SWINGS = [0, -0.35, 0.35, -0.75, 0.75]
+const LIFTS = [0, 0.22]
+const REACHES = [1, 0.7, 0.45]
+/** Seconds between looks round for a better place. */
+const LOOK = 0.25
+
+/** Where a chase arm is, relative to where the player left it. */
+export type Arm = { swing: number; lift: number; reach: number }
+const REST: Arm = { swing: 0, lift: 0, reach: 1 }
+
+export type Chase = {
+  /** The engine, which the arm turns about. */
+  anchor: Vector3
+  /** From the engine to the point the player's arm hangs from, a little behind and below. */
+  lead: Vector3
+  /** The way the train heads and the way to its side, level. */
+  tangent: Vector3
+  side: Vector3
+  speed: number
+  /** The player's own bearing from the train, tilt and length of arm. */
+  bearing: number
+  elevation: number
+  length: number
+  marks: readonly Mark[]
+  /** Whether a lens off this way of the train sees it in shadow. */
+  shaded: (x: number, z: number) => boolean
+}
 
 /** Conservative heights of the scenery, computed only when a layout changes.
- * A chase lens can rise clear of a bough before its near plane reaches it.
+ * A chase lens can rise clear of a bank or swing round a crown before its near plane reaches it.
  * There is no need to make scenery disappear or cast per-triangle rays. */
 export class Sight {
   readonly field: Field
   readonly tops: Float32Array
-  constructor(field: Field) {
+  readonly cover: Cover
+  /** Where the chase arm is now and where it is going. */
+  private arm = { ...REST }
+  private goal = { ...REST }
+  private since = 0
+  private held = 0
+  private slope = 0
+  private pull = 1
+  /** The lens from the train, a frame ago. */
+  private last?: Vector3
+  constructor(field: Field, growth?: Growth) {
     this.field = field
     this.tops = field.heights.slice()
-    for (const p of field.layout.pieces) {
+    const { pieces, land } = field.layout
+    this.cover = new Cover(
+      growth?.plants ?? planting(field, pieces),
+      growth?.stones ?? rocks(field, pieces),
+    )
+    for (const p of pieces) {
       const { kind, scale, x, z, yaw, lift } = p
       const base = field.at(x, z) + lift
+      // The woods' own trees are in the cover, as crowns rather than as ground.
+      if (woodlandKind(kind, land === 'appalachian')) continue
       if (kind === 'pine' || kind === 'larch' || kind === 'birch') {
         const broad = kind === 'birch'
         const rng = random(p.seed)
@@ -67,34 +123,181 @@ export class Sight {
     }
     return min(required, 1.46)
   }
-  /** Project the desired position onto the clear part of its vertical arc.
-   * Sampling ahead and behind damps quick changes at the edge of a cutting. */
-  aim(anchor: Vector3, wanted: Vector3, tangent: Vector3, speed: number, prior: number, dt: number) {
-    const dx = wanted.x - anchor.x,
-      dz = wanted.z - anchor.z,
-      dy = wanted.y - anchor.y
-    const planar = hypot(dx, dz) || 0.001
-    const length = hypot(planar, dy),
-      u = dx / planar,
-      v = dz / planar
-    const base = Math.atan2(dy, planar)
-    let required = base
+  /** Whether ground, a building or the woods stand between a mark and the lens. */
+  hides(mark: Vector3, lens: Vector3) {
+    const dx = lens.x - mark.x,
+      dy = lens.y - mark.y,
+      dz = lens.z - mark.z
+    const flat = hypot(dx, dz)
+    for (let d = 2; d < flat; d += 1.5) {
+      const t = d / flat
+      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.tops) > mark.y + dy * t) return true
+    }
+    return this.cover.hides(mark, lens)
+  }
+  /** The weighted share of the marks a lens cannot see. */
+  hidden(marks: readonly Mark[], lens: Vector3) {
+    let lost = 0,
+      all = 0
+    for (const { point, weight } of marks) {
+      all += weight
+      if (this.hides(point, lens)) lost += weight
+    }
+    return all ? lost / all : 0
+  }
+
+  /** The tilt that clears the ground and buildings, looking a little ahead and behind. */
+  private required(chase: Chase, u: number, v: number, length: number) {
+    const { anchor, tangent, speed } = chase
+    let required = 0
     const look = min(9, abs(speed) * 0.45)
     for (const dist of [-6, -3, 0, 3, 6, 6 + look, -6 - look]) {
       const k = abs(dist)
       const x = anchor.x + tangent.x * dist,
         y = anchor.y + tangent.y * dist,
         z = anchor.z + tangent.z * dist
+      // Just out of a tunnel, what lies behind is inside the hill. It asks nothing of the lens.
+      if (dist && this.field.at(x, z) > y + 1.5) continue
       const a = this.clearance(x, y, z, u, v, length)
       required = max(required, a - 0.38 * smooth(3.5, 15, k))
     }
+    return required
+  }
+
+  /**
+   * The arm from the engine to the lens, swung `swing` from the player's bearing and `reach` of
+   * the player's length: its level direction, its length and its own tilt.
+   */
+  private boom(chase: Chase, swing: number, reach: number) {
+    const { tangent, side, lead, bearing, elevation, length } = chase
+    const flat = length * reach * cos(elevation),
+      along = flat * sin(bearing + swing),
+      out = flat * cos(bearing + swing)
+    const x = lead.x * reach + tangent.x * along + side.x * out,
+      y = lead.y * reach + tangent.y * along + length * reach * sin(elevation),
+      z = lead.z * reach + tangent.z * along + side.z * out
+    const planar = hypot(x, z) || 0.001
+    return {
+      u: x / planar,
+      v: z / planar,
+      length: hypot(planar, y),
+      tilt: Math.atan2(y, planar),
+    }
+  }
+
+  private place(chase: Chase, u: number, v: number, angle: number, length: number, to: Vector3) {
+    const span = length * cos(angle),
+      { anchor } = chase
+    return to.set(anchor.x + u * span, anchor.y + length * sin(angle), anchor.z + v * span)
+  }
+
+  private trial?: Vector3
+  /** How poor a place for the lens is. Nothing is lost at the player's own arm in the open. */
+  private score(chase: Chase, arm: Arm) {
+    const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
+    const wanted = tilt + arm.lift
+    const required = this.required(chase, u, v, length)
+    const most = max(CLIMB, tilt)
+    const angle = max(tilt, min(wanted > required ? wanted : required, CLIMB))
+    const lens = this.place(chase, u, v, angle, length, (this.trial ??= chase.anchor.clone()))
+    const home = this.boom(chase, 0, 1)
+    return (
+      this.hidden(chase.marks, lens) * 12 +
+      (this.cover.crowds(lens) ? 5 : 0) +
+      max(0, required - most) * 14 +
+      min(abs(arm.swing), 2) * 0.45 +
+      arm.lift * 0.9 +
+      (1 - arm.reach) * 1.6 +
+      (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
+    )
+  }
+
+  private choose(chase: Chase, now: boolean) {
+    const rest = this.score(chase, REST)
+    if (rest < 0.05) {
+      // In the open the arm comes home, though not the moment a gap between two trees offers.
+      if (now || this.held > 1) this.goal = { ...REST }
+      return
+    }
+    const current = now ? Infinity : this.score(chase, this.goal)
+    if (current < 0.6) return
+    let best = REST,
+      least = rest
+    // The last turns go right round to the other side of the train.
+    const across = PI - 2 * chase.bearing
+    const round = Math.atan2(sin(across), cos(across))
+    for (const swing of [...SWINGS, round, round - 0.45, round + 0.45])
+      for (const lift of LIFTS)
+        for (const reach of REACHES) {
+          const arm = { swing, lift, reach }
+          const score = this.score(chase, arm)
+          if (score < least) {
+            least = score
+            best = arm
+          }
+        }
+    if (least < current - 0.8 && (now || this.held > 0.8 || current > 5)) {
+      this.goal = best
+      this.held = 0
+    }
+  }
+
+  /** Forget where the chase arm went, for a new ride. */
+  rest() {
+    this.arm = { ...REST }
+    this.goal = { ...REST }
+    this.since = this.held = this.slope = 0
+    this.pull = 1
+    this.last = undefined
+  }
+
+  /**
+   * Put the chase lens. It stays at the player's own arm while that sees the train. Behind a
+   * crown, a ledge or a bank it swings, rises or comes closer, and it never climbs past `CLIMB`
+   * to do it unless no length of arm will do.
+   */
+  chase(chase: Chase, dt: number, wanted: Vector3) {
+    const now = dt === 0
+    this.since += dt
+    this.held += dt
+    if (now || this.since >= LOOK) {
+      this.since = 0
+      this.choose(chase, now)
+    }
+    const { arm, goal } = this
+    const ease = (from: number, to: number, rate: number, most: number) =>
+      now ? to : from + clamp((to - from) * (1 - Math.exp(-dt * rate)), -most * dt, most * dt)
+    arm.swing = ease(arm.swing, goal.swing, 2.4, 1.3)
+    arm.lift = ease(arm.lift, goal.lift, 2.4, 0.6)
+    arm.reach = ease(arm.reach, goal.reach, 2.4, 0.8)
+    const { u, v, length: full, tilt } = this.boom(chase, arm.swing, arm.reach)
+    // Halfway round, a wall may stand where neither end of the swing had one. Come in ahead of it.
+    let short = 1
+    while (
+      short > 0.3 &&
+      full * short > 9 &&
+      this.required(chase, u, v, full * short) > max(CLIMB, tilt)
+    )
+      short *= 0.86
+    this.pull = ease(this.pull, short, 5, 0.8)
+    const length = full * this.pull
+    const required = this.required(chase, u, v, length)
+    const base = tilt + arm.lift
+    const prior = this.slope
     const next =
-      prior <= 0 || dt === 0
+      prior <= 0 || now
         ? required
         : prior + (required - prior) * (1 - Math.exp(-dt * (required > prior ? 6.5 : 2.7)))
-    const angle = max(base, required - 0.075, next)
-    const span = length * cos(angle)
-    wanted.set(anchor.x + u * span, anchor.y + length * sin(angle), anchor.z + v * span)
-    return angle
+    this.slope = max(min(base, max(CLIMB, tilt)), required - 0.075, next)
+    this.place(chase, u, v, this.slope, length, wanted).sub(chase.anchor)
+    // However the ground changes under a swinging arm, the lens travels there.
+    if (now || !this.last) this.last = wanted.clone()
+    else {
+      const step = this.trial?.copy(wanted).sub(this.last)
+      if (step) wanted.copy(this.last).add(step.clampLength(0, 75 * dt))
+      this.last.copy(wanted)
+    }
+    wanted.add(chase.anchor)
+    return arm.reach * this.pull
   }
 }
