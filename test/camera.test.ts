@@ -311,7 +311,16 @@ for (const view of ['follow', 'trackside'] as const)
         .clone()
         .lerp(open, 0.55)
         .addScaledVector(across, i * 4)
-      layout.pieces.push({ id: `screen${i}`, kind: 'oak', x, z, yaw: 0, scale: 1.3, seed: 7 + i, lift: 0 })
+      layout.pieces.push({
+        id: `screen${i}`,
+        kind: 'oak',
+        x,
+        z,
+        yaw: 0,
+        scale: 1.3,
+        seed: 7 + i,
+        lift: 0,
+      })
     }
     const { field, lens } = look()
     const sight = new Sight(field)

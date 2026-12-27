@@ -192,14 +192,18 @@ export class Sight {
   }
 
   private trial?: Vector3
+  private spare(like: Vector3) {
+    this.trial ??= like.clone()
+    return this.trial
+  }
   /** How poor a place for the lens is. Nothing is lost at the player's own arm in the open. */
   private score(chase: Chase, arm: Arm) {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
     const wanted = tilt + arm.lift
     const required = this.required(chase, u, v, length)
     const most = max(CLIMB, tilt)
-    const angle = max(tilt, min(wanted > required ? wanted : required, CLIMB))
-    const lens = this.place(chase, u, v, angle, length, (this.trial ??= chase.anchor.clone()))
+    const angle = max(tilt, min(max(wanted, required), CLIMB))
+    const lens = this.place(chase, u, v, angle, length, this.spare(chase.anchor))
     const home = this.boom(chase, 0, 1)
     return (
       this.hidden(chase.marks, lens) * 12 +
