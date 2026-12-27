@@ -750,28 +750,72 @@ try {
       }
       files[lit ? 'rooms' : 'glass'] = canvas.toDataURL('image/webp', 0.9)
     }
-    // Low ridges of hardwood reflected across the four slots of the rooms atlas: a blue one far
-    // off, then round crowns side by side, the nearest dark against the evening sky.
-    const sky = c.createLinearGradient(0, 0, 0, 512)
-    sky.addColorStop(0, '#3d4f60')
-    sky.addColorStop(0.5, '#8f9ca6')
-    sky.addColorStop(1, '#d6b98e')
+    // A soft evening sky over an autumn wood, as old glass gives it back. Each of the four slots
+    // of the rooms atlas sees its own stretch: no two panes side by side hold the same trees.
+    const sky = c.createLinearGradient(0, 0, 0, 430)
+    sky.addColorStop(0, '#46596b')
+    sky.addColorStop(0.55, '#8d9ba7')
+    sky.addColorStop(1, '#d2bc9a')
     rect(0, 0, 1024, 512, sky)
-    for (let row = 0; row < 3; row++) {
-      const ridge = [[0, 512]]
-      const pitch = [7, 19, 34][row]
-      for (let x = 0; x <= 1024; x++) {
-        const u = x / 1024
-        const line = grain(u, 0.2 + row * 0.13, 6, 31) + 0.3 * grain(u, 0.7, 17)
-        let crown = 0
-        for (let k = floor(x / pitch) - 1; k <= floor(x / pitch) + 1; k++) {
-          const r = pitch * (0.62 + 0.45 * hash(k, row + 40))
-          const d = (x - (k + 0.5 + 0.6 * (hash(k, row + 80) - 0.5)) * pitch) / r
-          if (abs(d) < 1) crown = max(crown, r * (0.7 + 0.8 * hash(k, row + 120)) * sqrt(1 - d * d))
-        }
-        ridge.push([x, 252 + 70 * row + line * 130 - crown])
+    const leaf = [
+      ['#77513a', '#8a6a3c', '#6d4034', '#5d5a38', '#92763f'],
+      ['#5a3f2e', '#6c5230', '#52302a', '#434730', '#735b30'],
+      ['#2e271d', '#3a2f1f', '#2b1f1a', '#242a1e', '#41331d'],
+    ]
+    const crown = (x, y, r, colour) => {
+      for (let k = 0; k < 9; k++) {
+        const a = hash(floor(x) + k, floor(y)) * 6.3
+        const d = r * 0.72 * sqrt(hash(floor(y) + k, floor(x) + 7))
+        disk(x + d * sin(a), y + 0.8 * d * sin(a + 1.57), r * (0.3 + 0.28 * hash(k, floor(x))), colour)
       }
-      poly([...ridge, [1024, 512]], ['#5b6976', '#4a4540', '#25231f'][row])
+    }
+    for (let j = 0; j < 4; j++) {
+      c.save()
+      c.translate(j * 256, 0)
+      c.beginPath()
+      c.rect(0, 0, 256, 512)
+      c.clip()
+      // Out of focus, as whatever a window reflects is while the eye rests on the window.
+      c.filter = 'blur(3px)'
+      const top = [318, 356, 292, 338][j]
+      for (let row = 0; row < 3; row++) {
+        const base = top + 40 * row
+        const line = (x) => base + 70 * (grain((x + 256 * j) / 1024, 0.2 + 0.3 * row, 7, 31) - 0.5)
+        const ground = [[0, 512]]
+        for (let x = 0; x <= 256; x += 8) ground.push([x, line(x) + 3])
+        poly([...ground, [256, 512]], leaf[row][1])
+        const pitch = [8, 12, 17][row]
+        for (let k = -1; k * pitch < 256 + pitch; k++) {
+          const seed = k + 41 * j + 397 * row
+          const x = (k + 0.7 * (hash(seed, 3) - 0.5)) * pitch
+          const r = pitch * (0.8 + 0.7 * hash(seed, 5))
+          const y = line(x) + r * (0.3 - 0.8 * hash(seed, 9))
+          const colour = leaf[row][floor(hash(seed, 13) * 5)]
+          // Here and there a dark hemlock stands up out of the hardwoods.
+          if (hash(seed, 17) > 0.87)
+            poly(
+              [
+                [x, y - 2.3 * r],
+                [x + 0.7 * r, y + r],
+                [x - 0.7 * r, y + r],
+              ],
+              ['#48503f', '#353c2d', '#1f2519'][row],
+            )
+          else crown(x, y, r, colour)
+        }
+        // A breath of haze between one rank of trees and the next.
+        // Smaller trees in front of the feet of the others, so no bare band shows between.
+        for (let k = 0; k < 40; k++) {
+          const seed = k + 61 * j + 211 * row
+          const x = 256 * hash(seed, 19)
+          crown(x, line(x) + 8 + 30 * hash(seed, 23), pitch * 0.7, leaf[row][floor(hash(seed, 29) * 5)])
+        }
+        c.globalAlpha = 0.1 - 0.04 * row
+        rect(0, base - 50, 256, 280, '#a9aaa6')
+        c.globalAlpha = 1
+      }
+      c.filter = 'none'
+      c.restore()
     }
     for (let j = 0; j < 4; j++) {
       c.save()

@@ -327,8 +327,11 @@ export class Paints {
     if (prints instanceof MeshStandardMaterial) prints.emissiveIntensity = amount * 0.36
     if (glass instanceof MeshStandardMaterial) glass.emissiveIntensity = amount * 1.14
     // At the Appalachian opening hour the sky is warm but the lamps in the rooms are off.
-    if (panes instanceof MeshStandardMaterial)
+    if (panes instanceof MeshStandardMaterial) {
       panes.emissiveIntensity = Math.max(0, amount - 0.25) * 1.38
+      // An unlit window has only the night to give back.
+      panes.color.setScalar(1 - 0.85 * Math.min(1, Math.max(0, amount - 0.25) / 0.6))
+    }
     if (bulb instanceof MeshStandardMaterial) bulb.emissiveIntensity = 0.14 + amount * 3.4
   }
 
