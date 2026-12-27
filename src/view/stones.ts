@@ -5,6 +5,7 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
+  type MeshDepthMaterial,
   MeshStandardMaterial,
   type Object3D,
   Quaternion,
@@ -188,6 +189,12 @@ class Heap {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     this.mesh.name = name
     this.mesh.castShadow = this.mesh.receiveShadow = true
+    // A solid ledge casts the same shadow as other solid instances. Three copies its
+    // colour map to the depth pass for alpha testing, but no part of the stone is cut out.
+    this.mesh.onBeforeShadow = (_renderer, _object, _eye, _sun, _geometry, depth) => {
+      const shadow = depth as MeshDepthMaterial
+      shadow.map = null
+    }
     // The stones stand all over the table and are chosen one by one.
     this.mesh.frustumCulled = false
     this.mesh.count = 0

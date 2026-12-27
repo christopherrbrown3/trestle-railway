@@ -178,6 +178,9 @@ function rockGeometry(index: number) {
   return g
 }
 
+// An edit can put a new forest on the table before releasing the old one. Keep the
+// canvas for reuse but free its GPU copy as soon as the last material goes away.
+const users = { fir: 0, leaf: 0, grass: 0 }
 function foliage(maps: ReturnType<typeof canopyTextures>, kind: keyof typeof maps) {
   const m = new MeshLambertMaterial({
     map: maps[kind],
@@ -185,6 +188,12 @@ function foliage(maps: ReturnType<typeof canopyTextures>, kind: keyof typeof map
     vertexColors: true,
     alphaTest: kind === 'grass' ? 0.45 : 0.34,
   })
+  users[kind]++
+  const release = () => {
+    m.removeEventListener('dispose', release)
+    if (!--users[kind]) maps[kind].dispose()
+  }
+  m.addEventListener('dispose', release)
   m.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace(
       '#include <normal_fragment_begin>',
@@ -205,15 +214,11 @@ export function forest(field: Field, maps: Maps) {
     green = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch(), new Batch()],
     shrubs = [new Batch(), new Batch(), new Batch()]
   const stones = [new Batch(), new Batch(), new Batch()]
-  let woodlot = false
   let alpinePieces = false
   for (const piece of field.layout.pieces) {
     const { x, z, seed, yaw, scale, kind } = piece
     // The Appalachian woods are modelled trees, which woodland.ts stands on the table.
-    if (woodlandKind(kind, field.layout.land === 'appalachian')) {
-      woodlot = true
-      continue
-    }
+    if (woodlandKind(kind, field.layout.land === 'appalachian')) continue
     if (!['pine', 'larch', 'birch', 'shrub', 'boulder'].includes(kind)) continue
     alpinePieces = true
     const rng = random(seed)
@@ -283,7 +288,7 @@ export function forest(field: Field, maps: Maps) {
       )
     }
   }
-  if (woodlot && !alpinePieces) return root
+  if (!alpinePieces) return root
   const branches = foliage(sprites, 'fir'),
     leaves = foliage(sprites, 'leaf')
   for (let i = 0; i < green.length; i++)

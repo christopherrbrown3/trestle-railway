@@ -1,4 +1,11 @@
-import type { InstancedBufferGeometry, InstancedMesh, Mesh, Scene } from 'three'
+import type {
+  CanvasTexture,
+  InstancedBufferGeometry,
+  InstancedMesh,
+  Mesh,
+  Scene,
+  WebGLRenderer,
+} from 'three'
 import { encodeLayout } from '../src/library/index.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -19,6 +26,25 @@ test('plant the autumn forest and place both stone kinds on Appalachian land', a
     land: 'appalachian',
     gauge: 'standard',
   }
+  // Track the actual GPU handles. The canvas images stay cached for the return trip.
+  const alpine = await page.evaluateHandle(() => {
+    const { scene, film } = window.trestle.game as unknown as {
+      scene: Scene
+      film: { renderer: WebGLRenderer }
+    }
+    const maps = new Set<WebGLTexture>()
+    scene.traverse((object) => {
+      const map = ((object as Mesh).material as { map?: CanvasTexture } | undefined)?.map
+      if (!map?.isCanvasTexture || map.image.width !== 512 || map.image.height !== 256) return
+      const handle = (film.renderer.properties.get(map) as { __webglTexture?: WebGLTexture })
+        .__webglTexture
+      if (handle) maps.add(handle)
+    })
+    return { gl: film.renderer.getContext(), maps }
+  })
+  const resident = () =>
+    alpine.evaluate(({ gl, maps }) => [...maps].filter((m) => gl.isTexture(m)).length)
+  expect(await resident()).toBe(3)
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import file', exact: true }).click()
@@ -67,6 +93,8 @@ test('plant the autumn forest and place both stone kinds on Appalachian land', a
     return { plants, crowns: crowns.count, stones: stones.sort() }
   })
   expect(drawn).toEqual({ plants: 4, crowns: 4, stones: ['coalpile', 'outcrop'] })
+  expect(await resident()).toBe(0)
+  await alpine.dispose()
   expect(shaders).toEqual([])
   expect(errors).toEqual([])
 })
