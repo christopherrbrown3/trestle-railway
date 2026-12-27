@@ -12,6 +12,7 @@ import {
   type Texture,
   Vector3,
 } from 'three'
+import { RailGraph } from '../rail/graph.ts'
 import { type Field, surfaceY } from '../world/field.ts'
 import { hypot, max, min, mix, random, smooth } from '../world/math.ts'
 import type { Placement } from '../world/types.ts'
@@ -40,10 +41,13 @@ const LEDGES = ['outcrop1', 'outcrop2', 'outcrop3']
 /** Height of a ledge over its foot, and how far behind the middle its top ends, at scale 1. */
 const CREST = 2.3
 const BACK = 1.35
+/** The largest horizontal radius across all six packed ledges, including the buried foot. */
+export const LEDGE_RADIUS = 3.18
 
 /** How the layout's ledges and heaps stand in their ground. */
 export function rocks(field: Field, pieces: readonly Placement[]): Rock[] {
   const found: Rock[] = []
+  let track: RailGraph | undefined
   for (const piece of pieces) {
     if (piece.kind !== 'outcrop' && piece.kind !== 'coalpile') continue
     const { x, z, seed, scale } = piece
@@ -71,9 +75,23 @@ export function rocks(field: Field, pieces: readonly Placement[]): Rock[] {
     }
     // In a steep bank only the edge of the beds comes out: a long, low shelf.
     const steep = piece.lift ? 0 : smooth(0.5, 1.3, slope)
-    const wide = scale * (0.92 + 0.3 * rng()) * mix(1, 1.4, steep)
-    const tall = scale * (0.88 + 0.2 * rng()) * mix(1, 0.8, steep)
-    const deep = scale * (0.9 + 0.15 * rng()) * mix(1, 0.52, steep)
+    const width = scale * (0.92 + 0.3 * rng()) * mix(1, 1.4, steep)
+    const height = scale * (0.88 + 0.2 * rng()) * mix(1, 0.8, steep)
+    const thickness = scale * (0.9 + 0.15 * rng()) * mix(1, 0.52, steep)
+    // The editor allows overhang in the tree tray. Stone cannot overhang. Both meshes fit
+    // inside the same radius, whatever turn the slope gives them. Use the actual curve
+    // where it could matter, including large pieces beyond the 14 m sampled rail strip.
+    const radius = LEDGE_RADIUS * max(width, thickness)
+    let fit = 1
+    if (radius > 10 || field.at(x, z, field.rail) < radius + 3.6) {
+      track ??= new RailGraph(field.layout.network)
+      const gap = track.nearest({ x, y: ground, z }, true)?.distance ?? Infinity
+      if (gap <= 2.6) continue
+      fit = min(1, (gap - 2.6) / radius)
+    }
+    const wide = width * fit
+    const tall = height * fit
+    const deep = thickness * fit
     // Beds come to light where a bank is steep, so on a slope a ledge looks downhill. It lies
     // deep enough that the hill closes over its back, however gentle the slope.
     const downhill = Math.atan2(-gx, -gz) + (rng() - 0.5) * 0.5

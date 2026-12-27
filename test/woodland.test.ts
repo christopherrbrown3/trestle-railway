@@ -19,7 +19,7 @@ import { RailGraph } from '../src/rail/index.ts'
 import { ALLOWANCES, type Allowance } from '../src/stock/levels.ts'
 import { type Kit, readDetail, readKit, type Shelf, type View } from '../src/view/kit.ts'
 import { planting, SAPLING, SPREAD } from '../src/view/planting.ts'
-import { rocks } from '../src/view/stones.ts'
+import { LEDGE_RADIUS, rocks } from '../src/view/stones.ts'
 import { WOODS, woodland, woodsFor } from '../src/view/woodland.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
@@ -310,6 +310,16 @@ test('every plant ships whole at each level, rooted in the ground and inside its
   for (const name of stone.near.cuts.keys()) {
     assert.ok(model(stone.near, name).triangles <= 1900, name)
     assert.ok(model(stone.far, name).triangles <= 400, name)
+    if (name.startsWith('outcrop')) {
+      for (const shelf of [stone.near, stone.far]) {
+        const { read } = model(shelf, name)
+        const zs = read('position', 2)
+        assert.ok(
+          read('position', 0).every((x, i) => Math.hypot(x, zs[i]) <= LEDGE_RADIUS),
+          name,
+        )
+      }
+    }
   }
   // Three sheets dress it all, and no picture on them runs over its edge or into another.
   for (const { map, places } of [pictures, stone.sheet, detail.sheet]) {
@@ -335,6 +345,79 @@ test('planted trees fit the extents the editor registers', () => {
       assert.ok(plant.radius <= half[0] + 1e-6 && plant.radius > half[0] * 0.85, kind)
       assert.ok(plant.height <= height + 1e-6 && plant.height > height * 0.85, kind)
     }
+  }
+})
+
+test('the modelled ledges and low branches fit beside the rails after placement', async () => {
+  const layout: Layout = {
+    ...board,
+    pieces: [],
+    network: {
+      nodes: [
+        { id: 'a', x: -80, y: 5.51, z: 0 },
+        { id: 'b', x: 80, y: 5.51, z: 0 },
+      ],
+      tracks: [{ id: 'line', a: 'a', b: 'b', structure: 'ground' }],
+      switches: {},
+    },
+  }
+  const track = new RailGraph(layout.network)
+  const field = new Field(layout, track)
+  const { stone, detail, views } = await kit()
+  assert.ok(detail)
+  // Measure the actual vertices, including the back of each model and its buried foot.
+  function check(shelf: Shelf, name: string, yaw: number, z: number, sx: number, sz: number) {
+    const shape = model(shelf, name)
+    const zs = shape.read('position', 2)
+    const nearest = Math.min(
+      ...shape
+        .read('position', 0)
+        .map((x, i) => z + zs[i] * sz * Math.cos(yaw) - x * sx * Math.sin(yaw)),
+    )
+    assert.ok(nearest >= 2.6, `${name} at ${z} reaches ${nearest} m from the line`)
+  }
+  for (const [z, scale] of [
+    [3.9, 2],
+    [4.1, 1],
+    [6.85, 3],
+    [8.2, 4],
+  ]) {
+    for (const seed of [7, 12, 17]) {
+      const ledge = placePiece(layout, field, track, {
+        kind: 'outcrop',
+        x: 0,
+        z,
+        scale,
+        yaw: 0,
+        seed,
+      })
+      for (const yaw of [0, 0.75, Math.PI / 2]) {
+        const [rock] = rocks(field, [{ ...ledge, yaw }])
+        assert.ok(rock.scale.every((s) => s > 0))
+        for (const shelf of [stone.near, stone.far])
+          check(shelf, rock.model, rock.yaw, z, rock.scale[0], rock.scale[2])
+      }
+    }
+  }
+  for (const [kind, z, seed] of [
+    ['poplar', 3.1, 9],
+    ['oak', 3.3, 4],
+    ['maple', 3.2, 9],
+    ['pine', 3.04, 3],
+    ['laurel', 3.2, 25],
+  ] as const) {
+    const p = placePiece(layout, field, track, {
+      kind,
+      x: 0,
+      z,
+      seed,
+      scale: kind === 'laurel' ? 1 : 0.25,
+    })
+    const [tree] = planting(field, [p])
+    const view = views.get(tree.model)
+    assert.ok(view && tree.radius > 0)
+    const width = (tree.radius * SPREAD) / view.box.y
+    check(detail.wood, tree.model, tree.yaw, z, width, width)
   }
 })
 
@@ -375,6 +458,62 @@ test('trees near the camera are drawn whole, further ones with boughs, and the r
     await settle()
   }
   assert.deepEqual(phone.asked, ['woodland.glb'])
+})
+
+test('stone alone needs no tree detail, even in Studio', async () => {
+  const { loader, asked } = woodsLoader()
+  const woods = woodland(ground, [piece('outcrop', 7), piece('coalpile', 3)], loader, grain)
+  await woods.ready
+  const meshes = look(woods, [0, 8, 10], [0, 5, 0], ALLOWANCES.studio)
+  assert.equal(total(meshes, /-near$/), 2)
+  assert.deepEqual(asked, ['woodland.glb'])
+  assert.ok(woods.whole())
+})
+
+test('missing detail backs off, stops and recovers without losing the boughs', async (t) => {
+  let time = 100
+  t.mock.method(performance, 'now', () => time)
+  const { loader } = woodsLoader()
+  const load = loader.loadAsync.bind(loader)
+  let attempts = 0
+  let missing = true
+  loader.loadAsync = async (url) => {
+    if (url.endsWith('woodland-detail.glb')) {
+      attempts++
+      if (missing) throw new Error('detail unavailable')
+    }
+    return load(url)
+  }
+  const open = () => woodland(ground, [piece('oak', 7)], loader, grain)
+  let woods = open()
+  await woods.ready
+  const draw = () => look(woods, [0, 8, 20], [0, 5, 0], ALLOWANCES.studio)
+  for (let i = 0; i < 60; i++) {
+    time += 16
+    assert.equal(total(draw(), /-middle$/), 1)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  assert.equal(attempts, 1)
+  for (let i = 0; i < 6; i++) {
+    time += 10000
+    draw()
+    await settle()
+  }
+  assert.equal(attempts, 3)
+  assert.equal(woods.whole(), false)
+  woods.dispose()
+  woods = open()
+  await woods.ready
+  draw()
+  await settle()
+  assert.equal(attempts, 4)
+  missing = false
+  time += 1000
+  draw()
+  await settle()
+  assert.equal(total(draw(), /oak2-near$/), 1)
+  assert.equal(attempts, 5)
+  assert.ok(woods.whole())
 })
 
 test('only the lamplit film needs leaves to preserve the sky’s starlight channel', async () => {
@@ -482,6 +621,40 @@ test('the woods of Laurel Gap keep to their share of the frame at every setting'
   }
   assert.ok(WOODS.phone.triangles * 2 < ALLOWANCES.phone.triangles)
   assert.ok(WOODS.studio.triangles <= ALLOWANCES.studio.triangles / 2)
+})
+
+test('both sides of a foliage transition fit the budget throughout a moving shot', async (t) => {
+  const woods = woodland(land, gap.pieces, woodsLoader().loader, grain)
+  await woods.ready
+  look(woods, [0, 90, 200], [0, 20, 0], ALLOWANCES.studio)
+  await settle()
+  let time = 1000
+  t.mock.method(performance, 'now', () => time)
+  for (const row of [ALLOWANCES.phone, ALLOWANCES.laptop, ALLOWANCES.studio]) {
+    const laptop = row !== ALLOWANCES.phone
+    const camera = new PerspectiveCamera(laptop ? 46 : 34, laptop ? 1.93 : 390 / 844, 0.2, 1550)
+    const x = laptop ? -206 : -37.9
+    const y = laptop ? land.at(x, -30) + 2.2 : 34
+    const target = laptop ? [-160, land.at(-160, -44) + 8, -44] : [-150, 34, 150]
+    woods.allow(row)
+    let overlap = false
+    for (let frame = 0; frame <= 130; frame++) {
+      time += 1000 / 60
+      const travel = Math.min(frame, 80) * 0.2
+      camera.position.set(x + travel, y, laptop ? -30 : 150)
+      camera.lookAt(target[0] + travel, target[1], target[2])
+      camera.updateMatrixWorld()
+      woods.root.update(camera)
+      const plants = shown(woods).filter((m) => !/^(outcrop|coalpile|woods-shade)/.test(m.name))
+      const spent = plants.reduce((sum, m) => sum + drawn(m), 0)
+      assert.ok(spent <= woodsFor(row).triangles, `frame ${frame} draws ${spent} triangles`)
+      const instances = total(plants, /^(?!.*-wood-near)/)
+      assert.ok(instances >= woods.plants.length)
+      if (instances > woods.plants.length) overlap = true
+      if (frame === 130) assert.equal(instances, woods.plants.length)
+    }
+    assert.ok(overlap, 'the trees must still cross-fade')
+  }
 })
 
 test('a tree changes its level in view within a third of a second, and at once when the camera jumps', async () => {

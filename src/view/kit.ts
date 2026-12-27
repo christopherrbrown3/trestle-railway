@@ -168,13 +168,14 @@ export function fetchKit(loader: GLTFLoader) {
   return source
 }
 export function fetchDetail(loader: GLTFLoader, source: Source, kit: Kit) {
-  source.detail ??= loader
+  if (source.detail) return source.detail
+  source.detail = loader
     .loadAsync(url('woodland-detail.glb'))
     .then(({ scene }) => readDetail(kit, scene))
-  // The trees stay on their middle level until a later picture manages to load the rest.
   source.detail.catch(() => {
     source.detail = undefined
   })
+  return source.detail
 }
 
 /** Buffers for one table. They go when it is cleared, and the arrays in them stay in the kit. */

@@ -405,7 +405,7 @@ function mount(
   kit: Kit,
   grain: Grain,
   frame: Frame,
-  more: () => void,
+  more: () => Promise<void>,
 ) {
   const gaze: Eye = eye()
   const names = [...kit.views.keys()]
@@ -524,6 +524,9 @@ function mount(
   const order = new Uint32Array(stock.length)
   const seen: number[] = []
   const levels = new Levels(stock.length)
+  let attempts = 0
+  let retry = 0
+  let waiting = false
   let last = 0
   /** Whether the camera sees a plant, or could after moving and turning a little. */
   function inView(i: number, metres: number, turn: number) {
@@ -547,7 +550,7 @@ function mount(
     // to half of it for whole trees and the rest for boughs.
     let left = limit.triangles - 2 * stock.length
     let whole = left / 2
-    const level = (i: number) => {
+    const wanted = (i: number) => {
       const full = near && gaps[i] < limit.near ? near.cost(kinds[i]) : Infinity
       if (full <= min(whole, left)) {
         whole -= full
@@ -559,7 +562,35 @@ function mount(
       left -= boughs
       return BOUGHS
     }
-    levels.set(seen, level, cut)
+    // Both meshes draw during a fade. Reserve every level still on screen before spending
+    // anything on new ones. Pictures are already paid for above, even under a whole tree.
+    const cost = (i: number, level: number) =>
+      level === WHOLE && near ? near.cost(kinds[i]) : level === BOUGHS ? middle.cost(kinds[i]) : 0
+    let spare = left
+    const { now, past, come } = levels
+    if (!cut)
+      for (const i of seen) {
+        spare -= cost(i, now[i])
+        if (come[i] < 1) spare -= cost(i, past[i])
+      }
+    waiting = false
+    levels.set(
+      seen,
+      (i) => {
+        const next = wanted(i)
+        if (cut || next === now[i] || (come[i] < 1 && next === past[i])) return next
+        const extra = cost(i, next)
+        if (extra <= spare) {
+          spare -= extra
+          return next
+        }
+        // Let the outgoing boughs finish before bringing up the next ones, even if the
+        // camera comes to rest here. No jump and no tree missing from the picture.
+        waiting = true
+        return PICTURE
+      },
+      cut,
+    )
   }
   /** Choose which crowns shade themselves. Those the camera cannot see only throw shadows. */
   function shadow(limit: Woods) {
@@ -595,15 +626,25 @@ function mount(
     const passed = min((time - last) / 1000, 0.1)
     last = time
     const limit = woodsFor(frame.row)
-    if (limit.near > 0 && !kit.detail) more()
-    if (kit.detail && !near) detail(kit.detail)
+    // Keep the boughs if detail fails. Retry after one and four seconds, then wait
+    // for a new table. Neither a pending download nor a bare rock needs another request.
+    if (stock.length && !near) {
+      if (kit.detail) detail(kit.detail)
+      else if (limit.near && time >= retry && attempts < 3) {
+        attempts++
+        retry = Infinity
+        more().catch(() => {
+          retry = performance.now() + (attempts === 1 ? 1000 : 4000)
+        })
+      }
+    }
     // Only a lamplit print needs to keep the alpha channel. Leave blending off by day.
     for (const m of canopy) m.blending = frame.lamplit ? CustomBlending : NormalBlending
     camera.getWorldDirection(forward)
     const due = choice.due(eyeAt, forward, p, limit, near)
-    if (!due && !levels.busy) return
+    if (!due && !levels.busy && !waiting) return
     levels.step(passed)
-    if (due) {
+    if (due || (waiting && !levels.busy)) {
       frustum.setFromProjectionMatrix(
         clip.multiplyMatrices(
           (camera as { projectionMatrix: Matrix4 }).projectionMatrix,
@@ -612,10 +653,10 @@ function mount(
       )
       const lens = p[5] / LENS
       setStones(eyeAt, frustum, limit.stone * lens)
-      choose(limit, due.cut, lens)
+      choose(limit, !!due?.cut, lens)
       if (shading.due(eyeAt, forward, p, limit)) shadow(limit)
     }
     fill()
   }
-  return () => !!near || woodsFor(frame.row).near === 0
+  return () => !stock.length || !!near || woodsFor(frame.row).near === 0
 }

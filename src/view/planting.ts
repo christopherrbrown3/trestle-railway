@@ -236,9 +236,16 @@ function planted(field: Field, pieces: readonly Placement[]) {
       press += (1 - d / 12) * min(1.2, other.height / plant.height)
       bearings.push(Math.atan2(-(other.z - z), other.x - x))
     })
+    const free = max(0.05, room(field, x, z))
+    // A small tree beside the line should never grow wider to meet a minimum size.
+    // Keep it in proportion when the space is narrower than a normal crown.
+    if (free < plant.radius) {
+      const ratio = free / plant.radius
+      plant.height *= min(0.4 + 0.6 * max(0.62, ratio), ratio * 1.6)
+      plant.radius = free
+    }
     if (SHRUBS.has(species)) {
       plant.crowd = 0.75 * smooth(0.3, 2, press)
-      plant.radius = min(plant.radius, max(0.6, room(field, x, z) + 0.6))
       continue
     }
     plant.crowd = smooth(0.3, 1.7, press)
@@ -253,18 +260,11 @@ function planted(field: Field, pieces: readonly Placement[]) {
         toward = (a + b) / 2
       }
     }
-    const free = room(field, x, z)
     if (gap > 2.6) {
       plant.model = FORMS[species][1]
       // Keep a lone tree's own turn. Along an edge, fan the low branches into the opening,
       // leaving a quarter turn of light around them so successive crowns don't all line up.
       if (bearings.length) plant.yaw = toward + sin(plant.yaw) * (gap / 2 - PI / 4)
-    }
-    // Trees by the line are kept back from it, and stay a little lower for it.
-    if (free < plant.radius) {
-      const width = max(1.6, free)
-      plant.height *= mix(1, max(0.62, width / plant.radius), 0.6)
-      plant.radius = width
     }
   }
   return { plants, trees }
