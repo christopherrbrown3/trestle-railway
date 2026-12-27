@@ -14,7 +14,7 @@ import {
   ZeroFactor,
 } from 'three'
 import { placePiece, SCENERY } from '../src/editor/scenery.ts'
-import { PIECE_COST } from '../src/library/index.ts'
+import { PIECE_COST, parseLayout } from '../src/library/index.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { ALLOWANCES, type Allowance } from '../src/stock/levels.ts'
 import { type Kit, readDetail, readKit, type Shelf, type View } from '../src/view/kit.ts'
@@ -621,6 +621,38 @@ test('the woods of Laurel Gap keep to their share of the frame at every setting'
   }
   assert.ok(WOODS.phone.triangles * 2 < ALLOWANCES.phone.triangles)
   assert.ok(WOODS.studio.triangles <= ALLOWANCES.studio.triangles / 2)
+})
+
+test('a dense custom forest fits on a phone without dropping any placed trees', async () => {
+  const layout = parseLayout(
+    JSON.stringify({
+      ...board,
+      width: 960,
+      depth: 960,
+      strokes: [],
+      pieces: wood(120).map((p) => ({ ...p, x: (p.x * 8) / 7, z: (p.z * 8) / 7 })),
+    }),
+    true,
+  )
+  const field = new Field(layout, new RailGraph(layout.network))
+  const woods = woodland(field, layout.pieces, woodsLoader().loader, grain)
+  await woods.ready
+  assert.ok(woods.plants.length * 2 > WOODS.phone.triangles)
+  for (const row of [ALLOWANCES.phone, ALLOWANCES.laptop, ALLOWANCES.phone]) {
+    // From above, every plant uses its square. The loader records placed trees first.
+    const meshes = look(woods, [0, 900, 10], [0, 0, 0], row)
+    const far = meshes.find((m) => m.name === 'woods-far') as Mesh
+    const ids = far.geometry.getAttribute('listed')
+    const drawnTrees = new Set(Array.from({ length: count(far) }, (_, i) => ids.getX(i)))
+    assert.ok(layout.pieces.every((_, i) => drawnTrees.has(i)))
+    assert.ok(drawnTrees.size > layout.pieces.length)
+    if (row === ALLOWANCES.laptop) assert.equal(drawnTrees.size, woods.plants.length)
+    assert.equal(total(meshes, /^woods-shade/), drawnTrees.size)
+    for (const view of [meshes, look(woods, [-2, 25, 0], [0, 6, -32], row)]) {
+      const cost = view.filter((m) => !m.castShadow).reduce((n, m) => n + drawn(m), 0)
+      assert.ok(cost <= woodsFor(row).triangles, `${cost} triangles on the dense board`)
+    }
+  }
 })
 
 test('both sides of a foliage transition fit the budget throughout a moving shot', async (t) => {

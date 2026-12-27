@@ -521,7 +521,18 @@ function mount(
   const bounds = new Sphere()
   const away = new Float32Array(stock.length)
   const gaps = new Float32Array(stock.length)
-  const order = new Uint32Array(stock.length)
+  const sorted = new Uint32Array(stock.length)
+  let order = sorted
+  // Even a picture costs two triangles. On very large boards leave at least 5,000
+  // for nearby boughs. Keep all placed trees (at most 20,000), then sample only
+  // the generated growth evenly in planting order so it stays put as the eye moves.
+  const firstYoung = stock.findIndex((plant) => !plant.placed)
+  const young = stock.length - firstYoung
+  const slots = (WOODS.phone.triangles - 5_000) / 2 - firstYoung
+  const light =
+    young > slots
+      ? stock.map((_, i) => i < firstYoung || ((i - firstYoung) * slots) % young < slots)
+      : undefined
   const seen: number[] = []
   const levels = new Levels(stock.length)
   let attempts = 0
@@ -537,18 +548,21 @@ function mount(
   }
   /** Spend the triangles on the plants in view, the nearest first. `lens` makes them look nearer. */
   function choose(limit: Woods, cut: boolean, lens: number) {
+    const keep = limit === WOODS.phone ? light : undefined
     seen.length = 0
     for (const [i, { x, y, z, height }] of stock.entries()) {
+      if (keep && !keep[i]) continue
       away[i] = hypot(x - eyeAt.x, y + height / 2 - eyeAt.y, z - eyeAt.z)
       // A plant keeps the level it has a little longer, or it would flicker at the border.
       gaps[i] = (away[i] / lens) * pace[i] * (cut ? 1 : STAY[levels.now[i]])
       if (gaps[i] < limit.middle * reach[i] * 1.1 && inView(i, 1, 0.03)) seen.push(i)
     }
     seen.sort((a, b) => gaps[a] - gaps[b])
-    ranked(away, order)
+    ranked(away, sorted)
+    order = keep ? sorted.filter((i) => keep[i]) : sorted
     // The far squares are always there. What is left of the budget goes to the nearest first, up
     // to half of it for whole trees and the rest for boughs.
-    let left = limit.triangles - 2 * stock.length
+    let left = limit.triangles - 2 * order.length
     let whole = left / 2
     const wanted = (i: number) => {
       const full = near && gaps[i] < limit.near ? near.cost(kinds[i]) : Infinity

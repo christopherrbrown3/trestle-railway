@@ -39,6 +39,8 @@ const SIZE: Record<Species, { radius: number; height: number }> = {
 /** One plant on the table: everything its levels of detail share. */
 export type Plant = {
   model: string
+  /** Part of the saved layout, ahead of all the young growth in planting order. */
+  placed?: true
   /** The foot of the plant and its turn. */
   x: number
   y: number
@@ -213,6 +215,7 @@ function planted(field: Field, pieces: readonly Placement[]) {
     const { radius, height } = SIZE[species]
     const plant: Plant = {
       model: FORMS[species][0],
+      placed: true,
       species,
       x,
       y,
