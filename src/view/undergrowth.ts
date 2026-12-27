@@ -316,6 +316,7 @@ export function undergrowth(
     room: [110, 300, 500],
     rooms: { Sedge: [110, 500, 3000], Grass: [130, 600, 3600] },
     shadows: 1,
+    compact: true,
     dull: true,
     height: (x, z) => field().at(x, z),
     lay: (x, z, size, heap) => sow(x, z, size, heap, false),

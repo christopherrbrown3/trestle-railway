@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { gltf } from '../stock/loader.ts'
 import { clamp, hypot, max, min } from '../world/math.ts'
+import { ScatterBatch } from './scatter-batch.ts'
 
 // Rock, rubble and ground plants: tens of thousands of small models that matter only near the
 // camera. They come from Blender as kits (tools/scenery). A kit is packed into one vertex and
@@ -154,6 +155,8 @@ export type Scattering = {
   rooms?: Record<string, number[]>
   /** Levels finer than this one cast shadows. */
   shadows: number
+  /** Collapse small model and LOD draws into bounded batches. */
+  compact?: boolean
   /** Things with a higher number are drawn later. A costly surface comes after what hides it. */
   order?: number
   /** Leave it out of reflections in the river. */
@@ -199,6 +202,7 @@ export class Scatter extends LOD {
   private spare: [ring: number, i: number, j: number][] = []
   private readonly slots: (Slot | undefined)[][]
   private readonly shared: InstancedBufferAttribute
+  private readonly batch?: ScatterBatch
   private readonly frustum = new Frustum()
   private readonly clip = new Matrix4()
   private readonly bounds = new Sphere()
@@ -215,6 +219,7 @@ export class Scatter extends LOD {
     this.name = name
     this.style = style
     const { kit, material, shadows } = style
+    if (style.compact) this.batch = new ScatterBatch(material, style.order ?? 0)
     const roomOf = (model: Model) => style.rooms?.[model.name] ?? style.room
     // Views of the kit's arrays: every table uploads its own copy and lets it go with the table.
     const position = new BufferAttribute(kit.position, 3)
@@ -253,10 +258,12 @@ export class Scatter extends LOD {
         mesh.raycast = () => {}
         this.add(mesh)
         const slot = { mesh, start, room }
+        this.batch?.add(mesh, kit, start * 16)
         start += room
         return slot
       }),
     )
+    if (this.batch) this.add(...this.batch.meshes)
   }
 
   /** Lay everything out afresh, after the ground or what stands on it has changed. */
@@ -339,11 +346,14 @@ export class Scatter extends LOD {
     for (const [m, levels] of this.slots.entries())
       for (const [i, slot] of levels.entries()) {
         if (!slot) continue
-        const { mesh, start } = slot
+        const { mesh } = slot
         mesh.count = counts[m][i]
         mesh.visible = mesh.count > 0
-        if (mesh.count) this.shared.addUpdateRange(start * 16, mesh.count * 16)
       }
+    this.batch?.draw(style.kit, this.shared.array as Float32Array)
+    for (const slots of this.slots)
+      for (const slot of slots)
+        if (slot?.mesh.count) this.shared.addUpdateRange(slot.start * 16, slot.mesh.count * 16)
     if (this.shared.updateRanges.length) this.shared.needsUpdate = true
   }
 
