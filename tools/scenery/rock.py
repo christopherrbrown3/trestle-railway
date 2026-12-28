@@ -38,8 +38,8 @@ BUDGET = {"Ledge": (700, 160, 40), "Block": (380, 110, 30), "Boulder": (420, 130
           "Rubble": (420, 170, 0), "Cobble": (620, 240, 60)}
 
 # The light on the end of a ledge that has lost its neighbour, as a share of what an open face gets.
-# The joint beside it still holds a little shade.
-END = .84
+# The face is in the sun more often than the end, which is dark enough without help.
+END = .98
 
 
 def broken(p, size, tilt, seed, flat=1.):

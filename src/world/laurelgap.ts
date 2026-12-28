@@ -1842,7 +1842,7 @@ function grow(layout: Layout): Placement[] {
       const back = Math.max(smooth(-78, -98, z), smooth(192, 212, x))
       if (dice > 0.68 * back || free[cell(x, z)] < 1.5 || view[cell(x, z)] < 0) continue
       const slope = slopeAt(x, z, laurelgapHeight)
-      if (slope > 1.15 || laurelgapHeight(x, z) < 2) continue
+      if (slope > 1.7 || laurelgapHeight(x, z) < 2) continue
       let kin = growing[0],
         gap = Number.POSITIVE_INFINITY
       let own = gap
@@ -1866,7 +1866,7 @@ function grow(layout: Layout): Placement[] {
         }
       }
       // A thicket stands as high as the line of sight over it allows, down to the knee.
-      if (gap > 3.1 && clump > 0.08) {
+      if (gap > (slope > 1.15 ? 4.2 : 3.1) && clump > 0.08) {
         const size = fitted('laurel', x, z, 0.6 + 0.6 * age)
         if (size) {
           put('laurel', x, z, yaw, size)
