@@ -66,6 +66,19 @@ test('Auto lowers the picture when frames keep missing the beat under a healthy 
   assert.equal(auto.scale, 0.93)
 })
 
+test('Auto answers heavy misses with one larger step instead of two waits', () => {
+  // A hot GPU that misses one frame in three until the picture is two sizes smaller.
+  const auto = new AutoResolution()
+  frames(auto, 200, 1 / 60)
+  assert.equal(mixed(auto, 190, 3), 1)
+  assert.equal(auto.scale, 0.85)
+  // A finer picture that fails at once goes back to the size that held, and no further.
+  assert.equal(frames(auto, 1300, 1 / 60), 1)
+  assert.equal(auto.scale, 0.93)
+  assert.equal(mixed(auto, 190, 3), 1)
+  assert.equal(auto.scale, 0.85)
+})
+
 test('Auto leaves a machine that holds 60 alone', () => {
   // Safari's clock wanders by a millisecond or so, and now and then a frame is dropped.
   for (const [every, jitter] of [

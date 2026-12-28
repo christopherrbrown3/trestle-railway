@@ -125,7 +125,8 @@ export class AutoResolution {
     }
     const { length } = this.late
     const sum = this.late.reduce((a, b) => a + b, 0)
-    if (sum <= STUTTER || this.late.filter(Boolean).length < SPREAD) {
+    const missed = this.late.filter(Boolean).length
+    if (sum <= STUTTER || missed < SPREAD) {
       if (length === LONG) this.before = undefined
       return false
     }
@@ -133,6 +134,7 @@ export class AutoResolution {
     const late = sum / length
     this.before ??= { level: this.level, late }
     const { level, late: first } = this.before
+    const heavy = sum / missed > LOOK / 4
     // A page held up by something other than its pixels gets its detail back, for a minute at first
     // and four times as long each time after.
     if (this.level === scales.length - 1 && late > first * 0.75) {
@@ -142,7 +144,9 @@ export class AutoResolution {
       return this.move(level)
     }
     this.forget()
-    return this.move(Math.min(scales.length - 1, this.level + 1))
+    // One late frame in four is more than the next size cures, unless that size held a moment ago.
+    const step = heavy && this.climbed > 36 ? 2 : 1
+    return this.move(Math.min(scales.length - 1, this.level + step))
   }
 }
 
