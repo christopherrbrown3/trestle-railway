@@ -197,22 +197,26 @@ export class Sight {
     return this.trial
   }
   /** How poor a place for the lens is. Nothing is lost at the player's own arm in the open. */
-  private score(chase: Chase, arm: Arm) {
+  private score(chase: Chase, arm: Arm, beat = Infinity) {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
+    const home = this.boom(chase, 0, 1)
+    const cost =
+      min(abs(arm.swing), 2) * 0.45 +
+      arm.lift * 0.9 +
+      (1 - arm.reach) * 1.6 +
+      (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
+    // No look along the arm can make up for a move that already costs more than the best.
+    if (cost >= beat) return cost
     const wanted = tilt + arm.lift
     const required = this.required(chase, u, v, length)
     const most = max(CLIMB, tilt)
     const angle = max(tilt, min(max(wanted, required), CLIMB))
     const lens = this.place(chase, u, v, angle, length, this.spare(chase.anchor))
-    const home = this.boom(chase, 0, 1)
     return (
+      cost +
       this.hidden(chase.marks, lens) * 12 +
       (this.cover.crowds(lens) ? 5 : 0) +
-      max(0, required - most) * 14 +
-      min(abs(arm.swing), 2) * 0.45 +
-      arm.lift * 0.9 +
-      (1 - arm.reach) * 1.6 +
-      (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
+      max(0, required - most) * 14
     )
   }
 
@@ -234,7 +238,7 @@ export class Sight {
       for (const lift of LIFTS)
         for (const reach of REACHES) {
           const arm = { swing, lift, reach }
-          const score = this.score(chase, arm)
+          const score = this.score(chase, arm, least)
           if (score < least) {
             least = score
             best = arm
