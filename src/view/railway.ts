@@ -368,7 +368,13 @@ export class Railway {
       this.sky.sun.shadow.camera.layers[layout.land === 'appalachian' ? 'enable' : 'disable'](SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
-        this.lamps.gather(candidate.village.root)
+        const { village } = candidate
+        this.lamps.gather(village.root)
+        // A model that lands after the table opened brings lamps of its own.
+        if (!village.whole)
+          village.arrived.then(() => {
+            if (this.table === candidate) this.lamps?.gather(village.root)
+          })
       }
       const state = reset
         ? opening(layout)

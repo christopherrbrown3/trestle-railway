@@ -209,9 +209,20 @@ export function createVillage(
   const crowd = loader && people.length ? mountPeople(root, people, loader, paints) : undefined
   if (crowd) paints.pending.push(within(crowd.ready, grace))
   for (const kit of kits) paints.pending.push(within(kit.ready, grace))
+  const files = [plant, ...kits, crowd].flatMap((each) => each?.ready ?? [])
+  let whole = !files.length
+  const arrived = Promise.all(files).then(() => {
+    whole = true
+  })
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
+    /** False while a slow model file is still on its way and an outline holds its place. */
+    get whole() {
+      return whole
+    },
+    /** Resolves once every model file has landed or failed, however long it takes. */
+    arrived,
     /** `painted` is false where the film lays the light of the lamps over the picture. */
     setNight(blend: number, painted = true) {
       paints.pools = painted ? 1 : 0
