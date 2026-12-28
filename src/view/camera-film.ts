@@ -113,9 +113,10 @@ const MELT = `
           if(r>d) reach=max(reach,r);
         }
         // Where nothing is soft the print does not use this pass, but its filtering still reads the
-        // nearest pixels of it. Black here would draw a dark line along the edge of focus.
+        // nearest pixels of it. Black here would draw a dark line along the edge of focus. Only the
+        // picture itself is sure to be of this frame, as its smaller copies are made only when needed.
         if(reach<.3){
-          vec4 sharp=textureLod(photo,st,1.);
+          vec4 sharp=textureLod(photo,st,0.);
           vec3 c=sharp.rgb;
           if(dark>0.) c=lit(c-${STARLIGHT}*max(0.,1.-sharp.a),st);
           gl_FragColor=vec4(c,0.);

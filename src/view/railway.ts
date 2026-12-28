@@ -475,6 +475,7 @@ export class Railway {
     this.seconds += dt
     const target = this.table.step(this.running ? dt : 0, this.seconds, this.sky, this.active)
     this.rig.woods = this.table.woods
+    this.rig.ledges = this.table.dressing?.ledges
     this.rig.update(dt, this.field, this.graph, target)
     // After the poses and the camera, each car picks its detail level for this picture.
     const { fleet } = this.table

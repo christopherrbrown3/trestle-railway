@@ -48,6 +48,8 @@ export class Dressing {
   private readonly laid: Scatter[] = []
   private readonly air: Air = { seconds: { value: 0 }, lines: { value: 1000 } }
   private field: Field
+  /** Where the ledges of this ground are cut. The cameras look round the same blocks. */
+  readonly ledges?: Bedrock
   constructor(
     field: Field,
     graph: Alignment,
@@ -65,6 +67,7 @@ export class Dressing {
     if (laid) {
       const ways = new Ways(field, graph)
       const rock = new Bedrock(field, ways)
+      this.ledges = rock
       const bed = new Riverbed(field, ways)
       kits.push(
         loadKit('rock').then((kit) => {

@@ -2,15 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Vector3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
+import { Bedrock, type Block } from '../src/view/bedrock.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
 import { planting, SHRUBS } from '../src/view/planting.ts'
+import { cellsOf } from '../src/view/scatter.ts'
 import { CLIMB, Sight } from '../src/view/sight.ts'
 import { EVENING } from '../src/view/sky.ts'
+import { Ways } from '../src/view/ways.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { random } from '../src/world/math.ts'
+import type { Layout } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
 test('the opening viaduct ride keeps conifer tips off the nose and side lettering', () => {
@@ -388,3 +392,80 @@ test('the Northern’s driver leans out to the side window, and Follow keeps the
   assert.ok(rig.inCab)
   assert.ok(rig.camera.position.distanceTo(eye) < 1e-6)
 })
+
+/** Whether a line passes through the sandstone as laid, sampled along its length. */
+function quarried(layout: Layout, field: Field, graph: RailGraph) {
+  const rock = new Bedrock(field, new Ways(field, graph))
+  const cells = new Map<string, Block[]>()
+  for (const [x, z] of cellsOf(layout.width, layout.depth, 16))
+    for (const b of rock.blocks(x, z, 16))
+      for (let i = Math.floor((b.x - 8) / 8); i <= (b.x + 8) / 8; i++)
+        for (let j = Math.floor((b.z - 8) / 8); j <= (b.z + 8) / 8; j++) {
+          const cell = cells.get(`${i},${j}`)
+          if (cell) cell.push(b)
+          else cells.set(`${i},${j}`, [b])
+        }
+  const inside = ({ x, y, z }: Vector3) =>
+    !!cells.get(`${Math.floor(x / 8)},${Math.floor(z / 8)}`)?.some((b) => {
+      const dx = x - b.x,
+        dz = z - b.z
+      const back = -(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw))
+      return (
+        y > b.y &&
+        y < b.y + b.height &&
+        back > 0 &&
+        back < b.depth &&
+        Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) < b.width / 2
+      )
+    })
+  const at = v()
+  return {
+    rock,
+    hides(mark: Vector3, lens: Vector3) {
+      const length = mark.distanceTo(lens)
+      for (let d = 0.5; d < length; d += 0.4)
+        if (inside(at.lerpVectors(mark, lens, d / length))) return true
+      return false
+    },
+  }
+}
+
+for (const view of ['follow', 'trackside'] as const)
+  test(`round a whole lap of Laurel Gap the sandstone of the cuts leaves the engine in sight in ${view}`, () => {
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    const stone = quarried(layout, field, graph)
+    for (const start of layout.trains) {
+      const train = structuredClone(start)
+      train.throttle = 0.5
+      const rig = new Cameras()
+      rig.camera.aspect = 1.6
+      rig.ledges = stone.rock
+      rig.reset(field, true)
+      rig.set(view, field, true)
+      let seen = 0,
+        lost = 0,
+        unseen = 0,
+        far = 0
+      for (let i = 0; far < 2000 && i < 30000; i++) {
+        if (i) stepTrains(graph, [train], 1 / 30)
+        far += Math.abs(train.speed) / 30
+        const pose = trainPoses(graph, train)[0]
+        const target = { train, pose, eye: asV(pose.position).addScaledVector(Y, 3) }
+        rig.update(i ? 1 / 30 : 0, field, graph, target)
+        const tunnel = graph.span(train.cursor.track).track.structure === 'tunnel'
+        if (rig.inCab || tunnel || i % 6) continue
+        seen++
+        const engine = asV(pose.position).addScaledVector(Y, 2.2)
+        if (!stone.hides(engine, rig.camera.position)) continue
+        lost++
+        // The camera may be on its way round a ledge. It may not take one for open air.
+        const { sight } = rig as unknown as { sight: Sight }
+        if (!sight.hides(engine, rig.camera.position)) unseen++
+      }
+      assert.ok(seen > 500, `${start.name}: only ${seen} looks`)
+      assert.equal(unseen, 0, `${start.name}, ${view}: ledges the camera does not know of`)
+      assert.ok(lost / seen < 0.02, `${start.name}, ${view}: ledges hide ${lost} of ${seen}`)
+    }
+  })

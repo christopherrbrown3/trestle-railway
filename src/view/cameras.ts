@@ -2,9 +2,12 @@ import { PerspectiveCamera, type Vector3 } from 'three'
 import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
+import { Bedrock } from './bedrock.ts'
+import type { Ledges } from './crags.ts'
 import { asV, v, Y } from './parts.ts'
 import { type Growth, type Mark, Sight } from './sight.ts'
 import { EVENING } from './sky.ts'
+import { Ways } from './ways.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -64,6 +67,8 @@ export class Cameras {
   private sight?: Sight
   /** The woods of the table, so a lens can look round them. Without it they are worked out. */
   woods?: Growth
+  /** The quarry that cuts the board's ledges. Without it one like it is made. */
+  ledges?: Ledges
   inCab = false
   /** Fraction of the picture reserved for the operating controls. */
   cabInset = 0
@@ -186,9 +191,12 @@ export class Cameras {
       this.free ? 2400 : 170,
     )
   }
-  private see(field: Field) {
+  private see(field: Field, graph: RailGraph) {
     if (this.sight?.field !== field) {
-      this.sight = new Sight(field, this.woods)
+      const ledges =
+        this.ledges ??
+        (field.layout.land === 'appalachian' ? new Bedrock(field, new Ways(field, graph)) : undefined)
+      this.sight = new Sight(field, this.woods, ledges)
       this.post = undefined
     }
     return this.sight
@@ -208,7 +216,7 @@ export class Cameras {
   }
   private lineside(dt: number, target: Target, graph: RailGraph, field: Field, engine: Vector3) {
     const { train } = target
-    const sight = this.see(field)
+    const sight = this.see(field, graph)
     const away = !!this.post?.passed && this.post.last > 38
     // Something has stood in the way for a while. Cut to a post that can see.
     const blind = !!this.post && this.post.lost > 1.2 && this.post.age > 3
@@ -247,7 +255,7 @@ export class Cameras {
               if (ground < position.y - 5) place.y = position.y - 2.3 + raise
               const score =
                 sight.hidden(marks, place) * 12 +
-                (sight.cover.crowds(place) ? 5 : 0) +
+                (sight.crowds(place) ? 5 : 0) +
                 turn * 0.3 +
                 n * 0.15 +
                 m * 0.4 +
@@ -334,7 +342,7 @@ export class Cameras {
       // Sweep to the valley side of the alpine circuit before the mountain wall.
       const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
       const appalachian = field.layout.land === 'appalachian'
-      const reach = this.see(field).chase(
+      const reach = this.see(field, graph).chase(
         {
           anchor: now,
           lead: this.aim.clone().sub(now),

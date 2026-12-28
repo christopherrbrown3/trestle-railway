@@ -3,6 +3,7 @@ import { type VillageKind, villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, PI, random, sin, smooth } from '../world/math.ts'
 import { Cover } from './cover.ts'
+import { Crags, type Ledges } from './crags.ts'
 import { type Plant, planting, woodlandKind } from './planting.ts'
 import { type Rock, rocks } from './stones.ts'
 
@@ -17,9 +18,6 @@ export const CLIMB = 0.79
 const SWINGS = [0, -0.35, 0.35, -0.75, 0.75, -1.25, 1.25]
 const LIFTS = [0, 0.22, 0.4]
 const REACHES = [1, 0.7, 0.45]
-/** A face this steep is bare rock, and its ledges stand this far out from the ground. */
-const STEEP = 1.05
-const PROUD = 2
 /** Seconds between looks round for a better place. */
 const LOOK = 0.25
 
@@ -56,8 +54,7 @@ export class Sight {
   readonly field: Field
   readonly tops: Float32Array
   readonly cover: Cover
-  /** The ground with the ledges of its cuts, for what hides the train. */
-  private readonly rock: Float32Array
+  private readonly crags?: Crags
   /** Where the chase arm is now and where it is going. */
   private arm = { ...REST }
   private goal = { ...REST }
@@ -67,8 +64,9 @@ export class Sight {
   private pull = 1
   /** The lens from the train, a frame ago. */
   private last?: Vector3
-  constructor(field: Field, growth?: Growth) {
+  constructor(field: Field, growth?: Growth, ledges?: Ledges) {
     this.field = field
+    if (ledges) this.crags = new Crags(ledges)
     this.tops = field.heights.slice()
     const { pieces, land } = field.layout
     this.cover = new Cover(
@@ -106,30 +104,6 @@ export class Sight {
         })
       }
     }
-    this.rock = this.ledged()
-  }
-  /**
-   * The ledges of a cut stand out from the ground they are painted on (see bedrock.ts). Widen
-   * each steep face by that much, though never into the way of the trains.
-   */
-  private ledged() {
-    const { field, tops } = this
-    const rock = tops.slice()
-    if (field.layout.land !== 'appalachian') return rock
-    const { heights: h, stride, layout, profile } = field
-    for (let j = PROUD; j < layout.depth - PROUD; j++)
-      for (let i = PROUD; i < layout.width - PROUD; i++) {
-        const at = j * stride + i
-        const gx = (h[at + 1] - h[at - 1]) / 2,
-          gz = (h[at + stride] - h[at - stride]) / 2
-        if (hypot(gx, gz) < STEEP) continue
-        for (let b = -PROUD; b <= PROUD; b++)
-          for (let a = -PROUD; a <= PROUD; a++) {
-            const near = at + b * stride + a
-            if (field.rail[near] > profile.clear + 0.6) rock[near] = max(rock[near], h[at])
-          }
-      }
-    return rock
   }
   /** Minimum upward pitch of a fixed-length arm. At a cliff we can either
    * clear its crest or bring the lens in front of it, whichever comes first. */
@@ -156,7 +130,7 @@ export class Sight {
     }
     return min(required, 1.46)
   }
-  /** Whether ground, a building or the woods stand between a mark and the lens. */
+  /** Whether ground, a building, a ledge or the woods stand between a mark and the lens. */
   hides(mark: Vector3, lens: Vector3) {
     const dx = lens.x - mark.x,
       dy = lens.y - mark.y,
@@ -164,9 +138,13 @@ export class Sight {
     const flat = hypot(dx, dz)
     for (let d = 2; d < flat; d += 1.5) {
       const t = d / flat
-      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.rock) > mark.y + dy * t) return true
+      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.tops) > mark.y + dy * t) return true
     }
-    return this.cover.hides(mark, lens)
+    return this.cover.hides(mark, lens) || !!this.crags?.hides(mark, lens)
+  }
+  /** Whether a lens here would be in leaves or rock, or close enough to see little else. */
+  crowds(lens: Vector3) {
+    return this.cover.crowds(lens) || !!this.crags?.crowds(lens)
   }
   /** The weighted share of the marks a lens cannot see. */
   hidden(marks: readonly Mark[], lens: Vector3) {
@@ -264,7 +242,7 @@ export class Sight {
     return (
       cost +
       this.hidden(chase.marks, lens) * 12 +
-      (this.cover.crowds(lens) ? 5 : 0) +
+      (this.crowds(lens) ? 5 : 0) +
       max(0, required - most) * 14 +
       soon * 8
     )
