@@ -15,19 +15,19 @@ export function tank(b: Workshop) {
       [0.9, 0.85],
     ]) {
       for (const t of sides) {
-        b.box('timber', oak, s * x, 2.5, axis + t * z, 0.3, 4.24, 0.3)
+        b.box('matt', oak, s * x, 2.5, axis + t * z, 0.3, 4.24, 0.3)
         b.box('lime', 0x978f81, s * x, 0.05, axis + t * z, 0.56, 0.7, 0.56)
       }
     }
-    b.box('timber', oak, 0, 4.79, axis + s * 2.35, 3.48, 0.34, 0.3)
-    b.box('timber', oak, 0, 4.79, axis + s * 0.85, 5.72, 0.34, 0.3)
-    b.beam('timber', oak, [-2.6, 0.9, axis + s * 1.03], [2.6, 4.2, axis + s * 1.03], 0.2, 0.07)
+    b.box('matt', oak, 0, 4.79, axis + s * 2.35, 3.48, 0.34, 0.3)
+    b.box('matt', oak, 0, 4.79, axis + s * 0.85, 5.72, 0.34, 0.3)
+    b.beam('matt', oak, [-2.6, 0.9, axis + s * 1.03], [2.6, 4.2, axis + s * 1.03], 0.2, 0.07)
     // The gallows that carries the spout.
-    b.box('timber', oak, s * 0.62, 8.2, 2.45, 0.16, 3.1, 0.16)
-    b.beam('timber', oak, [s * 0.62, 9.6, 2.4], [s * 0.62, 9.6, 4.1], 0.16)
+    b.box('matt', oak, s * 0.62, 8.2, 2.45, 0.16, 3.1, 0.16)
+    b.beam('matt', oak, [s * 0.62, 9.6, 2.4], [s * 0.62, 9.6, 4.1], 0.16)
   }
   b.turn(
-    'timber',
+    'matt',
     0x6a3b2e,
     0,
     5.18,
@@ -54,7 +54,7 @@ export function tank(b: Workshop) {
     )
   }
   b.turn(
-    'tin',
+    'metal',
     0x6d6458,
     0,
     9.46,

@@ -21,6 +21,7 @@ import {
 } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { FLARE, soft } from '../../stock/soft.ts'
+import type { Patch } from '../../view/lamplight.ts'
 import type { VillagePlacement } from '../index.ts'
 import { Paints, Workshop } from '../workshop.ts'
 import { crossbuck } from './crossbuck.ts'
@@ -47,6 +48,53 @@ export const isTrackside = (p: VillagePlacement): p is TracksidePlacement =>
 
 /** Device pixels per metre from which a piece shows its full and its middle level. */
 export const DENSITY = { full: 24, middle: 5 }
+
+/**
+ * A family of models that share a pair of files, one sheet of finishes and one material. The
+ * trackside pieces are one. The buildings of the town are another (town.ts).
+ */
+export type Kit = {
+  /** Its name in the scene. */
+  name: string
+  /** The base file in public/village. The full level is in the one with `-detail` after it. */
+  file: string
+  models: Partial<
+    Record<
+      VillagePlacement['kind'],
+      {
+        /** Its node in the file, or one for each variant. The placement's seed picks among them. */
+        pivot: string | readonly string[]
+        standIn: (b: Workshop) => void
+      }
+    >
+  >
+  /** Contact shade on the ground in each piece's own frame, and the light its lamps throw. */
+  ground: Partial<Record<VillagePlacement['kind'], (b: Workshop) => void>>
+  /** Half the level ground a kind is given, which its contact shade must not run off. */
+  pads?: Partial<Record<VillagePlacement['kind'], readonly [number, number]>>
+  finish: (
+    source: MeshStandardMaterial,
+    night: Clock,
+    at: { value: Vector3 },
+    lit: Clock,
+  ) => MeshStandardMaterial
+  /** The colours a placement brings to its paint and its lamps. */
+  character: (
+    p: VillagePlacement,
+    pieces: readonly VillagePlacement[],
+  ) => { paint: Color; aspect: Color }
+  /** Which of a kind's variants a placement is, where its seed alone does not say. */
+  variant?: (p: VillagePlacement, pieces: readonly VillagePlacement[]) => number
+  /** Work done once on a file that has arrived. */
+  prepare?: (scene: Group) => Group
+  /** How much of its own radius a piece stands nearer than its middle. */
+  bulk: number
+  /** What shines on its surroundings after dark, in a piece's own frame, for kits whose file says. */
+  glows?: (mesh: Mesh) => Patch[]
+  /** Triangles all the pieces at full detail may add up to. The nearest are served first. */
+  full: number
+}
+
 /** A piece moves finer at this many times a threshold, and coarser at the threshold over it. */
 const HYSTERESIS = 1.1
 /** Triangles all the pieces at full detail may add up to. The nearest are served first. */
@@ -55,7 +103,7 @@ export const FULL_TRIANGLES = 260_000
 const lampLight = (night: number) => Math.max(0, Math.min(1, (night - 0.25) / 0.75))
 
 type Shader = Parameters<MeshStandardMaterial['onBeforeCompile']>[0]
-type Clock = { value: number }
+export type Clock = { value: number }
 type Pair = [number, number]
 
 /**
@@ -63,7 +111,7 @@ type Pair = [number, number]
  * normal inside that part. The middle of the pixel can lie beyond the end of its strip, where
  * the sheet holds something else, and would show as a bright speck.
  */
-function readInside(s: Shader) {
+export function readInside(s: Shader) {
   for (const name of ['uv_pars', 'color_pars', 'normal_pars'] as const) {
     const inside = (stage: 'vertex' | 'fragment') =>
       ShaderChunk[`${name}_${stage}`].replaceAll('varying ', 'centroid varying ')
@@ -178,8 +226,8 @@ function hang(scene: Group, items: Item[]) {
   const group = new Group()
   group.name = 'Trackside halos'
   const list: Halo[] = []
-  for (const { kind, matrix, aspect } of items) {
-    for (const mark of scene.getObjectByName(models[kind].pivot)?.children ?? []) {
+  for (const { model, matrix, aspect } of items) {
+    for (const mark of scene.getObjectByName(model)?.children ?? []) {
       const lamp = lamps[mark.name]
       if (!lamp) continue
       const sprite = new Sprite(
@@ -237,10 +285,15 @@ function hang(scene: Group, items: Item[]) {
 
 type Level = 'full' | 'middle' | 'far'
 const suffix = { full: '', middle: '_Mid', far: '_Far' } as const
+function pivotOf(kit: Kit, p: VillagePlacement, pieces: readonly VillagePlacement[]) {
+  const pivot = kit.models[p.kind]?.pivot ?? p.kind
+  if (typeof pivot === 'string') return pivot
+  return pivot[(kit.variant?.(p, pieces) ?? Math.abs(Math.floor(p.seed ?? 1))) % pivot.length]
+}
 
-function part(scene: Group, kind: TracksideKind, level: Level) {
-  const mesh = scene.getObjectByName(`${models[kind].pivot}_Satin${suffix[level]}`)
-  if (!(mesh instanceof Mesh)) throw new Error(`The trackside file has no ${level} ${kind}`)
+function part(scene: Group, kit: Kit, model: string, level: Level) {
+  const mesh = scene.getObjectByName(`${model}_Satin${suffix[level]}`)
+  if (!(mesh instanceof Mesh)) throw new Error(`The ${kit.file} file has no ${level} ${model}`)
   return mesh as Mesh<BufferGeometry, MeshStandardMaterial>
 }
 
@@ -270,30 +323,33 @@ type Source = {
   fine?: Group
   users: number
 }
-const sources = new WeakMap<GLTFLoader, Source>()
-const fetchFile = (loader: GLTFLoader, name: string) =>
+const sources = new WeakMap<GLTFLoader, Map<string, Source>>()
+const fetchFile = (loader: GLTFLoader, kit: Kit, name = kit.file) =>
   loader
     .loadAsync(`${import.meta.env?.BASE_URL ?? './'}village/${name}.glb`)
-    .then(({ scene }) => scene)
+    .then(({ scene }) => kit.prepare?.(scene) ?? scene)
 
-function acquire(loader: GLTFLoader) {
-  let source = sources.get(loader)
+function acquire(loader: GLTFLoader, kit: Kit) {
+  const held = sources.get(loader) ?? new Map<string, Source>()
+  sources.set(loader, held)
+  let source = held.get(kit.file)
   if (!source) {
-    source = { base: fetchFile(loader, 'trackside'), users: 0 }
-    sources.set(loader, source)
-    source.base.catch(() => sources.delete(loader))
+    source = { base: fetchFile(loader, kit), users: 0 }
+    held.set(kit.file, source)
+    source.base.catch(() => held.delete(kit.file))
   }
   source.users++
   return source
 }
 
-function leave(loader: GLTFLoader, source: Source) {
+function leave(loader: GLTFLoader, kit: Kit, source: Source) {
   if (--source.users > 0) return
   for (const file of [source.base, source.detail]) {
     file?.then(
       (scene) => {
         if (source.users) return
-        if (sources.get(loader) === source) sources.delete(loader)
+        const held = sources.get(loader)
+        if (held?.get(kit.file) === source) held.delete(kit.file)
         release(scene)
       },
       () => {},
@@ -302,7 +358,7 @@ function leave(loader: GLTFLoader, source: Source) {
 }
 
 /** Repeatable small differences between two pieces of the same kind. */
-function character({ kind, seed = 1 }: TracksidePlacement) {
+function character({ kind, seed = 1 }: VillagePlacement) {
   let state = Math.imul(0x9e3779b9, seed + kind.length * 7919) >>> 0
   const random = () => {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0
@@ -319,7 +375,8 @@ function character({ kind, seed = 1 }: TracksidePlacement) {
 }
 
 type Item = {
-  kind: TracksideKind
+  /** The node it is drawn from. */
+  model: string
   matrix: Matrix4
   center: Vector3
   radius: number
@@ -329,11 +386,12 @@ type Item = {
   near: number
 }
 
-export function mountTrackside(
+export function mountKit(
   root: Group,
-  pieces: TracksidePlacement[],
+  pieces: VillagePlacement[],
   loader: GLTFLoader,
   paints: Paints,
+  kit: Kit = trackside,
 ) {
   // Soft contact below each piece and the pool of the tank's lamp stay for good, in the
   // village's own finishes. The stand-ins leave with theirs once the models arrive.
@@ -344,9 +402,11 @@ export function mountTrackside(
   const standIns = new Workshop(false)
   for (const p of pieces) {
     const { kind, x, y, z, yaw = 0, scale = 1, seed = 1 } = p
-    decals.at(x, y, z, yaw, () => shadows[kind](decals), 0, 0, scale)
+    const shade = () => kit.ground[kind]?.(decals)
+    const pad = kit.pads?.[kind]
+    decals.at(x, y, z, yaw, () => (pad ? decals.onPad(...pad, shade) : shade()), 0, 0, scale)
     standIns.reseed(seed)
-    standIns.at(x, y, z, yaw, () => models[kind].standIn(standIns), 0, 0, scale)
+    standIns.at(x, y, z, yaw, () => kit.models[kind]?.standIn(standIns), 0, 0, scale)
   }
   const marks = decals.finish()
   const blocks = standIns.finish()
@@ -361,12 +421,12 @@ export function mountTrackside(
     plain.dispose()
   }
 
-  const source = acquire(loader)
+  const source = acquire(loader, kit)
   const night = { value: 0 }
   const lit = { value: 0 }
   const lampAt = { value: new Vector3() }
   const lod = new LOD()
-  lod.name = 'Trackside'
+  lod.name = kit.name
   const batches = new Map<string, InstancedMesh>()
   const items: Item[] = []
   let finish: MeshStandardMaterial | undefined
@@ -380,18 +440,18 @@ export function mountTrackside(
 
   // One mesh for each kind and level holds every copy that shows it.
   const stock = (scene: Group, level: Level) => {
-    for (const kind of new Set(items.map((item) => item.kind))) {
-      const mesh = part(scene, kind, level)
-      finish ??= weathered(mesh.material, night, lampAt, lit)
-      const count = items.filter((item) => item.kind === kind).length
+    for (const model of new Set(items.map((item) => item.model))) {
+      const mesh = part(scene, kit, model, level)
+      finish ??= kit.finish(mesh.material, night, lampAt, lit)
+      const count = items.filter((item) => item.model === model).length
       const copies = new InstancedMesh(mesh.geometry, finish, count)
-      copies.name = `${models[kind].pivot}_Satin_${level}`
+      copies.name = `${model}_Satin_${level}`
       copies.castShadow = true
       copies.receiveShadow = true
       copies.count = 0
       copies.visible = false
       lod.add(copies)
-      batches.set(`${kind}/${level}`, copies)
+      batches.set(`${model}/${level}`, copies)
     }
   }
 
@@ -400,7 +460,7 @@ export function mountTrackside(
     dirty = false
     for (const mesh of batches.values()) mesh.count = 0
     for (const item of items) {
-      const mesh = batches.get(`${item.kind}/${item.level}`)
+      const mesh = batches.get(`${item.model}/${item.level}`)
       if (!mesh) continue
       colour.copy(item.paint)
       if (item.aspect === aspects.approach) colour.r += 2
@@ -420,8 +480,9 @@ export function mountTrackside(
     stock(scene, 'full')
     // The full-size maps serve every level from now on, and the small ones leave the GPU.
     const [item] = items
-    if (finish && item) {
-      const { map, normalMap, roughnessMap } = part(scene, item.kind, 'full').material
+    const fine = item && part(scene, kit, item.model, 'full').material
+    if (finish && fine?.map) {
+      const { map, normalMap, roughnessMap } = fine
       for (const small of [finish.map, finish.normalMap, finish.roughnessMap]) small?.dispose()
       finish.map = map
       finish.normalMap = normalMap
@@ -430,7 +491,7 @@ export function mountTrackside(
     sharp = true
   }
   const sharpen = () => {
-    const file = source.detail ?? fetchFile(loader, 'trackside-detail')
+    const file = source.detail ?? fetchFile(loader, kit, `${kit.file}-detail`)
     source.detail = file
     return file.then(
       (scene) => {
@@ -440,7 +501,7 @@ export function mountTrackside(
       (error) => {
         // The middle level stays on this table. The next one may ask again.
         if (source.detail === file) source.detail = undefined
-        if (!disposed) console.warn('Close trackside detail unavailable', error)
+        if (!disposed) console.warn(`Close ${kit.file} detail unavailable`, error)
       },
     )
   }
@@ -457,9 +518,10 @@ export function mountTrackside(
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     const scale = (p[5] * (pixels || 1000)) / 2
-    let budget = FULL_TRIANGLES
+    let budget = kit.full
     for (const item of items) {
-      item.near = scale / Math.max(0.5, camera.position.distanceTo(item.center))
+      const away = camera.position.distanceTo(item.center) - kit.bulk * item.radius
+      item.near = scale / Math.max(0.5, away)
       bounds.set(item.center, item.radius)
       if (!frustum.intersectsSphere(bounds)) item.near = 0
     }
@@ -467,7 +529,7 @@ export function mountTrackside(
       const { near, level } = item
       const over = (limit: number, held: boolean) =>
         near >= (held ? limit / HYSTERESIS : limit * HYSTERESIS)
-      const cost = (batches.get(`${item.kind}/full`)?.geometry.index?.count ?? 0) / 3
+      const cost = (batches.get(`${item.model}/full`)?.geometry.index?.count ?? 0) / 3
       let next: Level = over(DENSITY.middle, level !== 'far') ? 'middle' : 'far'
       if (allowed && sharp && over(DENSITY.full, level === 'full') && cost <= budget) {
         next = 'full'
@@ -493,10 +555,12 @@ export function mountTrackside(
       if (lamp) lampAt.value.copy(lamp.position)
       const at = new Vector3()
       const turn = new Quaternion()
+      const turned = new Matrix4()
       const up = new Vector3(0, 1, 0)
       for (const p of pieces) {
-        const { kind, x, y, z, yaw = 0, scale = 1 } = p
-        const { geometry } = part(scene, kind, 'middle')
+        const { x, y, z, yaw = 0, scale = 1 } = p
+        const model = pivotOf(kit, p, pieces)
+        const { geometry } = part(scene, kit, model, 'middle')
         geometry.boundingSphere ?? geometry.computeBoundingSphere()
         const sphere = geometry.boundingSphere ?? new Sphere()
         const matrix = new Matrix4().compose(
@@ -505,15 +569,24 @@ export function mountTrackside(
           new Vector3(scale, scale, scale),
         )
         items.push({
-          kind,
+          model,
           matrix,
           center: sphere.center.clone().applyMatrix4(matrix),
           radius: sphere.radius * scale,
-          ...character(p),
+          ...kit.character(p, pieces),
           level: 'middle',
           near: 0,
         })
       }
+      // Read by src/view/lamplight.ts once the village stands.
+      lod.userData.glows = items.flatMap(({ model, matrix }) =>
+        (kit.glows?.(part(scene, kit, model, 'middle')) ?? []).map(({ at, area, aim, half }) => ({
+          at: at.applyMatrix4(matrix),
+          area,
+          aim: aim.lengthSq() ? aim.transformDirection(matrix) : aim,
+          half: half.applyMatrix4(turned.extractRotation(matrix)),
+        })),
+      )
       stock(scene, 'middle')
       stock(scene, 'far')
       if (source.fine) graft(source.fine)
@@ -524,7 +597,7 @@ export function mountTrackside(
       root.add(halos.group)
     })
     .catch(async (error) => {
-      if (!disposed) console.warn('Trackside models unavailable', error)
+      if (!disposed) console.warn(`${kit.name} models unavailable`, error)
       await Promise.all(plain.pending)
     })
 
@@ -555,7 +628,7 @@ export function mountTrackside(
       lod.clear()
       batches.clear()
       finish?.dispose()
-      leave(loader, source)
+      leave(loader, kit, source)
     },
   }
 }
@@ -577,4 +650,15 @@ const shadows: Record<TracksideKind, (b: Workshop) => void> = {
     b.spot(0, 0, 2.5, 1.4)
     for (const x of [-0.67, 0.66]) for (const z of [-0.385, 0.385]) b.spot(x, z, 0.46, 0.16)
   },
+}
+
+const trackside: Kit = {
+  name: 'Trackside',
+  file: 'trackside',
+  models,
+  ground: shadows,
+  finish: weathered,
+  character,
+  bulk: 0,
+  full: FULL_TRIANGLES,
 }

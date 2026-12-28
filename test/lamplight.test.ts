@@ -18,17 +18,16 @@ import { createVillage } from '../src/village/index.ts'
 
 const length = (v: Vector3) => Math.round(v.length() * 1000) / 1000
 
-test('every bulb and lit window of the depot throws light, wherever it stands', () => {
+// The lamps of the modelled depot, and its windows, are in town.test.ts.
+test('every bulb of the depot in outline throws light, wherever it stands', () => {
   const centre = new Vector3(100, 5, -40)
   const village = createVillage([{ kind: 'depot', x: 100, y: 5, z: -40, yaw: 0.6 }])
   const lamps = new Lamplight()
   lamps.gather(village.root)
   const bulbs = lamps.still.filter((lamp) => length(lamp.face) === 0)
-  const windows = lamps.still.filter((lamp) => length(lamp.face) === 1)
-  assert.equal(bulbs.length + windows.length, lamps.still.length)
+  assert.equal(bulbs.length, lamps.still.length)
   // Nine lamps hang under the canopy, and more stand by the doors.
   assert.ok(bulbs.length >= 9, `${bulbs.length} bulbs`)
-  assert.ok(windows.length >= 4, `${windows.length} windows`)
   for (const { at, face, power, reach } of lamps.still) {
     assert.ok(Math.hypot(at.x - centre.x, at.z - centre.z) < 20)
     assert.ok(at.y > 6 && at.y < 15, `${at.y}`)

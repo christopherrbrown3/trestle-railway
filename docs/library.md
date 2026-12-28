@@ -48,7 +48,7 @@ The shipped Lichtensee, including the roughly 2,000 plants from `plantValley`, e
 
 ## Render budget
 
-`assertRenderBudget(layout)` bounds the geometry a board can generate. `parseLayout` and `encodeLayout` call it, and the editor should call it on the proposed layout before applying a direct edit. It runs on plain data, allocates one node index and stops at the first entry over a limit, naming it. The planted Lichtensee checks in 0.3 ms and 20,000 trees in 1.5 ms on Node 26.12 on an Apple M2.
+`assertRenderBudget(layout)` bounds the geometry a board can generate. `parseLayout` and `encodeLayout` apply the same limits, with one allowance described below. It runs on plain data, allocates one node index and stops at the first entry over a limit, naming it. The planted Lichtensee checks in 0.3 ms and 20,000 trees in 1.5 ms on Node 26.12 on an Apple M2.
 
 | Budget (`RENDER_BUDGET`) | Limit | Lichtensee |
 | --- | --- | --- |
@@ -57,6 +57,7 @@ The shipped Lichtensee, including the roughly 2,000 plants from `plantValley`, e
 | Track in weighted metres | 8,000 | 1,725 (1,092 m actual) |
 
 - **Buildings.** `PIECE_COST` weights come from the vertices the village generator emits for one of each kind. A station is about 54,000 vertices and counts 1. A church or inn counts 0.55, a chalet 0.32, a shed 0.145, the van 0.12, a traveller 0.035, a lamp or platform 0.02, and a bench, luggage or fence 0.011. The Appalachian rows are vertex counts measured on the real models. The water tank, signal, mail cart and crossing sign count their middle and far levels together. Trees, shrubs and boulders are instanced and count only toward the 20,000 piece limit. So a board holds 80 stations, about 250 chalets or about 7,200 fences, while 20,000 stations stop at the 81st.
+- **Weights that grow.** A new model can weigh more than the one it replaces, and a board filled under the old weight must still open. `SAVED_COST` keeps the lowest weight each kind has had, and reading and writing files use it. The editor calls `assertAdditions` on every edit, so adding a building or prop is held to today's weights. Moving or removing pieces on a board already past them always works.
 - **Vehicles.** 64 across all trains, with at most 40 in one consist.
 - **Track.** `STRUCTURE_COST` charges ground track 1× and tunnels 2× for lining and portals. `BRIDGE_COST` charges 4× for a stone arch or steel trestle and 6× for timber. An omitted style means stone arch. Length is estimated without building a span as the mean of chord and control polygon, within 3.4% of the exact length on every Lichtensee curve. A looping curve is charged for its full length. Two 1,000 m arch or steel bridges use the entire track budget.
 

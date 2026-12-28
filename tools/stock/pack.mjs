@@ -15,6 +15,7 @@ import { encodeToKTX2 } from 'ktx2-encoder'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import * as KTX from 'three/addons/libs/ktx-parse.module.js'
+import { squeeze } from '../squeeze.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const io = new NodeIO()
@@ -323,7 +324,7 @@ async function partition(id, doc, detail, original, source) {
   await doc.transform(reorder({ encoder: MeshoptEncoder }))
   assert.deepEqual(rig(doc), original, `${id}: changed pivot, parent or transform`)
   await encodeMaps(id, doc, detail)
-  return io.writeBinary(doc)
+  return squeeze(await io.writeBinary(doc))
 }
 
 export async function pack(id, source, destination) {

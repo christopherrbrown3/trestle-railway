@@ -6,6 +6,7 @@ import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/exte
 import { MeshoptDecoder } from 'meshoptimizer'
 import { BufferAttribute, BufferGeometry, Mesh } from 'three'
 import { type Kit, pack } from '../../src/view/scatter.ts'
+import { legible } from '../../tools/squeeze.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 export const kitFile = (name: string) => readFileSync(join(root, 'public/scenery', `${name}.glb`))
@@ -16,7 +17,7 @@ export async function kitDocument(name: string): Promise<Document> {
   return new NodeIO()
     .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
     .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
-    .readBinary(kitFile(name))
+    .readBinary(legible(kitFile(name)))
 }
 
 /** The kit as the game packs it, from the shipped file and without a browser. */

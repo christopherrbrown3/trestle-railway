@@ -9,7 +9,7 @@ import {
 } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { VillagePlacement } from '../index.ts'
-import { halfTurn, lettering, Paints, rightAngle, sides, Workshop } from '../workshop.ts'
+import { halfTurn, Paints, rightAngle, sides, Workshop } from '../workshop.ts'
 
 // Keep B6's two rooflines, window bands and lighted headhouse in silhouette.
 function screenRoom(
@@ -26,13 +26,13 @@ function screenRoom(
   const frame = 0x503c31
   const windows = (y: number, span: number) => {
     b.trim('metal', frame, 0, y, 0.04, span + 0.18, 1.36, 0.11)
-    for (let i = -2; i <= 2; i++) b.glass((i * span) / 5, y, 0.1, span / 5 - 0.09, 1.15, 1, 'panes')
+    b.trim('matt', 0x2c3230, 0, y, 0.1, span, 1.15, 0.02)
     b.trim('metal', frame, 0, y, 0.13, span, 0.065, 0.06)
   }
-  b.box('tin', sheet, 0, (eave + 8.9) / 2, 0, width, eave - 8.9, depth)
+  b.box('metal', sheet, 0, (eave + 8.9) / 2, 0, width, eave - 8.9, depth)
   for (const s of sides) {
     b.beam(
-      'tin',
+      'metal',
       0x484039,
       [0, eave + rise, 0],
       [s * (w + 0.3), eave - (0.3 * rise) / w, 0],
@@ -40,13 +40,12 @@ function screenRoom(
       depth + 0.5,
     )
     b.at(0, 0, s * d, s < 0 ? halfTurn : 0, () => {
-      b.face('tin', sheet, [-w, eave, 0], [w, eave, 0], [0, eave + rise, 0])
+      b.face('metal', sheet, [-w, eave, 0], [w, eave, 0], [0, eave + rise, 0])
       if (!tower && s < 0) return
       windows(10.76, width - 1.14)
       if (tower) {
         windows(13.42, width - 1.14)
         b.trim('metal', frame, 0, 15.06, 0.06, 4.76, 1, 0.14)
-        b.panel('signs', 0xffedde, 0, 15.06, 0.14, 4.65, 0.87, lettering('depot'))
       }
     })
     b.at(s * w, 0, 0, s * rightAngle, () => {
@@ -65,16 +64,16 @@ export function tipple(b: Workshop) {
       b.box('lime', 0xcbb99f, x, -0.1, z, 1.18, 1.4, 1.22)
       b.box('metal', 0x3d332a, x, 0.69, z, 0.91, 0.2, 0.82)
       b.box('metal', 0x423833, x, 4.83, z, 0.16, 8.2, 0.44)
-      for (const t of sides) b.box('tin', 0x7c5944, x, 4.83, z + t * 0.226, 0.51, 8.2, 0.076)
+      for (const t of sides) b.box('metal', 0x7c5944, x, 4.83, z + t * 0.226, 0.51, 8.2, 0.076)
       for (const y of [1.05, 5.82, 8.51]) {
-        b.box('tin', 0x986c50, x, y, z + s * 0.28, 0.81, 0.5, 0.08)
+        b.box('metal', 0x986c50, x, y, z + s * 0.28, 0.81, 0.5, 0.08)
         for (const t of sides)
           b.box('metal', 0x6b4b39, x + t * 0.29, y, z + s * 0.339, 0.096, 0.096, 0.066)
       }
     }
     // Gate controller on the centre bent, with a hooded work light.
     b.box('metal', 0x514339, 0, 1.94, z + s * 0.4, 0.62, 0.86, 0.31)
-    b.box('tin', 0xa78c6e, 0, 1.94, z + s * 0.56, 0.53, 0.75, 0.05)
+    b.box('metal', 0xa78c6e, 0, 1.94, z + s * 0.56, 0.53, 0.75, 0.05)
     b.box('metal', 0x352e2b, 0, 2.4, z + s * 0.48, 0.8, 0.07, 0.55)
     b.box('metal', 0x3c3734, 0, 4.52, z + s * 0.51, 0.44, 0.1, 0.52)
     b.box('bulb', 0xffda9e, 0, 4.39, z + s * 0.6, 0.18, 0.21, 0.18)
@@ -91,7 +90,7 @@ export function tipple(b: Workshop) {
         )
         b.beam('metal', 0x704731, [x, 6.35, z], [x + 2.7 * t, 8.57, z], 0.18)
       }
-      b.at(x, 3.45, z, 0, () => b.box('tin', 0x85634d, 0, 0, 0, 0.55, 0.55, 0.38), 0, Math.PI / 4)
+      b.at(x, 3.45, z, 0, () => b.box('metal', 0x85634d, 0, 0, 0, 0.55, 0.55, 0.38), 0, Math.PI / 4)
     }
     b.box('metal', 0x413229, 5.55 * s, 8.75, 0, 0.38, 0.46, 7.36)
     b.box('bulb', 0xffda9e, 5.55 * s, 8.43, 0, 0.22, 0.26, 0.22)
@@ -100,7 +99,7 @@ export function tipple(b: Workshop) {
       for (const t of sides) {
         b.at(0, 0, 0, t < 0 ? halfTurn : 0, () => {
           b.face(
-            'tin',
+            'metal',
             0x776456,
             [-0.84, 6.4, 0.7],
             [0.84, 6.4, 0.7],
@@ -108,7 +107,7 @@ export function tipple(b: Workshop) {
             [-2.51, 8.92, 3.31],
           )
           b.face(
-            'tin',
+            'metal',
             0x776456,
             [0.84, 6.4, 0.7],
             [0.84, 6.4, -0.7],
@@ -121,10 +120,10 @@ export function tipple(b: Workshop) {
   }
   b.at(-3.08, 0, 0.94, 0, () => screenRoom(b, 5.58, 8.8, 16.07, 1.56, true))
   b.at(2.76, 0, 0, rightAngle, () => screenRoom(b, 6.8, 6.24, 12.08, 1.21, false))
-  b.box('tin', 0x756655, 2.56, 13.43, 0, 3.72, 0.94, 1.21)
+  b.box('metal', 0x756655, 2.56, 13.43, 0, 3.72, 0.94, 1.21)
   b.box('metal', 0x413934, 2.56, 13.97, 0, 4.11, 0.174, 1.58)
   b.beam('metal', 0x433832, [-0.4, 13, 4.54], [6.5, 9.2, 4.54], 0.28, 1.46)
-  b.beam('tin', 0x655343, [-0.4, 14.6, 4.54], [6.6, 10.75, 4.54], 0.16, 2.15)
+  b.beam('metal', 0x655343, [-0.4, 14.6, 4.54], [6.6, 10.75, 4.54], 0.16, 2.15)
   for (let i = 0; i < 6; i++) {
     const x = i * 1.1,
       y = 12.78 - x * 0.55

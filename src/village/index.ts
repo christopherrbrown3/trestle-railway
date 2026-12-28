@@ -10,7 +10,8 @@ import { signal } from './appalachian/signal.ts'
 import { store } from './appalachian/store.ts'
 import { tank } from './appalachian/tank.ts'
 import { mountTipples, tipple } from './appalachian/tipple.ts'
-import { isTrackside, mountTrackside, type TracksidePlacement } from './appalachian/trackside.ts'
+import { isTown, town } from './appalachian/town.ts'
+import { isTrackside, mountKit } from './appalachian/trackside.ts'
 import { church } from './church.ts'
 import { chalet, inn, shed } from './houses.ts'
 import { bench, fence, lamp, luggage, traveler } from './props.ts'
@@ -121,7 +122,7 @@ type Block = {
 }
 const built = new Map<string, Block>()
 
-// A tipple or trackside model file that has not arrived by now is given up on, so a stalled
+// A model file that has not arrived by now is given up on, so a stalled
 // download cannot hold up the village, and the board behind it. The procedural stand-in stays
 // on the table either way; a file that lands late still grafts on.
 export const TIPPLE_GRACE = 60_000
@@ -149,7 +150,8 @@ export function createVillage(
   // Spatial batches keep unseen neighbourhoods cullable while sharing materials across the scene.
   const blocks = new Map<string, VillagePlacement[]>()
   const tipples: VillagePlacement[] = []
-  const trackside: TracksidePlacement[] = []
+  const trackside: VillagePlacement[] = []
+  const buildings: VillagePlacement[] = []
   const people: VillagePlacement[] = []
   for (const p of placements) {
     // With the shared decoder-ready loader, tipples show B6's model; without one, as in the
@@ -160,6 +162,10 @@ export function createVillage(
     }
     if (loader && isTrackside(p)) {
       trackside.push(p)
+      continue
+    }
+    if (loader && isTown(p)) {
+      buildings.push(p)
       continue
     }
     // The people of the Appalachian layouts are Blender models too.
@@ -182,21 +188,7 @@ export function createVillage(
     if (!entry) {
       for (const { kind, x, y, z, yaw = 0, seed = 1, scale = 1 } of block) {
         b.reseed(seed)
-        b.at(
-          x,
-          y,
-          z,
-          yaw,
-          () => {
-            if (kind === 'camphouse' || kind === 'store' || kind === 'chapel') {
-              const { width, depth } = villageFootprints[kind]
-              b.onPad(width / 2, depth / 2, () => models[kind](b))
-            } else models[kind](b)
-          },
-          0,
-          0,
-          scale,
-        )
+        b.at(x, y, z, yaw, () => models[kind](b), 0, 0, scale)
       }
       entry = { batch: b.finish(), users: 0 }
       built.set(key, entry)
@@ -208,32 +200,47 @@ export function createVillage(
   }
   const plant = loader && tipples.length ? mountTipples(root, tipples, loader) : undefined
   if (plant) paints.pending.push(within(plant.ready, grace))
-  const yard =
-    loader && trackside.length ? mountTrackside(root, trackside, loader, paints) : undefined
-  if (yard) paints.pending.push(within(yard.ready, grace))
+  const kits = loader
+    ? [
+        ...(trackside.length ? [mountKit(root, trackside, loader, paints)] : []),
+        ...(buildings.length ? [mountKit(root, buildings, loader, paints, town)] : []),
+      ]
+    : []
   const crowd = loader && people.length ? mountPeople(root, people, loader, paints) : undefined
   if (crowd) paints.pending.push(within(crowd.ready, grace))
+  for (const kit of kits) paints.pending.push(within(kit.ready, grace))
+  const files = [plant, ...kits, crowd].flatMap((each) => each?.ready ?? [])
+  let whole = !files.length
+  const arrived = Promise.all(files).then(() => {
+    whole = true
+  })
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
+    /** False while a slow model file is still on its way and an outline holds its place. */
+    get whole() {
+      return whole
+    },
+    /** Resolves once every model file has landed or failed, however long it takes. */
+    arrived,
     /** `painted` is false where the film lays the light of the lamps over the picture. */
     setNight(blend: number, painted = true) {
       paints.pools = painted ? 1 : 0
       paints.setNight(blend)
       plant?.setNight(blend)
-      yard?.setNight(blend, painted)
+      for (const kit of kits) kit.setNight(blend, painted)
     },
     /** Once a picture: the drawing buffer's height, and whether this device may show close detail. */
     setDetail(height: number, full: boolean) {
-      yard?.setDetail(height, full)
+      for (const kit of kits) kit.setDetail(height, full)
       crowd?.setDetail(height, full)
     },
     /** Resolves once no close detail is on its way. */
-    settled: () => yard?.settled() ?? Promise.resolve(),
+    settled: () => Promise.all(kits.map((kit) => kit.settled())).then(() => {}),
     dispose() {
       root.removeFromParent()
       plant?.dispose()
-      yard?.dispose()
+      for (const kit of kits) kit.dispose()
       crowd?.dispose()
       for (const [key, entry] of occupied) {
         if (--entry.users === 0) {

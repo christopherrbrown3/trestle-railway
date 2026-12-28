@@ -36,6 +36,7 @@ import { createVillage, type VillagePlacement, villageFootprints } from '../src/
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
+import { legible } from '../tools/squeeze.mjs'
 
 const kinds = ['tank', 'signal', 'mailcart', 'crossbuck'] as const satisfies TracksideKind[]
 const pivots = { tank: 'Tank', signal: 'Signal', mailcart: 'Mailcart', crossbuck: 'Crossbuck' }
@@ -65,7 +66,7 @@ const packed = (async () => {
     .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
     .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
   const roots = {} as Record<(typeof files)[number], Root>
-  for (const name of files) roots[name] = (await io.readBinary(read(name))).getRoot()
+  for (const name of files) roots[name] = (await io.readBinary(legible(read(name)))).getRoot()
   const shapes = {} as Record<TracksideKind, Record<Level, Shape>>
   for (const kind of kinds) {
     const blank = (): Shape => ({ points: [], codes: [], faces: [] })
@@ -111,8 +112,8 @@ test('the packed pair holds every piece at three levels with half-size maps in t
     total += bytes.length
     const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
     assert.deepEqual([...json.extensionsRequired].sort(), [
-      'EXT_meshopt_compression',
       'KHR_mesh_quantization',
+      'KHR_meshopt_compression',
       'KHR_texture_basisu',
     ])
     for (const part of [...json.buffers, ...json.images]) assert.equal(part.uri, undefined)
@@ -438,13 +439,13 @@ test('stand-ins hold the places until one request serves every copy as instances
     })
     return list
   }
-  assert.ok(names().has('village/timber'), 'stand-ins show while the file loads')
+  assert.ok(names().has('village/matt'), 'stand-ins show while the file loads')
   assert.equal(a.root.getObjectByName('Trackside'), undefined)
   request.resolve(await parse('trackside'))
   await Promise.all([a.ready, b.ready])
   assert.equal(asked.trackside, 1)
   assert.equal(asked['trackside-detail'], 0)
-  assert.ok(!names().has('village/timber'), 'stand-ins leave once the models arrive')
+  assert.ok(!names().has('village/matt'), 'stand-ins leave once the models arrive')
   assert.ok(names().has('village/shadow'), 'contact shade stays')
 
   a.setDetail(PIXELS, false)
@@ -747,11 +748,11 @@ test('a stalled file is given up on after its grace, and what lands late still a
   const { loader } = loaderFor(t, { trackside: () => request.promise })
   const v = createVillage([at('tank')], false, loader, 25)
   await v.ready
-  assert.ok(v.root.getObjectByName('village/timber'), 'the board opens with the stand-in')
+  assert.ok(v.root.getObjectByName('village/matt'), 'the board opens with the stand-in')
   request.resolve(await parse('trackside'))
   await settle()
   assert.ok(shown(v.root).Tank_Satin_middle)
-  assert.equal(v.root.getObjectByName('village/timber'), undefined)
+  assert.equal(v.root.getObjectByName('village/matt'), undefined)
   v.dispose()
 })
 
@@ -825,7 +826,7 @@ test('a missing file leaves the stand-ins, and missing detail leaves the middle 
   )
   await broken.ready
   assert.equal(broken.root.getObjectByName('Trackside'), undefined)
-  assert.ok(broken.root.getObjectByName('village/timber'))
+  assert.ok(broken.root.getObjectByName('village/matt'))
   assert.equal(warnings.mock.callCount(), 1)
   broken.dispose()
 

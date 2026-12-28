@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { InstancedMesh, LOD, Mesh, type Object3D, PerspectiveCamera, Raycaster, Texture } from 'three'
+import { Session } from '../src/editor/session.ts'
 import {
   assertRenderBudget,
   BRIDGE_COST,
@@ -10,6 +11,7 @@ import {
   PIECE_COST,
   parseLayout,
   RENDER_BUDGET,
+  Shelf,
 } from '../src/library/index.ts'
 import { type Gauge, RailGraph, type Structure, type Track, type Train } from '../src/rail/index.ts'
 import { roadbed, structures } from '../src/view/engineering.ts'
@@ -112,6 +114,61 @@ test('generated buildings and props are bounded in station equivalents', () => {
   const village = place(place(place(board(), 'church', 40), 'chalet', 150), 'inn', 20)
   overBudget(village, /pieces\[\d+\] brings buildings .* limit is 80/)
   for (const kind of objects) assert.ok((PIECE_COST[kind] ?? 0) <= 1)
+})
+
+test('a board filled under the lighter weights of earlier models still opens, saves and changes', async () => {
+  // The most of each kind that fitted while a depot counted 52,192 vertices, a store 18,767, a
+  // company house 11,080 and a chapel 24,800, and one more of each.
+  for (const [kind, most, now] of [
+    ['depot', 82, 80],
+    ['store', 230, 188],
+    ['camphouse', 389, 366],
+    ['chapel', 174, 241],
+  ] as const) {
+    const full = place({ ...board(), version: 2, land: 'appalachian' }, kind, most)
+    const saved = JSON.stringify(full)
+    const opened = parseLayout(saved)
+    assert.equal(opened.pieces.length, most, kind)
+    assert.deepEqual(JSON.parse(encodeLayout(opened)), full, 'it saves as it was')
+    const storage = new Map<string, string>()
+    const shelf = new Shelf({
+      get length() {
+        return storage.size
+      },
+      key: (i) => [...storage.keys()][i] ?? null,
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => void storage.set(key, value),
+      removeItem: (key) => void storage.delete(key),
+      clear: () => storage.clear(),
+    })
+    assert.equal(shelf.open(shelf.save(opened)).pieces.length, most)
+    // Today's weights decide what may be added.
+    assert.equal(Math.floor(RENDER_BUDGET.buildings / (PIECE_COST[kind] as number)), now, kind)
+    if (now >= most) continue
+    assert.throws(() => parseLayout(JSON.stringify(place(opened, kind, 1))), /the limit is 80/)
+    const host = {
+      layout: parseLayout(saved),
+      apply: async (layout: Layout) => {
+        host.layout = layout
+      },
+    }
+    const session = new Session(host)
+    await assert.rejects(
+      session.edit((draft) => place(draft, 'fence', 1)),
+      /the limit is 80/,
+    )
+    assert.equal(host.layout.pieces.length, most, 'a refused edit changes nothing')
+    await session.edit((draft) => {
+      draft.pieces[0].yaw = 1
+    })
+    await session.edit((draft) => draft.pieces.splice(now - 1))
+    await session.edit((draft) => place(draft, kind, 1))
+    await assert.rejects(
+      session.edit((draft) => place(draft, kind, 1)),
+      /the limit is 80/,
+    )
+    assert.equal(host.layout.pieces.length, now)
+  }
 })
 
 test('20,000 stations are refused at the first piece over budget, before any track is built', () => {

@@ -43,12 +43,7 @@ export const dark = 0x513c32
 export const bone = 0xe8dcc0
 
 const casts = (key: Finish) =>
-  key !== 'shadow' &&
-  key !== 'glow' &&
-  key !== 'bulb' &&
-  key !== 'glass' &&
-  key !== 'panes' &&
-  key !== 'prints'
+  key !== 'shadow' && key !== 'glow' && key !== 'bulb' && key !== 'glass' && key !== 'prints'
 
 /** The opaque faces of a neighbourhood share one draw in the sun's depth map. */
 export function blockShadow(batch: ReadonlyMap<Finish, BufferGeometry>) {
@@ -72,12 +67,6 @@ const period = {
   granite: [3.6, 3],
   tiles: [3.2, 3.15],
   flags: [3, 3.2],
-  brick: [3.52, 3.52],
-  clapboard: [4.8, 2.56],
-  timber: [3.6, 1.8],
-  tin: [4, 4],
-  signs: [1, 1],
-  panes: [1, 1],
   glass: [1, 1],
   prints: [1, 1],
   metal: [1, 1],
@@ -87,25 +76,6 @@ const period = {
   glow: [1, 1],
 }
 export type Finish = keyof typeof period
-
-// Pixel rectangles from the upper left of the Appalachian sign painter's sheet.
-const signs = {
-  coal: [0, 0, 1536, 200],
-  store: [0, 200, 1536, 162],
-  depot: [0, 362, 1024, 194],
-  open: [1024, 362, 512, 194],
-  railroad: [0, 556, 1024, 126],
-  crossing: [0, 682, 1024, 126],
-  freight: [0, 808, 512, 108],
-  tickets: [512, 808, 512, 108],
-  road: [0, 916, 1024, 108],
-  chapel: [1024, 556, 512, 468],
-} as const
-
-export function lettering(id: keyof typeof signs): Patch {
-  const [x, y, w, h] = signs[id]
-  return [(x + 4) / 1536, 1 - (y + h - 4) / 1024, (x + w - 4) / 1536, 1 - (y + 4) / 1024]
-}
 
 export function tint(rgb: number, factor: number) {
   const channel = (n: number) => Math.min(255, Math.round(factor * ((rgb >> n) & 255)))
@@ -119,10 +89,10 @@ const prints = new Map<string, Print>()
 const pathOf = (name: string) => `${import.meta.env.BASE_URL}village/${name}.webp`
 
 /**
- * Relief is one grey height, so four finishes share the channels of one sheet. The tiles of the
- * Swiss roofs, which rarely meet the Appalachian finishes, keep a sheet of their own.
+ * Relief is one grey height, so finishes share the channels of one sheet. The tiles of the Swiss
+ * roofs, which rarely meet the stone of an Appalachian board, keep a sheet of their own.
  */
-const reliefs = { brick: [0, 0], granite: [0, 1], flags: [0, 2], tin: [0, 3], tiles: [1, 0] } as const
+const reliefs = { granite: [0, 0], flags: [0, 1], tiles: [1, 0] } as const
 type Relief = keyof typeof reliefs
 /** The widest relief map. A smaller one is drawn up to it. */
 const RELIEF = 768
@@ -207,7 +177,7 @@ function acquire(name: string) {
   map.name = `village/${name}`
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 4
-  if (!['rooms', 'prints', 'winter-prints', 'glass', 'signs', 'panes'].includes(name))
+  if (!['rooms', 'prints', 'winter-prints', 'glass'].includes(name))
     map.wrapS = map.wrapT = RepeatWrapping
   const result = { map, ready: promise, users: 1 }
   prints.set(name, result)
@@ -278,15 +248,7 @@ export class Paints {
         break
       case 'matt':
         break
-      case 'tin':
-        m.map = this.texture(key)
-        m.roughness = 0.62
-        m.metalness = 0.32
-        m.bumpMap = this.relief(m, key)
-        m.bumpScale = 0.014
-        break
       case 'glass':
-      case 'panes':
         m.map = this.texture(key)
         m.emissiveMap = this.texture('rooms')
         m.emissive.setHex(0xffedd0)
@@ -301,7 +263,7 @@ export class Paints {
           m.emissive.setHex(0xffedcf)
           m.emissiveIntensity = 0
         }
-        if (key === 'brick' || key === 'granite' || key === 'tiles' || key === 'flags') {
+        if (key === 'granite' || key === 'tiles' || key === 'flags') {
           m.bumpMap = this.relief(m, key)
           m.bumpScale = key === 'flags' ? 0.009 : 0.027
         }
@@ -316,7 +278,6 @@ export class Paints {
   setNight(blend: number) {
     const amount = Math.min(1, Math.max(0, blend))
     const glass = this.materials.get('glass')
-    const panes = this.materials.get('panes')
     const bulb = this.materials.get('bulb')
     const prints = this.materials.get('prints')
     const glow = this.materials.get('glow')
@@ -326,12 +287,6 @@ export class Paints {
     }
     if (prints instanceof MeshStandardMaterial) prints.emissiveIntensity = amount * 0.36
     if (glass instanceof MeshStandardMaterial) glass.emissiveIntensity = amount * 1.14
-    // At the Appalachian opening hour the sky is warm but the lamps in the rooms are off.
-    if (panes instanceof MeshStandardMaterial) {
-      panes.emissiveIntensity = Math.max(0, amount - 0.25) * 1.38
-      // An unlit window has only the night to give back.
-      panes.color.setScalar(1 - 0.85 * Math.min(1, Math.max(0, amount - 0.25) / 0.6))
-    }
     if (bulb instanceof MeshStandardMaterial) bulb.emissiveIntensity = 0.14 + amount * 3.4
   }
 
@@ -504,136 +459,6 @@ export class Workshop {
     this.box(f, col, x, y, z, w, h, depth, true)
   }
 
-  // A dressed length along X, with a 22 mm chamfer, continuous grain and
-  // darker undersides. Omit the end grain for tenons buried in other pieces.
-  dressed(
-    f: 'timber' | 'lime' | 'tin',
-    col: number,
-    x: number,
-    y: number,
-    z: number,
-    length: number,
-    height: number,
-    depth: number,
-    ends = true,
-  ) {
-    const h = height / 2,
-      d = depth / 2
-    const cut = Math.min(0.022, h * 0.45, d * 0.45)
-    const profile = [
-      [-h + cut, d],
-      [h - cut, d],
-      [h, d - cut],
-      [h, -d + cut],
-      [h - cut, -d],
-      [-h + cut, -d],
-      [-h, -d + cut],
-      [-h, d - cut],
-    ]
-    const end = (s: number) =>
-      profile.map(([dy, dz]): Point => [x + (s * length) / 2, y + dy, z + dz])
-    const left = end(-1),
-      right = end(1)
-    const u = this.random()
-    let v = this.random()
-    for (let i = 0; i < 8; i++) {
-      const j = (i + 1) % 8
-      const next = v + Math.hypot(left[j][1] - left[i][1], left[j][2] - left[i][2]) / period[f][1]
-      const shade = i === 6 ? 0.5 : i === 5 || i === 7 ? 0.76 : 1
-      this.face(
-        f,
-        col,
-        left[i],
-        right[i],
-        right[j],
-        left[j],
-        [u, v, u + length / period[f][0], next],
-        shade,
-        shade,
-      )
-      v = next
-    }
-    if (!ends) return
-    for (const ring of [left, right.reverse()]) {
-      this.face(f, col, ring[0], ring[1], ring[4], ring[5])
-      this.face(f, col, ring[1], ring[2], ring[3], ring[4])
-      this.face(f, col, ring[5], ring[6], ring[7], ring[0])
-    }
-  }
-
-  // A lap projects from the wall at its butt. Return under each board
-  // closes the joint when viewed from below. Keep stains aligned up the wall.
-  clapboards(col: number, width: number, base: number, eave: number) {
-    const rows = Math.ceil((eave - base) / 0.16)
-    const step = (eave - base) / rows
-    const u = this.random(),
-      v = Math.floor(this.random() * 16)
-    const x = width / 2
-    for (let i = 0; i < rows; i++) {
-      const y = base + step * i
-      const t = (i + v) / 16
-      const shade = Math.min(1, 0.54 + 0.15 * i, 0.4 + 0.12 * (rows - i))
-      const paint = tint(col, 0.955 + this.random() * 0.07)
-      this.face(
-        'clapboard',
-        paint,
-        [-x, y, 0.026],
-        [x, y, 0.026],
-        [x, y + step, 0],
-        [-x, y + step, 0],
-        [u, t, u + width / period.clapboard[0], t + 1 / 16],
-        shade,
-        shade * 0.83,
-      )
-      this.face(
-        'timber',
-        paint,
-        [-x, y, 0],
-        [x, y, 0],
-        [x, y, 0.026],
-        [-x, y, 0.026],
-        undefined,
-        0.39,
-        0.5,
-      )
-    }
-  }
-
-  // Tin from the local ridge down towards +Z. Sample whole pans across
-  // the width so each standing seam casts a shadow on the folded edge.
-  tinRoof(col: number, width: number, run: number, drop: number) {
-    const length = Math.hypot(run, drop)
-    const n = Math.ceil(width / 0.5)
-    this.at(
-      0,
-      0,
-      0,
-      0,
-      () => {
-        this.box('timber', 0x776554, 0, -0.058, length / 2, width - 0.04, 0.11, length)
-        const phase = Math.floor(this.random() * 8) / 8
-        const x = width / 2
-        this.face(
-          'tin',
-          col,
-          [-x, 0, length],
-          [x, 0, length],
-          [x, 0, 0],
-          [-x, 0, 0],
-          [phase, 0, phase + n / 8, length / 4],
-          0.89,
-          1,
-        )
-        for (let i = 0; i <= n; i++) {
-          const sx = -x + (i * width) / n
-          this.box('tin', col, sx, 0.012, length / 2, 0.026, 0.048, length + 0.012)
-        }
-        this.dressed('tin', col, 0, -0.037, length, width + 0.04, 0.092, 0.055)
-      },
-      Math.atan2(drop, run),
-    )
-  }
-
   box(
     f: Finish,
     col: number,
@@ -645,17 +470,13 @@ export class Workshop {
     depth: number,
     trim = false,
   ) {
-    if (f === 'timber' && h > w) {
-      this.at(x, y, z, 0, () => this.box(f, col, 0, 0, 0, h, w, depth, trim), 0, rightAngle)
-      return
-    }
     const l = x - w / 2,
       r = x + w / 2,
       b = y - h / 2,
       t = y + h / 2,
       o = z + depth / 2,
       i = z - depth / 2
-    const wood = f === 'fir' || f === 'timber'
+    const wood = f === 'fir'
     const grain = wood ? this.random() : 0
     const patch: Patch | undefined = wood
       ? [grain, grain, grain + w / period[f][0], grain + h / period[f][1]]
@@ -729,16 +550,13 @@ export class Workshop {
     )
   }
 
-  glass(
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    slot = this.pick([0, 1, 2, 3]),
-    finish: 'glass' | 'panes' = 'glass',
-  ) {
-    this.panel(finish, white, x, y, z, w, h, [slot / 4 + 0.003, 0.004, (slot + 1) / 4 - 0.003, 0.996])
+  glass(x: number, y: number, z: number, w: number, h: number, slot = this.pick([0, 1, 2, 3])) {
+    this.panel('glass', white, x, y, z, w, h, [
+      slot / 4 + 0.003,
+      0.004,
+      (slot + 1) / 4 - 0.003,
+      0.996,
+    ])
   }
 
   // Ground decals on a cut terrace must fade out before its downhill lip.
