@@ -4,7 +4,7 @@ import { STOCK } from '../rail/types.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
 import { Bedrock } from './bedrock.ts'
-import { Bores, CROSSING, lagOf, type Mouth, mouthOf, shows } from './bores.ts'
+import { Bores, CROSSING, lagOf, shows, type Watch, watch } from './bores.ts'
 import type { Ledges } from './crags.ts'
 import { asV, v, Y } from './parts.ts'
 import { type Growth, type Mark, Sight } from './sight.ts'
@@ -82,8 +82,8 @@ export class Cameras {
   private span = CHANGE
   private arch = 0
   private bores?: { graph: RailGraph; tunnels: Bores }
-  /** The end of a tunnel that Follow watches from outside. */
-  private mouth?: Mouth
+  /** The end of a tunnel that Follow watches from outside, or the cab. */
+  private watch?: Watch
   private from = v()
   private fromAim = v()
   private fromFov = 34
@@ -180,7 +180,7 @@ export class Cameras {
       instant || !this.initialized || next === 'cab' || this.lastView === 'cab' ? 0 : CHANGE
     this.span = CHANGE
     this.arch = 0
-    this.mouth = undefined
+    this.watch = undefined
     this.focusOverride = 0
     this.sight?.rest()
     this.lookAhead = 0
@@ -376,13 +376,15 @@ export class Cameras {
     if (this.bores?.graph !== graph) this.bores = { graph, tunnels: new Bores(graph) }
     const bored = this.bores.tunnels.near(train.cursor)
     if (!bored || !shows(train, bored)) {
-      this.mouth = undefined
+      this.watch = undefined
       return
     }
-    const prior = this.mouth
-    const mouth = mouthOf(train, bored, prior)
-    this.mouth = mouth
-    if (prior && prior !== mouth) {
+    const prior = this.watch?.place
+    this.watch = watch(train, bored, this.watch)
+    const { place } = this.watch
+    if (place === 'cab') return
+    if (prior === 'cab') this.arch = -1
+    else if (prior && prior !== place) {
       this.from.copy(this.camera.position)
       this.fromAim.copy(this.subject)
       this.fromFov = this.camera.fov
@@ -390,7 +392,7 @@ export class Cameras {
       this.transition = this.span = CROSSING
       this.arch = -1
     }
-    return (metres: number) => lagOf({ ...bored, at: bored.at + metres }, mouth) + metres
+    return (metres: number) => lagOf({ ...bored, at: bored.at + metres }, place) + metres
   }
   /** How far a straight flight has to arch to clear the hill and its woods. */
   private rise(field: Field) {

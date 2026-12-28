@@ -593,56 +593,160 @@ test('Follow keeps the diesel in sight from its roof down to the rail', () => {
   assert.equal(yard, 0, 'nothing stands before the engine above the coal yard')
 })
 
+/** The Limited at the Hemlock tunnel, under Follow, `at` metres past the mouth it goes in by. */
+function hemlock(at: number, aspect = 1.78) {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const train = structuredClone(layout.trains[0])
+  const mouth = { track: 'hemlock-tunnel', s: 0, dir: 1 as const }
+  const length = graph.length(mouth.track)
+  train.cursor = graph.offset(mouth, at)
+  train.throttle = 0.5
+  const rig = new Cameras()
+  rig.camera.aspect = aspect
+  rig.reset(field, true)
+  const prior = v()
+  let blind = 0,
+    left = 0
+  const state = {
+    train,
+    length,
+    /** Metres past the mouth. */
+    at: () => {
+      const { track, s } = train.cursor
+      return track === 'ridgeway' ? s - graph.length(track) : track === mouth.track ? s : length + s
+    },
+    /** The longest the lens has stood outside with no train in its picture, in seconds. */
+    longest: 0,
+    /** Flights over the ridge, and frames in the cab. */
+    flights: 0,
+    cab: 0,
+    level: Infinity,
+    run(seconds: number, each?: () => boolean | undefined) {
+      const { camera } = rig
+      const { sight } = rig as unknown as { sight: Sight }
+      let inCab = rig.inCab
+      for (let i = 0; i < seconds * 30; i++) {
+        if (each?.()) return
+        stepTrains(graph, [train], 1 / 30)
+        const poses = trainPoses(graph, train)
+        rig.update(1 / 30, field, graph, { train, pose: poses[0], eye: v() })
+        const { transition } = rig as unknown as { transition: number }
+        const lens = camera.position
+        if (transition > left) state.flights++
+        left = transition
+        if (rig.inCab) {
+          state.cab++
+          inCab = true
+          blind = 0
+          continue
+        }
+        // The flight over the ridge peaks near 65 m a second. Out of the cab the picture cuts.
+        if (!inCab)
+          assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump of ${lens.distanceTo(prior)} m`)
+        inCab = false
+        prior.copy(lens)
+        assert.ok(lens.y > field.at(lens.x, lens.z) + 1.5, 'the lens is out of the ground')
+        state.level = Math.min(state.level, -camera.getWorldDirection(v()).y)
+        const seen = poses.some((pose) => {
+          const { length: size } = STOCK[pose.vehicle]
+          for (let along = -size / 2; along <= size / 2; along += 1.5) {
+            const mark = asV(pose.position)
+              .addScaledVector(asV(pose.tangent), along)
+              .addScaledVector(Y, 2.2)
+            if (field.at(mark.x, mark.z) > mark.y) continue
+            const spot = mark.clone().project(camera)
+            const framed = Math.abs(spot.x) < 1 && Math.abs(spot.y) < 1 && spot.z < 1
+            if (framed && !sight.hides(mark, lens)) return true
+          }
+          return false
+        })
+        blind = seen ? 0 : blind + 1 / 30
+        state.longest = Math.max(state.longest, blind)
+      }
+    },
+  }
+  prior.copy(rig.camera.position)
+  const pose = trainPoses(graph, train)[0]
+  rig.update(0, field, graph, { train, pose, eye: v() })
+  prior.copy(rig.camera.position)
+  return state
+}
+
 for (const aspect of [540 / 960, 1.78])
   test(`Follow stays outside the Hemlock tunnel and shows the train at its mouths, ${aspect.toFixed(2)}`, () => {
-    const layout = laurelgap()
-    const graph = new RailGraph(layout.network)
-    const field = new Field(layout, graph)
-    const train = structuredClone(layout.trains[0])
-    train.cursor = { track: 'ridgeway', s: 5, dir: 1 }
-    train.throttle = 0.5
-    const rig = new Cameras()
-    rig.camera.aspect = aspect
-    rig.reset(field, true)
-    const prior = v()
-    let under = 0,
-      blind = 0,
-      longest = 0,
-      level = Infinity
-    for (let i = 0; train.cursor.track !== 'north-bench' || train.cursor.s < 40; i++) {
-      assert.ok(i < 60 * 30, 'the train gets through')
-      if (i) stepTrains(graph, [train], 1 / 30)
-      const poses = trainPoses(graph, train)
-      rig.update(i ? 1 / 30 : 0, field, graph, { train, pose: poses[0], eye: v() })
-      assert.ok(!rig.inCab, 'the lens stays outside')
-      const { camera } = rig
-      const lens = camera.position
-      // The flight over the ridge peaks near 65 m a second.
-      if (i) assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump of ${lens.distanceTo(prior)} m`)
-      prior.copy(lens)
-      assert.ok(lens.y > field.at(lens.x, lens.z) + 1.5, 'the lens is out of the ground')
-      if (graph.span(train.cursor.track).track.structure !== 'tunnel') continue
-      under++
-      level = Math.min(level, -camera.getWorldDirection(v()).y)
-      const { sight } = rig as unknown as { sight: Sight }
-      const seen = poses.some((pose) =>
-        [-0.4, 0, 0.4].some((share) => {
-          const mark = asV(pose.position)
-            .addScaledVector(asV(pose.tangent), share * STOCK[pose.vehicle].length)
-            .addScaledVector(Y, 2.2)
-          if (field.at(mark.x, mark.z) > mark.y) return false
-          const at = mark.clone().project(camera)
-          const framed = Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1
-          return framed && !sight.hides(mark, lens)
-        }),
-      )
-      blind = seen ? 0 : blind + 1
-      longest = Math.max(longest, blind)
-    }
-    assert.ok(under > 300, `only ${under} frames in the tunnel`)
-    assert.ok(level < 0.3, `over the ridge it looks down at the grass, ${level}`)
-    assert.ok(longest / 30 < 6, `no train in the picture for ${longest / 30} s`)
+    const ride = hemlock(-55, aspect)
+    ride.run(60, () => ride.at() > ride.length + 40)
+    assert.ok(ride.at() > ride.length + 40, 'the train gets through')
+    assert.equal(ride.cab, 0, 'the lens stays outside')
+    assert.equal(ride.flights, 1)
+    assert.ok(ride.level < 0.3, `over the ridge it looks down at the grass, ${ride.level}`)
+    assert.ok(ride.longest < 6, `no train in the picture for ${ride.longest} s`)
   })
+
+test('a train that brakes to a stop anywhere in the Hemlock tunnel stays in sight, or Follow takes the cab', () => {
+  for (let brake = 30; brake <= 126; brake += 8) {
+    const ride = hemlock(-10)
+    ride.run(60, () => ride.at() > brake)
+    ride.train.brake = true
+    ride.train.throttle = 0
+    ride.run(25)
+    assert.equal(ride.train.speed, 0)
+    const where = `stopped at ${ride.at().toFixed(0)} m`
+    assert.ok(ride.longest < 6, `${where}: an empty picture for ${ride.longest.toFixed(1)} s`)
+    assert.ok(ride.flights <= 2, `${where}: ${ride.flights} flights`)
+    // And on its way again.
+    ride.train.brake = false
+    ride.train.throttle = 0.5
+    ride.run(60, () => ride.at() > ride.length + 40)
+    assert.ok(ride.at() > ride.length + 40, `${where}: it gets through`)
+    assert.ok(ride.longest < 7, `${where}, then off: empty for ${ride.longest.toFixed(1)} s`)
+    assert.ok(ride.flights <= 3, `${where}, then off: ${ride.flights} flights`)
+  }
+})
+
+test('Follow taken up on a train that stands in the Hemlock tunnel shows it or takes the cab', () => {
+  for (let at = -5; at <= 135; at += 5) {
+    const ride = hemlock(at)
+    ride.train.speed = ride.train.throttle = 0
+    ride.train.brake = true
+    ride.run(8)
+    assert.ok(ride.longest < 1, `at ${at} m: an empty picture for ${ride.longest.toFixed(1)} s`)
+    assert.equal(ride.flights, 0)
+  }
+})
+
+test('a train that backs out of the Hemlock tunnel, from either end, stays in sight', () => {
+  for (const turn of [50, 75, 85, 95, 105, 115, 140]) {
+    const ride = hemlock(-10)
+    ride.run(60, () => ride.at() > turn)
+    ride.train.brake = true
+    ride.train.throttle = 0
+    ride.run(20)
+    ride.train.brake = false
+    ride.train.direction = -1
+    ride.train.throttle = 0.5
+    ride.run(80, () => ride.at() < -40)
+    assert.ok(ride.at() < -40, `from ${turn} m it backs out`)
+    assert.ok(ride.longest < 7, `from ${turn} m: empty for ${ride.longest.toFixed(1)} s`)
+    assert.ok(ride.flights <= 2, `from ${turn} m: ${ride.flights} flights`)
+  }
+})
+
+test('a hand on the throttle in the Hemlock tunnel does not send the lens to and fro', () => {
+  const ride = hemlock(74)
+  let clock = 0
+  ride.run(200, () => {
+    // Mostly at a crawl, with a short run every three seconds.
+    ride.train.speed = clock % 90 < 15 ? 9 : 1
+    clock++
+    return ride.at() > ride.length + 40
+  })
+  // Over, back once at the most, and over again.
+  assert.ok(ride.flights <= 3, `${ride.flights} flights over the ridge`)
+  assert.ok(ride.longest < 8, `an empty picture for ${ride.longest.toFixed(1)} s`)
+})
 
 test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
   const layout = laurelgap()

@@ -1,7 +1,7 @@
 import type { Cursor, RailGraph } from '../rail/index.ts'
 import type { Train } from '../rail/types.ts'
 import { STOCK } from '../rail/types.ts'
-import { abs, clamp, max, min } from '../world/math.ts'
+import { clamp, min } from '../world/math.ts'
 
 // Follow stays outside a short tunnel. It watches the coaches go in, crosses the hill and has the
 // engine come out towards it, where a ride through the bore would show a dark wall for as long.
@@ -15,6 +15,9 @@ const PORCH = 4
 const EASE = 15
 /** Seconds the lens takes to cross from one mouth to the other. */
 export const CROSSING = 4.5
+/** Metres of train outside a mouth that are worth a look, and how long an empty one is watched. */
+const SHOWN = 5
+const PATIENCE = 8
 /** Metres between looks for the ends of a tunnel, and the longest that is looked for. */
 const STEP = 2
 const LONGEST = 400
@@ -65,11 +68,47 @@ const lengthOf = ({ vehicles }: Train) => vehicles.reduce((sum, v) => sum + STOC
 export const shows = (train: Train, { length }: Bored) =>
   length >= SHORTEST && length * FILLS <= lengthOf(train)
 
-/** The mouth to watch. Behind the engine, as long as coaches go in there and time is left to cross. */
-export function mouthOf(train: Train, { at, length }: Bored, prior?: Mouth): Mouth {
-  const leave = max(length * 0.35, min(lengthOf(train), length - abs(train.speed) * (CROSSING + 1)))
-  // A train that shunts to and fro there does not send the lens back each time.
-  return at > leave - (prior === 'front' ? 20 : 0) ? 'front' : 'back'
+/**
+ * Where Follow stands: outside a mouth, or in the cab when neither mouth has anything to show.
+ * `settled` once it has turned back on its way, so that a hand on the throttle cannot send it to
+ * and fro over the hill.
+ */
+export type Watch = { place: Mouth | 'cab'; settled: boolean }
+
+export function watch(train: Train, { at, length }: Bored, prior?: Watch): Watch {
+  // The engine is measured from its middle.
+  const nose = STOCK[train.vehicles[0]].length / 2
+  const { speed } = train
+  const mouths = {
+    /** Metres of train outside, and seconds until enough of it is. */
+    back: { out: lengthOf(train) - nose - at, pace: -speed },
+    front: { out: at + nose - length, pace: speed },
+  }
+  const wait = ({ out, pace }: { out: number; pace: number }) =>
+    out >= SHOWN ? 0 : pace > 0 ? (SHOWN - out) / pace : Infinity
+  const to = (place: Watch['place'], settled = !!prior?.settled): Watch => ({ place, settled })
+
+  if (!prior || prior.place === 'cab') {
+    // Out of the cab only for something to see, and not for a train that stands at the brink.
+    const enough = prior ? SHOWN + 4 : SHOWN
+    if (mouths.back.out >= enough) return to('back')
+    if (mouths.front.out >= enough) return to('front')
+    return to(!prior && wait(mouths.front) < CROSSING ? 'front' : 'cab')
+  }
+  const { place } = prior
+  const other = place === 'back' ? 'front' : 'back'
+  if (wait(mouths[place]) === 0) {
+    // Set off in time to be there first, though not before the engine is well inside.
+    const inside = place === 'back' ? at > length * 0.35 : at < length
+    const leave = !prior.settled && inside && mouths[other].out < SHOWN
+    return to(leave && wait(mouths[other]) <= CROSSING ? other : place)
+  }
+  if (wait(mouths[place]) <= PATIENCE) return prior
+  // Not back to a tail that will be gone before the train has stopped or the lens is there.
+  const { out, pace } = mouths[other]
+  const lasts = out + min(0, pace) * (CROSSING - 1.5) >= SHOWN + 4
+  if (lasts || (pace > 0 && wait(mouths[other]) <= PATIENCE)) return to(other, true)
+  return to('cab')
 }
 
 /** How far ahead of the engine the lens looks, to come to rest outside a mouth and set off again. */
