@@ -34,6 +34,22 @@ export function landTheme(land: Landscape, themes: readonly TrayTheme[]): TrayTh
   return themes.find((t) => t === own) ?? themes[0] ?? 'alpine'
 }
 
+/**
+ * The group a sideways shelf is showing. The point it is read at moves from the left edge of the
+ * window to the right as the shelf moves from its start to its end, so every group has its turn,
+ * even a last one too short to reach the left edge.
+ */
+export function groupAt(
+  spans: readonly { group: Group; start: number; end: number }[],
+  offset: number,
+  width: number,
+  spare: number,
+): Group | undefined {
+  const through = spare > 0 ? Math.min(1, Math.max(0, offset / spare)) : 0
+  const at = offset + through * width
+  return (spans.find((s) => at < s.end) ?? spans.at(-1))?.group
+}
+
 /** How many 4 : 3 plates a loaded strip of this size holds. */
 export function plateCount(width: number, height: number): number {
   return height > 0 ? Math.floor((width * 3) / (height * 4) + 1e-6) : 0

@@ -339,6 +339,9 @@
   min-width: 0;
 }
 .ed-strip {
+  /* Deep enough to seat the arrow at each end. */
+  --fade: 60px;
+  --solid: 36%;
   margin: -4px;
 }
 .ed-strip::before,
@@ -350,9 +353,9 @@
   z-index: 1;
   top: 0;
   bottom: 0;
-  width: 24px;
+  width: var(--fade, 24px);
   pointer-events: none;
-  background: linear-gradient(90deg, #10211e, rgba(16, 33, 30, 0));
+  background: linear-gradient(90deg, #10211e var(--solid, 0%), rgba(16, 33, 30, 0));
 }
 .ed-strip::before,
 .ed-fades::before {
@@ -361,7 +364,7 @@
 .ed-strip::after,
 .ed-fades::after {
   right: 0;
-  background: linear-gradient(270deg, #10211e, rgba(16, 33, 30, 0));
+  background: linear-gradient(270deg, #10211e var(--solid, 0%), rgba(16, 33, 30, 0));
 }
 .ed-strip:not(.more-left)::before,
 .ed-strip:not(.more-right)::after,
@@ -379,7 +382,7 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
-  scroll-padding-inline: 4px;
+  scroll-padding-inline: 44px;
 }
 .ed-shelf .rule {
   flex: none;
@@ -431,10 +434,82 @@
 #workshop[data-plates="ready"] .ed-palette .ed-drawn .ed-mark {
   display: grid;
 }
-/* The theme control heads the scenery tray, above the shelf and the facing controls. */
-.ed-themes {
+/* The theme and the shelf's groups head the scenery tray, above the shelf and the facing controls. */
+.ed-shelf-head {
   grid-column: 1 / -1;
-  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.ed-shelf-head:not(:has(.ed-themes)):has(.ed-groups[hidden]) {
+  display: none;
+}
+/* The group tabs sit on the shelf rather than in a well, with a brass rule under the one on show. */
+.ed-groups {
+  display: flex;
+  gap: 2px;
+}
+.ed-groups[hidden] {
+  display: none;
+}
+.ed-groups button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--hint);
+  font-size: 13px;
+  font-weight: 640;
+}
+.ed-groups button::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brass);
+  scale: 0 1;
+  transition: scale 0.18s ease-out;
+}
+.ed-groups button[aria-current="true"] {
+  color: var(--brass);
+}
+.ed-groups button[aria-current="true"]::after {
+  scale: 1;
+}
+/* An arrow over the fade at each end with more beyond it. It moves the shelf along. */
+.ed-strip > button {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--brass);
+}
+.ed-strip > .ed-more-left {
+  left: 0;
+  justify-content: flex-start;
+}
+.ed-strip > .ed-more-right {
+  right: 0;
+  justify-content: flex-end;
+}
+.ed-strip:not(.more-left) > .ed-more-left,
+.ed-strip:not(.more-right) > .ed-more-right {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-groups button::after {
+    transition: none;
+  }
 }
 .ed-themes button {
   padding: 0 14px;
@@ -718,6 +793,23 @@ button.ed-more {
   }
   .ed-tools button {
     font-size: 11px;
+  }
+  /* The themes and the groups share one line down to a 360 px phone. */
+  .ed-shelf-head {
+    column-gap: 4px;
+    justify-content: space-between;
+  }
+  .ed-shelf-head button {
+    padding: 0 7px;
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+  .ed-groups {
+    gap: 0;
+  }
+  .ed-groups button::after {
+    left: 7px;
+    right: 7px;
   }
 }
 @media (max-width: 430px) {

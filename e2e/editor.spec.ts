@@ -293,11 +293,16 @@ test('the keyboard reaches the theme control, the shelf and the bridge styles in
   await page.keyboard.press('Enter')
   await expect(appalachian).toHaveAttribute('aria-pressed', 'true')
   await expect(appalachian).toBeFocused()
+  // The shelf's groups come next, then the plates. The arrows over its ends are for the hand.
+  for (const group of ['trees', 'buildings', 'details']) {
+    await page.keyboard.press('Tab')
+    await expect(page.locator(`[data-action=ed-group-${group}]`)).toBeFocused()
+  }
   await page.keyboard.press('Tab')
   await expect(page.locator('[data-action=ed-kind-oak]')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-action=ed-kind-oak]')).toHaveAttribute('aria-pressed', 'true')
-  await page.keyboard.press('Shift+Tab')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+Tab')
   await expect(appalachian).toBeFocused()
 
   await page.getByRole('button', { name: /^Track/ }).click()
@@ -434,4 +439,205 @@ test.describe('on a phone', () => {
     expect(await small()).toEqual([])
     expect(errors).toEqual([])
   })
+})
+
+type Piece = { id: string; kind: string; x: number; z: number }
+const pieces = (page: Page) =>
+  page.evaluate(() => window.trestle.game.layout.pieces as unknown as Piece[])
+const eye = (page: Page) =>
+  page.evaluate(() => {
+    const { x, y, z } = window.trestle.game.camera.position as unknown as Record<string, number>
+    return [x, y, z].map((n) => Math.round(n * 10) / 10)
+  })
+/** The outline drawn round the selection, in CSS pixels. */
+const outline = (page: Page) =>
+  page.locator('#editor-overlay').evaluate((overlay) => {
+    const all = [...overlay.querySelectorAll('.select')].map((e) => e.getBoundingClientRect())
+    const left = Math.min(...all.map((r) => r.left)),
+      right = Math.max(...all.map((r) => r.right)),
+      top = Math.min(...all.map((r) => r.top)),
+      bottom = Math.max(...all.map((r) => r.bottom))
+    return { left, right, top, bottom }
+  })
+/**
+ * Press, slide and lift one finger. Playwright has taps but no touch drag that works in WebKit, so
+ * this sends the pointer events a finger makes. Capture needs a live pointer, so it is left out.
+ */
+const finger = (page: Page, from: readonly [number, number], by: readonly [number, number]) =>
+  page.locator('canvas#railway').evaluate(
+    (canvas, [[x, y], [dx, dy]]) => {
+      const capture = canvas.setPointerCapture
+      canvas.setPointerCapture = () => {}
+      const send = (type: string, k: number) =>
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 77,
+            pointerType: 'touch',
+            isPrimary: true,
+            bubbles: true,
+            button: type === 'pointermove' ? -1 : 0,
+            buttons: type === 'pointerup' ? 0 : 1,
+            clientX: x + dx * k,
+            clientY: y + dy * k,
+          }),
+        )
+      send('pointerdown', 0)
+      for (let i = 1; i <= 8; i++) send('pointermove', i / 8)
+      send('pointerup', 1)
+      canvas.setPointerCapture = capture
+    },
+    [from, by] as const,
+  )
+/** A blank board seen close, with a pine in the middle of the view, chosen with Select. */
+async function pine(page: Page) {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await page.locator('[data-action=ed-kind-pine]').click()
+  await spread(page, [0, 0, 0], [0, 0, 6], 40)
+  await frames(page, 12)
+  const spot = await at(page, 0, 0, 0)
+  await page.touchscreen.tap(...spot)
+  await idle(page)
+  await expect.poll(async () => (await pieces(page)).length).toBe(1)
+  await page.getByRole('button', { name: /^Select/ }).click()
+  await page.touchscreen.tap(...spot)
+  await expect(page.locator('.ed-head h3')).toHaveText('Pine')
+  await frames(page, 4)
+}
+
+for (const width of [390, 540])
+  test.describe(`by touch at ${width} px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true })
+
+    test('a finger drags the selected tree by its crown', { tag: '@smoke' }, async ({
+      page,
+      errors,
+    }) => {
+      await pine(page)
+      const box = await outline(page)
+      const crown = [(box.left + box.right) / 2, box.top + (box.bottom - box.top) * 0.12] as const
+      const [before] = await pieces(page)
+      const view = await eye(page)
+      await finger(page, crown, [-60, 45])
+      await idle(page)
+      await expect.poll(async () => (await pieces(page))[0].x).toBeLessThan(before.x - 1)
+      expect((await pieces(page))[0].z).toBeGreaterThan(before.z + 1)
+      expect(await eye(page)).toEqual(view)
+      await frames(page, 4)
+      // The tree went where the finger did.
+      const after = await outline(page)
+      expect(Math.abs((after.left + after.right) / 2 - crown[0] + 60)).toBeLessThan(8)
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await idle(page)
+      await expect.poll(async () => (await pieces(page))[0]).toMatchObject({ x: before.x })
+
+      // Open ground still moves the view, and leaves the tree alone.
+      await finger(page, [40, 330], [50, 40])
+      await expect.poll(() => eye(page)).not.toEqual(view)
+      expect((await pieces(page))[0]).toMatchObject({ x: before.x, z: before.z })
+      expect(errors).toEqual([])
+    })
+
+    test('the scenery groups are in plain sight and one tap away', { tag: '@smoke' }, async ({
+      page,
+      errors,
+    }) => {
+      await page.getByRole('button', { name: 'Layouts' }).click()
+      await page.locator('[data-choice=blank]').click()
+      await page.getByRole('button', { name: /^Scenery/ }).click()
+      const tabs = page.getByRole('group', { name: 'Scenery groups' }).getByRole('button')
+      const lit = page.locator('.ed-groups [aria-current=true]')
+      const shelf = page.locator('.ed-shelf')
+      await expect(tabs).toHaveText(['Trees', 'Buildings', 'Details'])
+      await expect(lit).toHaveText('Trees')
+      const inside = await page.locator('.ed-tray').evaluate((tray) => {
+        const frame = tray.getBoundingClientRect()
+        const all = [...tray.querySelectorAll('.ed-shelf-head button')]
+        const boxes = all.map((b) => b.getBoundingClientRect())
+        return {
+          contained: boxes.every((r) => r.left >= frame.left && r.right <= frame.right),
+          rows: new Set(boxes.map((r) => Math.round(r.top + r.height / 2))).size,
+        }
+      })
+      expect(inside).toEqual({ contained: true, rows: 1 })
+
+      /** The plate is on the shelf, clear of the arrow at either end. */
+      const clear = (kind: string) =>
+        expect
+          .poll(() =>
+            shelf.evaluate((s, kind) => {
+              const view = s.getBoundingClientRect()
+              const plate = s.querySelector(`[data-action=ed-kind-${kind}]`)
+              const r = plate?.getBoundingClientRect()
+              return !!r && r.left >= view.left + 43 && r.right <= view.right - 43
+            }, kind),
+          )
+          .toBe(true)
+      await tabs.nth(1).tap()
+      await expect(lit).toHaveText('Buildings')
+      await clear('station')
+      await tabs.nth(2).tap()
+      await expect(lit).toHaveText('Details')
+      // Another theme opens on the same group.
+      await themes(page).getByRole('button', { name: 'Appalachian' }).tap()
+      await expect(lit).toHaveText('Details')
+      await clear('coalpile')
+
+      // The arrows walk the shelf from one end to the other, and leave when there is no more.
+      const left = page.locator('.ed-more-left')
+      const right = page.locator('.ed-more-right')
+      const walk = async (arrow: typeof left) => {
+        for (let i = 0; i < 16 && (await arrow.isVisible()); i++) {
+          const was = await shelf.evaluate((s) => s.scrollLeft)
+          await arrow.tap()
+          await expect.poll(() => shelf.evaluate((s) => s.scrollLeft)).not.toBe(was)
+          await page.waitForTimeout(500)
+        }
+        await expect(arrow).toBeHidden()
+      }
+      await walk(left)
+      await expect(lit).toHaveText('Trees')
+      await expect(right).toBeVisible()
+      await walk(right)
+      await expect(lit).toHaveText('Details')
+      expect(errors).toEqual([])
+    })
+  })
+
+test('a mouse drags the selected tree by its crown and still grabs another at once', async ({
+  page,
+  errors,
+}) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await page.locator('[data-action=ed-kind-pine]').click()
+  await spread(page, [0, 0, 0], [0, 0, 6], 40)
+  await frames(page, 12)
+  const spots = [await at(page, 0, 0, 0), await at(page, 22, 0, 0)]
+  for (const spot of spots) {
+    await page.mouse.click(...spot)
+    await idle(page)
+  }
+  await expect.poll(async () => (await pieces(page)).length).toBe(2)
+  await page.getByRole('button', { name: /^Select/ }).click()
+  await page.mouse.click(...spots[0])
+  await expect(page.locator('.ed-head h3')).toHaveText('Pine')
+  await frames(page, 4)
+  const [first, second] = await pieces(page)
+  const drag = async (x: number, y: number) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 50, y + 40, { steps: 6 })
+    await page.mouse.up()
+    await idle(page)
+  }
+  const box = await outline(page)
+  await drag((box.left + box.right) / 2, box.top + (box.bottom - box.top) * 0.12)
+  await expect.poll(async () => (await pieces(page))[0].x).toBeLessThan(first.x - 1)
+  expect((await pieces(page))[1]).toMatchObject({ x: second.x, z: second.z })
+  await drag(...spots[1])
+  await expect.poll(async () => (await pieces(page))[1].x).toBeLessThan(second.x - 1)
+  expect(errors).toEqual([])
 })

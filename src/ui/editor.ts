@@ -2,6 +2,8 @@ import {
   Armchair,
   Brush,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   Church,
   Copy,
   Cross,
@@ -59,13 +61,14 @@ import {
   reshapeRail,
   setRailStructure,
 } from '../build/rail-tools.ts'
-import { lengthCentre, pickAt, polyline, type Target } from '../editor/pick.ts'
+import { holds, lengthCentre, pickAt, polyline, type Target } from '../editor/pick.ts'
 import { PRESETS, startCircuit } from '../editor/presets.ts'
 import {
   changePiece,
   duplicatePiece,
   faceTrack,
   footprint,
+  type Group,
   isTree,
   type NewPiece,
   normal,
@@ -121,6 +124,7 @@ import './editor.css'
 import {
   bridgeStyles,
   GROUPS,
+  groupAt,
   landTheme,
   plateCount,
   plated,
@@ -234,6 +238,10 @@ function shelfEdges(strip: Element) {
   frame?.classList.toggle('more-left', strip.scrollLeft > 1)
   frame?.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
 }
+/** Slide the shelf, or cut straight to the place when the player prefers less motion. */
+const glide = (): ScrollBehavior =>
+  matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+const matches = (a: Target | undefined, b: Target) => a?.kind === b.kind && a.id === b.id
 const PLURAL: Record<Vehicle, string> = {
   electric: 'electrics',
   diesel: 'diesels',
@@ -270,6 +278,10 @@ type Press = {
   mode: 'orbit' | 'draw' | 'piece' | 'node' | 'bend' | 'shift' | 'train' | 'paint' | 'place' | 'set'
   spot?: RailSpot
   grab?: Point
+  /** For a piece: the pixels from its foot on the ground to the finger or cursor. */
+  offset?: { x: number; y: number }
+  /** What a press that never moves selects, when it began on the selection but over something else. */
+  under?: Target
   trail?: [number, number][]
   level?: number
   cancelled?: boolean
@@ -302,9 +314,17 @@ export class Editor {
   private theme?: TrayTheme
   private level = 0
   private kind: Kind = 'pine'
-  private shelfOffset = 0
+  /** Where the scenery shelf was left. Unset, it opens at the start of its current group. */
+  private shelfOffset?: number
+  /** The scenery group on show. */
+  private group: Group = GROUPS[0]
+  /** The group tab just pressed, kept lit until the shelf is moved by hand. */
+  private aimed = false
   private shelfSize = new ResizeObserver((entries) => {
-    for (const entry of entries) shelfEdges(entry.target)
+    for (const { target } of entries) {
+      shelfEdges(target)
+      if (target.matches('.ed-shelf')) this.markGroup(target)
+    }
   })
   private yaw?: number
   private brush: BrushKind = 'raise'
@@ -448,7 +468,8 @@ export class Editor {
     this.selection = undefined
     this.consist = this.firstDraft()
     this.theme = undefined
-    this.shelfOffset = 0
+    this.shelfOffset = undefined
+    this.group = GROUPS[0]
     this.opened++
     this.session.clear()
     if (build) {
@@ -611,8 +632,22 @@ export class Editor {
         // The selected kind stays chosen even where this theme does not show it.
         if (arg === this.trayTheme()) return
         this.theme = arg as TrayTheme
-        this.shelfOffset = 0
+        this.shelfOffset = undefined
         return this.render()
+      case 'group':
+        this.group = arg as Group
+        this.aimed = true
+        this.showGroup(true)
+        return
+      case 'more': {
+        const shelf = el('.ed-shelf', this.tray)
+        this.aimed = false
+        shelf.scrollBy({
+          left: shelf.clientWidth * (arg === 'left' ? -0.7 : 0.7),
+          behavior: glide(),
+        })
+        return
+      }
       case 'level':
         this.level = clamp(this.level + (arg === 'up' ? 1 : -1), -12, 30)
         return this.render()
@@ -792,14 +827,16 @@ export class Editor {
       this.selection = { kind: 'node', id: handle }
       return { x, y, moved: false, mode: 'node' }
     }
-    const same = hit && sel && hit.kind === sel.kind && hit.id === sel.id
-    const target = same ? sel : this.modifiers.mouse ? hit : undefined
+    const same = !!sel && matches(hit, sel)
+    const held = !!sel && (same || this.holdsSelection(sel, x, y, hit))
+    const target = held ? sel : this.modifiers.mouse ? hit : undefined
     if (!target) return
-    if (!same) this.select(target)
+    if (!held) this.select(target)
     const grab = this.grabPoint(target, x, y)
     if (!grab) return
     const mode = target.kind === 'track' ? 'shift' : target.kind
-    return { x, y, moved: false, mode, grab }
+    const offset = this.footOffset(target, x, y)
+    return { x, y, moved: false, mode, grab, offset, under: held && !same ? hit : undefined }
   }
 
   private finish(press: Press) {
@@ -843,7 +880,10 @@ export class Editor {
       case 'bend':
       case 'shift':
       case 'train':
-        if (!press.moved && press.mode !== 'set') return
+        if (!press.moved && press.mode !== 'set') {
+          if (press.under) this.select(press.under)
+          return
+        }
         this.preview?.commit?.()
         if (!this.preview?.commit && press.mode === 'set') this.select(this.pick(at.x, at.y))
         return
@@ -1062,6 +1102,20 @@ export class Editor {
     return pickAt(game.layout, game.graph, game.field, this.view().project, x, y, 22, only)
   }
 
+  /**
+   * Whether a press that did not pick the selection still holds it. A finger can only drag what is
+   * selected, so anywhere on it will do. A cursor holds a piece by its outline alone, and still
+   * takes hold of another train or piece in front of it at once.
+   */
+  private holdsSelection(sel: Target, x: number, y: number, hit?: Target) {
+    const { game } = this
+    const { mouse } = this.modifiers
+    if (mouse && (sel.kind !== 'piece' || hit?.kind === 'train' || hit?.kind === 'piece'))
+      return false
+    const { project } = this.view()
+    return holds(game.layout, game.graph, game.field, project, x, y, sel, mouse ? 0 : 22)
+  }
+
   private railOptions(): RailOptions {
     return { curve: this.curve, structure: this.structure }
   }
@@ -1123,6 +1177,18 @@ export class Editor {
     if (!p) return
     const hit = this.game.plane(x, y, p.y)
     return hit ? { x: hit.x - p.x, y: 0, z: hit.z - p.z } : { x: 0, y: 0, z: 0 }
+  }
+
+  /** A piece keeps its distance on screen from the finger, so it never jumps, even held by its top. */
+  private footOffset(t: Target, x: number, y: number) {
+    const piece = t.kind === 'piece' && this.game.layout.pieces.find((p) => p.id === t.id)
+    if (!piece) return
+    const foot = this.view().project({
+      x: piece.x,
+      y: this.game.field.at(piece.x, piece.z),
+      z: piece.z,
+    })
+    return { x: x - foot.x, y: y - foot.y }
   }
 
   private handleAt(trackId: string, x: number, y: number): string | undefined {
@@ -1470,10 +1536,10 @@ export class Editor {
     try {
       if (press.mode === 'piece' && sel.kind === 'piece') {
         const piece = pieceOf(game.layout, sel.id)
-        const g = game.ground(x, y)
-        if (!g || !press.grab) return
-        const nx = round(g.x - press.grab.x),
-          nz = round(g.z - press.grab.z)
+        const g = press.offset && game.ground(x - press.offset.x, y - press.offset.y)
+        if (!g) return
+        const nx = round(g.x),
+          nz = round(g.z)
         const moved: Placement = {
           ...piece,
           x: nx,
@@ -1607,7 +1673,7 @@ export class Editor {
       el('.ed-facing .ed-note', this.tray).textContent = this.facing()
     } else {
       if (shelf) {
-        // Another theme's shelf starts at its own beginning.
+        // Another theme's shelf opens at the group that was on show.
         if (shelf.dataset.theme === this.trayTheme()) this.shelfOffset = shelf.scrollLeft
         this.shelfSize.unobserve(shelf)
       }
@@ -1637,8 +1703,17 @@ export class Editor {
           ?.focus({ preventScroll: true })
       if (mode === 'scenery') {
         const strip = el('.ed-shelf', this.tray)
-        strip.scrollLeft = this.shelfOffset
-        strip.onscroll = () => shelfEdges(strip)
+        if (this.shelfOffset === undefined) {
+          this.aimed = true
+          this.showGroup(false)
+        } else strip.scrollLeft = this.shelfOffset
+        strip.onscroll = () => {
+          shelfEdges(strip)
+          this.markGroup(strip)
+        }
+        // Moving the shelf by hand hands the tabs back to whatever it shows.
+        for (const input of ['pointerdown', 'wheel', 'keydown'])
+          strip.addEventListener(input, () => (this.aimed = false), { passive: true })
         this.shelfSize.observe(strip)
         this.markPlates()
         const sheet = this.root.dataset
@@ -1659,6 +1734,37 @@ export class Editor {
       }
     }
     this.dirty = true
+  }
+
+  /** Bring the current group to the front of the shelf, clear of the fade at its edge. */
+  private showGroup(slide: boolean) {
+    const shelf = el('.ed-shelf', this.tray)
+    const first = shelf.querySelector(`[data-group="${this.group}"]`)
+    if (!first) return
+    const inset = Number.parseFloat(getComputedStyle(shelf).scrollPaddingLeft) || 0
+    const left =
+      first.getBoundingClientRect().left - shelf.getBoundingClientRect().left + shelf.scrollLeft
+    shelf.scrollTo({ left: left - inset, behavior: slide ? glide() : 'instant' })
+    this.markGroup(shelf)
+  }
+
+  /** Light the tab of the group on show. A shelf that fits whole needs no tabs. */
+  private markGroup(shelf: Element) {
+    const tabs = this.tray.querySelector<HTMLElement>('.ed-groups')
+    if (!tabs) return
+    const spare = shelf.scrollWidth - shelf.clientWidth
+    tabs.hidden = spare <= 1
+    if (!this.aimed) {
+      const { left } = shelf.getBoundingClientRect()
+      const spans = [...shelf.querySelectorAll<HTMLElement>('.ed-palette')].map((p) => {
+        const r = p.getBoundingClientRect()
+        const start = r.left - left + shelf.scrollLeft
+        return { group: p.dataset.group as Group, start, end: start + r.width }
+      })
+      this.group = groupAt(spans, shelf.scrollLeft, shelf.clientWidth, spare) ?? this.group
+    }
+    for (const tab of tabs.querySelectorAll<HTMLElement>('button'))
+      tab.setAttribute('aria-current', String(tab.dataset.action === `ed-group-${this.group}`))
   }
 
   /** A kind past the end of the loaded strip shows its drawn mark, so it is usable before its plate. */
@@ -1739,7 +1845,7 @@ export class Editor {
           .filter(([, kinds]) => kinds.length)
           .map(
             ([group, kinds]) =>
-              `<div class="ed-palette" role="group" aria-label="${group}">${kinds
+              `<div class="ed-palette" role="group" aria-label="${group}" data-group="${group}">${kinds
                 .map(
                   (k) =>
                     `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
@@ -1750,7 +1856,23 @@ export class Editor {
           TRAY_THEMES.length > 1
             ? `<div class="ed-seg ed-themes" role="group" aria-label="Scenery theme">${TRAY_THEMES.map((t) => this.choice(`ed-theme-${t}`, THEMES[t], t === theme)).join('')}</div>`
             : ''
-        return `${themes}<div class="ed-strip"><div class="ed-shelf" data-theme="${theme}">${groups.join('<i class="rule"></i>')}</div></div>
+        const tabs = GROUPS.filter((group) => themeKinds(PALETTE, theme, group).length)
+          .map(
+            (group) =>
+              `<button type="button" data-action="ed-group-${group}" aria-current="${group === this.group}">${group[0].toUpperCase()}${group.slice(1)}</button>`,
+          )
+          .join('')
+        // The arrows are for a hand on the shelf. Keys and screen readers have the tabs and the plates.
+        const more = (way: 'left' | 'right', shape: IconNode) =>
+          control(
+            `ed-more-${way}`,
+            `More scenery to the ${way}`,
+            shape,
+            '',
+            `class="ed-more-${way}" tabindex="-1" aria-hidden="true"`,
+          )
+        return `<div class="ed-shelf-head">${themes}<div class="ed-groups" role="group" aria-label="Scenery groups">${tabs}</div></div>
+<div class="ed-strip"><div class="ed-shelf" data-theme="${theme}">${groups.join('<i class="rule"></i>')}</div>${more('left', ChevronLeft)}${more('right', ChevronRight)}</div>
 <div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
       }
       case 'terrain':
