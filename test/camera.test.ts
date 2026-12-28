@@ -361,3 +361,27 @@ test('in the cuts of Laurel Gap the chase lens swings or closes in before it cli
     assert.ok(steep / frames < 0.03, `${start.name}: ${steep} of ${frames} from above`)
   }
 })
+
+test('the Northern’s driver leans out to the side window, and Follow keeps the seat in a tunnel', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const train = layout.trains[0]
+  const pose = trainPoses(graph, train)[0]
+  assert.equal(pose.vehicle, 'northern')
+  const eye = asV(pose.position).add(v(0, 3.79, 0))
+  const rig = new Cameras()
+  rig.set('cab', field, true)
+  rig.update(0, field, graph, { train, pose, eye })
+  const right = asV(pose.tangent).cross(Y).normalize()
+  const lean = rig.camera.position.clone().sub(eye)
+  assert.ok(lean.dot(right) > 0.25 && lean.dot(right) < 0.45, `${lean.dot(right)} m outboard`)
+  const tunnel = layout.network.tracks.find((t) => t.structure === 'tunnel')
+  assert.ok(tunnel)
+  train.cursor = { track: tunnel.id, s: graph.length(tunnel.id) / 2, dir: 1 }
+  // Follow looks from the seat while the train is in a tunnel.
+  rig.set('follow', field, true)
+  rig.update(0, field, graph, { train, pose, eye })
+  assert.ok(rig.inCab)
+  assert.ok(rig.camera.position.distanceTo(eye) < 1e-6)
+})

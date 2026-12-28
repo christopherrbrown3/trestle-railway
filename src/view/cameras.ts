@@ -32,6 +32,13 @@ function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
   return v(along * sin(offset), distance * sin(tilt), along * cos(offset))
 }
+/**
+ * The Northern's driver leans to the side window: metres outboard of and above the model's `Eye`
+ * marker, and the turn of the head in radians (right is positive). At the marker the boiler and
+ * the front post leave only a slit of road, and two gauges fill a third of the picture. From here
+ * the line runs ahead past the boiler and the speedometer stays in view.
+ */
+const LEAN = { side: 0.34, up: 0.04, turn: -0.1 }
 /** Moves a single physical lens. No camera is attached to a fixed scene path. */
 export class Cameras {
   readonly camera = new PerspectiveCamera(34, 1, 0.22, 1550)
@@ -293,12 +300,17 @@ export class Cameras {
       // between a wider lens and a slight downward tilt to keep the road ahead.
       const diesel = target.pose.vehicle === 'diesel'
       const inset = clamp(this.cabInset - (diesel ? 0.185 : 0.137) - 0.14 * portrait, 0, 0.17)
+      const lean = target.pose.vehicle === 'northern' && !under ? LEAN : undefined
       const axis = asV(target.pose.tangent)
         .normalize()
-        .applyAxisAngle(Y, under ? 0 : this.head)
+        .applyAxisAngle(Y, under ? 0 : this.head - (lean?.turn ?? 0))
       const side = axis.clone().cross(Y).normalize()
       axis.applyAxisAngle(side, (under ? -0.235 : this.pitch) - (diesel ? 0.045 : 0) - inset * 0.53)
       this.wanted.copy(target.eye)
+      if (lean) {
+        const outboard = asV(target.pose.tangent).cross(Y).normalize()
+        this.wanted.addScaledVector(outboard, lean.side).addScaledVector(Y, lean.up)
+      }
       this.aim.copy(this.wanted).addScaledVector(axis, 25)
       this.fov = (under ? 61 : this.cabFov) + portrait * 26 + inset * 72
       near = 0.042
