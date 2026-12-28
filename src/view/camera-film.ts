@@ -28,40 +28,127 @@ export type Quality = (typeof qualityLevels)[number]
 // Cross the multisampling threshold in one step on a heavily loaded GPU. Going
 // back costs a large allocation, so wait for sustained headroom before trying.
 const scales = [1, 0.93, 0.85, 0.75, 0.65]
+/** How many frames one look takes in. */
+const LOOK = 32
+/** Misses are judged over this many looks, about four seconds, and must show in so many of them. */
+const LONG = 8
+const SPREAD = 6
+/** One late frame in six shows as stutter. Fewer than that are not worth any of the picture. */
+const STUTTER = (LOOK * LONG) / 6
+/** How many looks a layout has to load and warm up in before its misses count, about ten seconds. */
+const WARM = 20
+/** The longest wait before a finer picture is tried again, in looks. This is about a minute. */
+const WAIT = 112
+/** How many looks misses are left alone for once a smaller picture has not helped: five minutes. */
+const DEAF = 560
+/**
+ * Auto's picture size. A slow mean lowers it, step by step, as far as it takes. Frames that keep
+ * missing their beat under a mean that looks fine lower it too, but only by the first step, which
+ * hardly shows and keeps multisampling. A picture is never made softer than that to cure a stutter.
+ */
 export class AutoResolution {
   private level = 0
   private settling = 18
-  private count = 0
-  private elapsed = 0
+  private times: number[] = []
+  /** Looks that had time to spare, less two for each that did not. */
   private fast = 0
+  /** The screen's own beat: the pace this device has shown it can keep. */
+  private beat = Number.POSITIVE_INFINITY
+  /** Late frames in each of the last looks. */
+  private late: number[] = []
+  /** How many were late in those looks when misses last lowered the picture. */
+  private before = 0
+  /** Looks for which misses are left alone. */
+  private deaf = WARM
+  private patience = 1
+  /** Looks since the last step up. */
+  private climbed = Number.POSITIVE_INFINITY
   get scale() {
     return scales[this.level]
   }
+  /** Another layout is on the table. What the last one cost says nothing about it. */
+  renew() {
+    this.settling = 90
+    this.times = []
+    this.late = []
+    this.before = 0
+    this.patience = 1
+    this.climbed = Number.POSITIVE_INFINITY
+    this.deaf = WARM
+  }
+  private move(level: number) {
+    if (level === this.level) return false
+    // A finer picture that lasted under a minute is tried again only after twice the wait.
+    if (level < this.level) this.climbed = 0
+    else if (this.climbed < Number.POSITIVE_INFINITY) {
+      this.patience = this.climbed < WAIT ? this.patience * 2 : 1
+      this.climbed = Number.POSITIVE_INFINITY
+    }
+    this.level = level
+    this.fast = 0
+    this.settling = 18
+    this.late = []
+    return true
+  }
   sample(dt: number) {
-    if (!(dt > 0 && dt <= 0.36)) return false
+    if (!(dt > 0 && dt <= 0.36)) {
+      // Another tab, or something loading: whatever was missed before says nothing about the rest.
+      this.late = []
+      return false
+    }
     if (this.settling > 0) {
       this.settling--
       return false
     }
+    this.times.push(dt)
+    if (this.times.length < LOOK) return false
+    const times = this.times.sort((a, b) => a - b)
+    this.times = []
     // A long frame due to a modal or a save should have little influence.
-    this.elapsed += Math.min(0.08, dt)
-    if (++this.count < 32) return false
-    const mean = this.elapsed / this.count
-    this.count = 0
-    this.elapsed = 0
-    this.fast = mean < 0.0185 ? this.fast + 1 : 0
-    const previous = this.level
+    const mean = times.reduce((sum, t) => sum + Math.min(0.08, t), 0) / LOOK
+    this.climbed++
     // A device capped at 30 Hz should keep usable detail once MSAA is off.
     if (mean > (this.level >= 2 ? 0.037 : 0.028)) {
       const step = mean > 0.033 && this.level === 0 ? 2 : 1
-      this.level = Math.min(scales.length - 1, this.level + step)
-    } else if (this.level > 0 && this.fast >= (this.level === 2 ? 36 : 8)) {
-      this.level--
+      this.before = 0
+      return this.move(Math.min(scales.length - 1, this.level + step))
     }
-    if (this.level === previous) return false
-    this.fast = 0
-    this.settling = 18
-    return true
+    // The odd late frame does not hold the detail back: one in ten still leaves this mean.
+    this.fast = mean < 0.0185 ? this.fast + 1 : Math.max(0, this.fast - 2)
+    const wait = Math.min(WAIT, (this.level === 2 ? 36 : 8) * this.patience)
+    if (this.level > 0 && this.fast >= wait) {
+      this.before = 0
+      return this.move(this.level - 1)
+    }
+    return this.stutters(times)
+  }
+  /** Whether the misses in the last looks changed the picture's size. */
+  private stutters(times: number[]) {
+    this.beat = Math.min(this.beat, times[LOOK / 4])
+    if (this.deaf > 0) {
+      this.deaf--
+      return false
+    }
+    // A screen that never went faster is not late, and a frame under 22 ms is soon enough on any.
+    const due = Math.max(0.022, this.beat * 1.4)
+    this.late.push(times.filter((t) => t > due).length)
+    if (this.late.length > LONG) this.late.shift()
+    if (this.late.length < LONG) return false
+    const sum = this.late.reduce((a, b) => a + b, 0)
+    const stutter = sum > STUTTER && this.late.filter(Boolean).length >= SPREAD
+    if (this.level === 0) {
+      if (!stutter) return false
+      this.before = sum
+      return this.move(1)
+    }
+    // A page held up by something other than its pixels gets its detail back.
+    if (this.before && stutter && sum > this.before * 0.75) {
+      this.before = 0
+      this.deaf = DEAF
+      return this.move(0)
+    }
+    this.before = 0
+    return false
   }
 }
 
@@ -82,6 +169,12 @@ const DEPTH = `
         float d=texture2D(depths,xy).r;
         return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
       }`
+
+/**
+ * The distance in focus and the widest disc in pixels, as the picture being drawn has them. A costly
+ * surface need not work out what the lens is about to melt.
+ */
+export const lens = { value: new Vector2(40, 0) }
 
 /** How far apart the looks into a disc lie, as a share of its radius. */
 const GAP = 0.45
@@ -106,7 +199,8 @@ const MELT = `
         const mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
         float z=distanceFromEye(st), own=spread(z), reach=own;
         vec2 way=vec2(1.,0.);
-        for(int i=0;i<8;i++){
+        // A point that is as soft as the lens makes anything has no wider disc to look for.
+        for(int i=0;i<8 && own<blur;i++){
           way=turn*way;
           float d=blur*(i<4 ? .4:.85);
           float r=spread(distanceFromEye(st+way*pixel*d));
@@ -122,13 +216,14 @@ const MELT = `
           gl_FragColor=vec4(c,0.);
           return;
         }
+        way=vec2(.9393,.343);
         // Each look takes in as much of the picture as lies between it and the next.
         float level=log2(max(1.,reach*${GAP}));
         vec3 sum=vec3(0.);
         float all=.0001, over=0.;
-        for(int i=0;i<24;i++){
+        for(int i=0;i<16;i++){
           way=turn*way;
-          float d=reach*sqrt((float(i)+.5)/24.);
+          float d=reach*sqrt((float(i)+.5)/16.);
           vec2 xy=st+way*pixel*d;
           float zz=distanceFromEye(xy), r=spread(zz);
           // What stands farther off is hidden behind this point, unless this point is soft too.
@@ -142,7 +237,7 @@ const MELT = `
           sum+=c*w;
           all+=w;
         }
-        gl_FragColor=vec4(sum/all,over/24.);
+        gl_FragColor=vec4(sum/all,over/16.);
       }`
 
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
@@ -353,6 +448,10 @@ export class Film {
   adapt(dt: number) {
     if (this.quality === 'auto' && this.auto.sample(dt)) this.resize(true)
   }
+  /** A new layout has been set out, and its first frames are spent on loading it. */
+  renew() {
+    this.auto.renew()
+  }
   /** Whether the next picture has the light of its lamps laid over it. */
   get lamplit() {
     return !!(this.target && this.air && this.lamps?.power)
@@ -369,6 +468,7 @@ export class Film {
       this.target.texture.generateMipmaps = this.fresh || blur * GAP > 1
       this.fresh = false
     }
+    lens.value.set(focus, blur)
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {

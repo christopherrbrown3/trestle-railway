@@ -391,6 +391,7 @@ export class Railway {
       this.paused = state.paused
       this.time = state.time
       this.active = state.active
+      this.film.renew()
       this.film.resize()
       this.camera.aspect = this.film.width / this.film.height
       if (reset) {

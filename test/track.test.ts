@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   Box3,
+  BoxGeometry,
+  CylinderGeometry,
   type InstancedMesh,
   Matrix4,
   type Mesh,
@@ -15,7 +17,7 @@ import { GAUGES, type Gauge, RailGraph, type Structure } from '../src/rail/index
 import { structures } from '../src/view/engineering.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { buildRail } from '../src/view/track.ts'
-import { TrackDetail } from '../src/view/track-detail.ts'
+import { bedded, TrackDetail } from '../src/view/track-detail.ts'
 import { Field } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Landscape } from '../src/world/types.ts'
@@ -64,20 +66,41 @@ test('track hardware keeps visible runs and restores them after a camera turn', 
   assert.ok(near > 0 && near < total, `${near} of ${total} spikes are in the close view`)
   const drawn = spikes.instanceMatrix.array.slice(0, near * 16)
 
+  // From far above, no pixel could show a spike head.
   camera.position.set(0, 1500, 0)
   camera.lookAt(0, 0, 0)
   camera.updateMatrixWorld(true)
+  detail.update(camera)
+  assert.equal(spikes.count, 0)
+  // A long lens brings all of them back.
+  camera.fov = 8
+  camera.aspect = 4
+  camera.updateProjectionMatrix()
   detail.update(camera)
   assert.equal(spikes.count, total)
   assert.deepEqual(spikes.instanceMatrix.array, matrices)
   assert.deepEqual(spikes.instanceColor?.array, shades)
 
+  camera.fov = 35
+  camera.aspect = 1
+  camera.updateProjectionMatrix()
   camera.position.copy(aim).add(new Vector3(0, 12, 1))
   camera.lookAt(aim)
   camera.updateMatrixWorld(true)
   detail.update(camera)
   assert.equal(spikes.count, near)
   assert.deepEqual(spikes.instanceMatrix.array.slice(0, near * 16), drawn)
+})
+
+test('track hardware is drawn without the faces that lie on the ties', () => {
+  for (const [shape, sides] of [
+    [new BoxGeometry(), 10],
+    [new CylinderGeometry(0.5, 0.34, 1, 6), 18],
+  ] as const) {
+    const { index, attributes } = bedded(shape)
+    assert.equal((index?.count ?? 0) / 3, sides)
+    for (const i of index?.array ?? []) assert.ok(attributes.normal.getY(i) > -0.99)
+  }
 })
 function line(gauge: Gauge, structure: Structure = 'ground', land: Landscape = 'plain') {
   const layout = emptyLayout()

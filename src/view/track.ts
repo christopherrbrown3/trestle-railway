@@ -6,7 +6,7 @@ import { layBallast } from './ballast.ts'
 import { roadbed } from './engineering.ts'
 import type { Maps } from './materials.ts'
 import { at, Batch, type Frame, material, Surface, X, Y } from './parts.ts'
-import { TrackDetail } from './track-detail.ts'
+import { bedded, TrackDetail } from './track-detail.ts'
 
 const halfHead = 0.035
 // Half-width and height of the head, web and foot, including the rolled edges.
@@ -455,15 +455,15 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
     if (hasCrossing)
       planks.mount(root, material({ map: maps.oak }), false, tie).name = 'Crossing planks'
     const iron = material({ metalness: 0.53, roughness: 0.57 })
-    const fastenings = clips.mount(root, iron, false)
+    const fastenings = clips.mount(root, iron, false, bedded(new BoxGeometry()))
     fastenings.name = 'Fastenings'
     if (spikes) {
-      const heads = spikes.mount(root, iron, false, new CylinderGeometry(0.5, 0.34, 1, 6))
+      const heads = spikes.mount(root, iron, false, bedded(new CylinderGeometry(0.5, 0.34, 1, 6)))
       heads.name = 'Spike heads'
       if (uneven) {
         const detail = new TrackDetail()
-        detail.batch(fastenings, 128)
-        detail.batch(heads, 256)
+        detail.batch(fastenings, 128, 0.33)
+        detail.batch(heads, 256, 0.056)
         root.add(detail)
       }
     }
