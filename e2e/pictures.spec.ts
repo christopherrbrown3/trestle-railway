@@ -96,17 +96,20 @@ test.describe('layout card pictures', () => {
   }
 })
 
-// Laurel Gap's card is on main for review builds before the layout is released.
-test('only review builds list a layout that is not ready', async ({ page, errors, baseURL }) => {
-  const ids = async () => {
-    await page.getByRole('button', { name: 'Layouts' }).click()
-    const cards = page.locator('#modal [data-choice=builtin]')
-    await expect(cards.first()).toBeVisible()
-    return cards.evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id))
-  }
-  expect(await ids()).toEqual(['lichtensee', 'wintertal', 'laurelgap'])
-  await page.goto(baseURL as string)
+// Laurel Gap's card is on main for review builds before the layout is released. The review build's
+// three pictures are checked above; this opens the production build.
+test('the production build leaves out a layout that is not ready', async ({ page }) => {
+  // The production build does not pace its drawing, so software graphics need longer.
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
   await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90000 })
-  expect(await ids()).toEqual(['lichtensee', 'wintertal'])
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  const cards = page.locator('#modal [data-choice=builtin]')
+  await expect(cards).toHaveCount(2)
+  expect(
+    await cards.evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id)),
+  ).toEqual(['lichtensee', 'wintertal'])
   expect(errors).toEqual([])
 })
