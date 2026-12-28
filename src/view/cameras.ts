@@ -258,6 +258,7 @@ export class Cameras {
   private lineside(dt: number, target: Target, graph: RailGraph, field: Field, engine: Vector3) {
     const { train } = target
     const sight = this.see(field, graph)
+    sight.warm(engine)
     const away = !!this.post?.passed && this.post.last > 38
     // Something has stood in the way for a while. Cut to a post that can see.
     const blind = !!this.post && this.post.lost > 1.2 && this.post.age > 3
@@ -397,6 +398,7 @@ export class Cameras {
       // Sweep to the valley side of the alpine circuit before the mountain wall.
       const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
       const appalachian = field.layout.land === 'appalachian'
+      this.see(field, graph).warm(now)
       const reach = this.see(field, graph).chase(
         {
           anchor: now,

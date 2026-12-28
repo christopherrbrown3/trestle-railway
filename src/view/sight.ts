@@ -142,6 +142,10 @@ export class Sight {
     }
     return this.cover.hides(mark, lens) || !!this.crags?.hides(mark, lens)
   }
+  /** Make ready, a little each frame, what lines of sight round the engine will cross. */
+  warm(engine: Vector3) {
+    this.crags?.warm(engine)
+  }
   /** Whether a lens here would be in leaves or rock, or close enough to see little else. */
   crowds(lens: Vector3) {
     return this.cover.crowds(lens) || !!this.crags?.crowds(lens)

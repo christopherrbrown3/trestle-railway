@@ -4,6 +4,7 @@ import type { Vector3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { Bedrock, type Block } from '../src/view/bedrock.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
+import { Crags } from '../src/view/crags.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
 import { planting, SHRUBS } from '../src/view/planting.ts'
 import { cellsOf } from '../src/view/scatter.ts'
@@ -576,4 +577,27 @@ test('a lineside post in or before a tunnel is kept until the engine has passed 
     distance = lens.distanceTo(asV(pose.position))
   }
   assert.ok(under > 100, `only ${under} frames in a tunnel`)
+})
+
+test('the ledges round the engine are cut a little each frame, not all when first looked past', () => {
+  let cut = 0
+  // Like the quarry, it cuts a cell once and then has it.
+  const have = new Set<string>()
+  const crags = new Crags({
+    blocks: (x, z) => {
+      if (have.has(`${x},${z}`)) return []
+      have.add(`${x},${z}`)
+      cut++
+      const until = performance.now() + 1
+      while (performance.now() < until);
+      return []
+    },
+  })
+  const engine = { x: 0, y: 0, z: 0 }
+  crags.warm(engine)
+  assert.ok(cut >= 1 && cut <= 3, `${cut} cells in one frame`)
+  for (let i = 0; i < 200; i++) crags.warm(engine)
+  const all = cut
+  crags.warm(engine)
+  assert.equal(cut, all, 'a finished ring is not walked again')
 })

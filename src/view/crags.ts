@@ -16,13 +16,40 @@ const STEP = 4
 const LONGEST = 8
 /** A lens this close to a face has little else in its picture. */
 const ELBOW = 1.2
+/** How far round the engine cells are cut before a sight line asks, in cells. */
+const ROUND = 7
+/** Cells round a spot, the nearest first. */
+const RINGS: [number, number][] = []
+for (let b = -ROUND; b <= ROUND; b++)
+  for (let a = -ROUND; a <= ROUND; a++) if (Math.hypot(a, b) <= ROUND) RINGS.push([a, b])
+RINGS.sort((p, q) => Math.hypot(...p) - Math.hypot(...q))
 
 export class Crags {
   private readonly ledges: Ledges
   private readonly cells = new Map<number, Block[]>()
 
+  /** The cell whose surroundings are all cut. */
+  private warmed?: string
+
   constructor(ledges: Ledges) {
     this.ledges = ledges
+  }
+
+  /**
+   * Cut the cells round a spot for a few milliseconds. Left to the first line that crosses them,
+   * many are cut at once and the picture stutters. The quarry answers at once for a cell it has.
+   */
+  warm(spot: Spot, budget = 2) {
+    const i = Math.floor(spot.x / COURSE),
+      j = Math.floor(spot.z / COURSE)
+    const here = `${i},${j}`
+    if (here === this.warmed) return
+    const until = performance.now() + budget
+    for (const [a, b] of RINGS) {
+      this.ledges.blocks((i + a) * COURSE, (j + b) * COURSE, COURSE)
+      if (performance.now() > until) return
+    }
+    this.warmed = here
   }
 
   /** The blocks that reach within half a step of a cell, cut when first asked for. */
