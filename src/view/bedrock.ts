@@ -1,6 +1,6 @@
 import { type Material, Quaternion, Vector3 } from 'three'
 import type { Field } from '../world/field.ts'
-import { abs, clamp, hypot, max, min, mix, noise, PI, sin } from '../world/math.ts'
+import { abs, clamp, cos, hypot, max, min, mix, noise, PI, sin } from '../world/math.ts'
 import { type Bed, strata } from './landscape.ts'
 import { boulderOf, type Riverbed } from './riverbed.ts'
 import { type Heap, type Kit, Scatter } from './scatter.ts'
@@ -35,6 +35,21 @@ export function band(x: number, y: number, z: number) {
   return y + 0.04 * x + (swell(x, y, z, 0.031) - 0.5) * 0.9 + wave(x, y, z) * 0.14
 }
 
+/** A block as its course would have it, before it is known what holds it up. */
+type Found = Block & {
+  /** The middle of its course on the slope, the way it faces and how far it stands out. */
+  at: { x: number; z: number; nx: number; nz: number; push: number; slope: number; low: number }
+}
+
+/** Whether a point lies over a block. */
+function covers(b: Found, x: number, z: number) {
+  const dx = x - b.x,
+    dz = z - b.z
+  const along = dx * cos(b.yaw) - dz * sin(b.yaw),
+    back = -(dx * sin(b.yaw) + dz * cos(b.yaw))
+  return abs(along) <= b.width / 2 && back >= -0.05 && back <= b.depth
+}
+
 /** One block of a bed: `x`, `y`, `z` is the middle of the foot of its front face. */
 export type Block = {
   x: number
@@ -63,6 +78,9 @@ const PLOT = 0.9
 const ABUTMENT = 2.6
 /** A block lies no wider than this, so a cell finds all of its own by looking this far past its edge. */
 const SPAN = 4
+/** The most air a block may show under its front, and how far in from the face that is judged. */
+const DAYLIGHT = 0.3
+const INSET = 0.25
 
 type Course = {
   bed: number
@@ -249,20 +267,20 @@ export class Bedrock {
     return push + min(PROUD, this.lie[k].rise / slope)
   }
 
-  private quarry(x0: number, z0: number, size: number): Block[] {
+  /** The blocks of the courses in a rectangle that neither the line nor anything built rules out. */
+  private found(x0: number, z0: number, x1: number, z1: number) {
     const { field, beds } = this
-    const blocks: Block[] = []
+    const blocks: Found[] = []
     // Never into the way of a train, whatever runs there.
     const clear = field.profile.clear + 0.6
     const taken = (x: number, z: number) =>
       field.at(x, z, field.site) > PLOT || field.at(x, z, field.lane) > 0.1
-    for (const course of this.courses(x0 - SPAN, z0 - SPAN, x0 + size + SPAN, z0 + size + SPAN)) {
+    for (const course of this.courses(x0, z0, x1, z1)) {
       const { length, bed: k, n } = course
       const x = course.x / length,
         y = course.y / length,
         z = course.z / length,
         slope = course.slope / length
-      if (x < x0 || x >= x0 + size || z < z0 || z >= z0 + size) continue
       const bed = beds[k]
       const { spacing } = this.lie[k]
       // A block is there whole or not at all, or the last row of a face would look like teeth.
@@ -312,6 +330,7 @@ export class Bedrock {
         ? push + (next.bottom - bed.bottom) / slope - this.stand(k + 1, x, z, slope)
         : 0
       blocks.push({
+        at: { x, z, nx, nz, push, slope, low },
         bench: low > 0.1 ? 0 : bench,
         x: x + nx * push,
         y: y - 0.02 - low,
@@ -322,6 +341,57 @@ export class Bedrock {
         depth,
         dice,
       })
+    }
+    return blocks
+  }
+
+  /**
+   * Whether a block rests on something: at each of three places under its front, the ground or
+   * the top of a lower block comes up to its foot.
+   */
+  private rests(b: Found, below: readonly Found[]) {
+    const c = cos(b.yaw),
+      s = sin(b.yaw)
+    return [-0.35, 0, 0.35].every((along) => {
+      const x = b.x + c * along * b.width - s * INSET,
+        z = b.z - s * along * b.width - c * INSET
+      const floor = b.y - DAYLIGHT
+      return (
+        this.field.at(x, z) >= floor ||
+        below.some(
+          (o) => o.y < b.y - 0.1 && o.y + o.height >= floor && abs(o.x - x) < SPAN && covers(o, x, z),
+        )
+      )
+    })
+  }
+
+  private quarry(x0: number, z0: number, size: number): Block[] {
+    // Far enough past the cell to find what holds up the blocks at its edge.
+    const margin = 1.5 * SPAN
+    const found = this.found(x0 - margin, z0 - margin, x0 + size + margin, z0 + size + margin)
+    // From the foot of each face upward, so that what a block stands on is already settled.
+    found.sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z)
+    const laid: Found[] = []
+    const blocks: Block[] = []
+    for (const b of found) {
+      const { x, z, nx, nz, slope, low } = b.at
+      // One that juts out over nothing goes back into the bank until it rests, or not at all.
+      let { push } = b.at
+      while (!this.rests(b, laid) && push > -0.3) {
+        push -= 0.2
+        b.x = x + nx * push
+        b.z = z + nz * push
+      }
+      if (!this.rests(b, laid)) continue
+      const sunk = b.at.push - push
+      b.depth -= sunk
+      b.bench = max(0, b.bench - sunk)
+      // It still has to reach back past the face.
+      if (b.depth < b.height / slope + 0.2 - min(0, low)) continue
+      laid.push(b)
+      if (x < x0 || x >= x0 + size || z < z0 || z >= z0 + size) continue
+      const { at: _, ...block } = b
+      blocks.push(block)
     }
     return blocks
   }
@@ -354,9 +424,12 @@ export class Bedrock {
         const large = dice > 0.66
         const y = field.at(x, z)
         const rail = this.ways.gap(x, y, z)
+        const stone = 0.6 + 0.75 * b * b
         if (rail < (large ? field.profile.clear + 0.7 : field.profile.ballastToe + 0.35)) continue
         if (field.at(x, z, field.site) > 0.05 || field.at(x, z, field.lane) > 0.05) continue
-        found.push({ x, y, z, yaw: a * 2 * PI, size: 0.6 + 0.75 * b * b, dice })
+        // On a slope it beds down until its downhill edge is in the soil.
+        const bed = large ? min(0.5, slope * 0.45) * stone : 0
+        found.push({ x, y: y - bed, z, yaw: a * 2 * PI, size: stone, dice })
       }
     return found
   }

@@ -2,14 +2,20 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Vector3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
+import { Bedrock, type Block } from '../src/view/bedrock.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
+import { Crags } from '../src/view/crags.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
 import { planting, SHRUBS } from '../src/view/planting.ts'
+import { cellsOf } from '../src/view/scatter.ts'
+import { CLIMB, Sight } from '../src/view/sight.ts'
 import { EVENING } from '../src/view/sky.ts'
+import { Ways } from '../src/view/ways.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { random } from '../src/world/math.ts'
+import type { Layout } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
 test('the opening viaduct ride keeps conifer tips off the nose and side lettering', () => {
@@ -351,4 +357,247 @@ test('the overview of an Appalachian board keeps land its owner has raised or du
             }
         }
       }
+})
+
+/** The engine of a train as three points along its boiler. */
+function boiler(pose: { position: { x: number; y: number; z: number }; tangent: Vector3 | object }) {
+  const along = asV(pose.tangent as Vector3)
+  return [-6, 0, 6].map((d) => ({
+    point: asV(pose.position as Vector3)
+      .addScaledVector(along, d)
+      .addScaledVector(Y, 2.2),
+    weight: 1,
+  }))
+}
+
+for (const view of ['follow', 'trackside'] as const)
+  test(`trees a player plants across the ${view} lens move it, not the train out of sight`, () => {
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    // The coal train opens on open ground, where a tree can stand taller than the line.
+    const train = layout.trains[1]
+    const pose = trainPoses(graph, train)[0]
+    const look = () => {
+      const field = new Field(layout, graph)
+      const rig = new Cameras()
+      rig.camera.aspect = 1.6
+      rig.reset(field, true)
+      rig.set(view, field, true)
+      rig.update(0, field, graph, { train, pose, eye: v() })
+      return { field, lens: rig.camera.position.clone() }
+    }
+    const open = look().lens
+    // A chase lens watches the engine. A lineside post watches the line it is about to pass.
+    const ahead = view === 'trackside' ? 18 + Math.abs(train.speed) * 2.45 : 0
+    const watched = graph.sample(graph.offset(train.cursor, ahead))
+    // A screen of oaks two thirds of the way from there to where the lens stood.
+    const engine = asV(watched.position)
+    const across = open.clone().sub(engine).cross(Y).normalize()
+    for (let i = -3; i <= 3; i++) {
+      const { x, z } = engine
+        .clone()
+        .lerp(open, 0.55)
+        .addScaledVector(across, i * 4)
+      layout.pieces.push({
+        id: `screen${i}`,
+        kind: 'oak',
+        x,
+        z,
+        yaw: 0,
+        scale: 1.3,
+        seed: 7 + i,
+        lift: 0,
+      })
+    }
+    const { field, lens } = look()
+    const sight = new Sight(field)
+    const marks = boiler(watched)
+    assert.ok(sight.hidden(marks, open) > 0.6, 'the screen hides the engine from the old place')
+    assert.ok(sight.hidden(marks, lens) < 0.35, `${sight.hidden(marks, lens)} hidden`)
+    assert.ok(!sight.cover.crowds(lens), 'and the lens is not among its leaves')
+  })
+
+test('in the cuts of Laurel Gap the chase lens swings or closes in before it climbs overhead', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  for (const start of layout.trains) {
+    const train = structuredClone(start)
+    train.throttle = 0.5
+    const rig = new Cameras()
+    rig.camera.aspect = 1.6
+    rig.reset(field, true)
+    let frames = 0,
+      steep = 0,
+      wasCab = false
+    const prior = v()
+    for (let i = 0; i < 160 * 30; i++) {
+      if (i) stepTrains(graph, [train], 1 / 30)
+      const pose = trainPoses(graph, train)[0]
+      rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+      const lens = rig.camera.position
+      if (i && !rig.inCab && !wasCab)
+        assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump on ${train.cursor.track}`)
+      prior.copy(lens)
+      wasCab = rig.inCab
+      if (rig.inCab) continue
+      const off = lens.clone().sub(asV(pose.position))
+      frames++
+      if (Math.atan2(off.y - 1.85, Math.hypot(off.x, off.z)) > CLIMB + 0.09) steep++
+    }
+    assert.ok(steep / frames < 0.03, `${start.name}: ${steep} of ${frames} from above`)
+  }
+})
+
+test('the Northern’s driver leans out to the side window, and Follow keeps the seat in a tunnel', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const train = layout.trains[0]
+  const pose = trainPoses(graph, train)[0]
+  assert.equal(pose.vehicle, 'northern')
+  const eye = asV(pose.position).add(v(0, 3.79, 0))
+  const rig = new Cameras()
+  rig.set('cab', field, true)
+  rig.update(0, field, graph, { train, pose, eye })
+  const right = asV(pose.tangent).cross(Y).normalize()
+  const lean = rig.camera.position.clone().sub(eye)
+  assert.ok(lean.dot(right) > 0.25 && lean.dot(right) < 0.45, `${lean.dot(right)} m outboard`)
+  const tunnel = layout.network.tracks.find((t) => t.structure === 'tunnel')
+  assert.ok(tunnel)
+  train.cursor = { track: tunnel.id, s: graph.length(tunnel.id) / 2, dir: 1 }
+  // Follow looks from the seat while the train is in a tunnel.
+  rig.set('follow', field, true)
+  rig.update(0, field, graph, { train, pose, eye })
+  assert.ok(rig.inCab)
+  assert.ok(rig.camera.position.distanceTo(eye) < 1e-6)
+})
+
+/** Whether a line passes through the sandstone as laid, sampled along its length. */
+function quarried(layout: Layout, field: Field, graph: RailGraph) {
+  const rock = new Bedrock(field, new Ways(field, graph))
+  const cells = new Map<string, Block[]>()
+  for (const [x, z] of cellsOf(layout.width, layout.depth, 16))
+    for (const b of rock.blocks(x, z, 16))
+      for (let i = Math.floor((b.x - 8) / 8); i <= (b.x + 8) / 8; i++)
+        for (let j = Math.floor((b.z - 8) / 8); j <= (b.z + 8) / 8; j++) {
+          const cell = cells.get(`${i},${j}`)
+          if (cell) cell.push(b)
+          else cells.set(`${i},${j}`, [b])
+        }
+  const inside = ({ x, y, z }: Vector3) =>
+    !!cells.get(`${Math.floor(x / 8)},${Math.floor(z / 8)}`)?.some((b) => {
+      const dx = x - b.x,
+        dz = z - b.z
+      const back = -(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw))
+      return (
+        y > b.y &&
+        y < b.y + b.height &&
+        back > 0 &&
+        back < b.depth &&
+        Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) < b.width / 2
+      )
+    })
+  const at = v()
+  return {
+    rock,
+    hides(mark: Vector3, lens: Vector3) {
+      const length = mark.distanceTo(lens)
+      for (let d = 0.5; d < length; d += 0.4)
+        if (inside(at.lerpVectors(mark, lens, d / length))) return true
+      return false
+    },
+  }
+}
+
+for (const view of ['follow', 'trackside'] as const)
+  test(`round a whole lap of Laurel Gap the sandstone of the cuts leaves the engine in sight in ${view}`, () => {
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    const stone = quarried(layout, field, graph)
+    for (const start of layout.trains) {
+      const train = structuredClone(start)
+      train.throttle = 0.5
+      const rig = new Cameras()
+      rig.camera.aspect = 1.6
+      rig.ledges = stone.rock
+      rig.reset(field, true)
+      rig.set(view, field, true)
+      let seen = 0,
+        lost = 0,
+        unseen = 0,
+        far = 0
+      for (let i = 0; far < 2000 && i < 30000; i++) {
+        if (i) stepTrains(graph, [train], 1 / 30)
+        far += Math.abs(train.speed) / 30
+        const pose = trainPoses(graph, train)[0]
+        const target = { train, pose, eye: asV(pose.position).addScaledVector(Y, 3) }
+        rig.update(i ? 1 / 30 : 0, field, graph, target)
+        const tunnel = graph.span(train.cursor.track).track.structure === 'tunnel'
+        if (rig.inCab || tunnel || i % 6) continue
+        seen++
+        const engine = asV(pose.position).addScaledVector(Y, 2.2)
+        if (!stone.hides(engine, rig.camera.position)) continue
+        lost++
+        // The camera may be on its way round a ledge. It may not take one for open air.
+        const { sight } = rig as unknown as { sight: Sight }
+        if (!sight.hides(engine, rig.camera.position)) unseen++
+      }
+      assert.ok(seen > 500, `${start.name}: only ${seen} looks`)
+      assert.equal(unseen, 0, `${start.name}, ${view}: ledges the camera does not know of`)
+      assert.ok(lost / seen < 0.02, `${start.name}, ${view}: ledges hide ${lost} of ${seen}`)
+    }
+  })
+
+test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const train = structuredClone(layout.trains[0])
+  train.throttle = 0.5
+  const rig = new Cameras()
+  rig.camera.aspect = 1.6
+  rig.reset(field, true)
+  rig.set('trackside', field, true)
+  const prior = v()
+  let under = 0,
+    distance = 0
+  for (let i = 0; i < 160 * 30; i++) {
+    if (i) stepTrains(graph, [train], 1 / 30)
+    const pose = trainPoses(graph, train)[0]
+    rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+    const lens = rig.camera.position
+    if (graph.span(train.cursor.track).track.structure === 'tunnel') {
+      under++
+      if (i && lens.distanceTo(prior) > 1)
+        assert.ok(distance > 37, `cut at ${train.cursor.s} m with the engine ${distance} m off`)
+    }
+    prior.copy(lens)
+    distance = lens.distanceTo(asV(pose.position))
+  }
+  assert.ok(under > 100, `only ${under} frames in a tunnel`)
+})
+
+test('the ledges round the engine are cut a little each frame, not all when first looked past', () => {
+  let cut = 0
+  // Like the quarry, it cuts a cell once and then has it.
+  const have = new Set<string>()
+  const crags = new Crags({
+    blocks: (x, z) => {
+      if (have.has(`${x},${z}`)) return []
+      have.add(`${x},${z}`)
+      cut++
+      const until = performance.now() + 1
+      while (performance.now() < until);
+      return []
+    },
+  })
+  const engine = { x: 0, y: 0, z: 0 }
+  crags.warm(engine)
+  assert.ok(cut >= 1 && cut <= 3, `${cut} cells in one frame`)
+  for (let i = 0; i < 200; i++) crags.warm(engine)
+  const all = cut
+  crags.warm(engine)
+  assert.equal(cut, all, 'a finished ring is not walked again')
 })

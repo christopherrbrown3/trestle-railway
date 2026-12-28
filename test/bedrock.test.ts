@@ -142,3 +142,29 @@ test('a cell holds the same rock whatever was looked at before it', () => {
   assert.deepEqual(fresh.blocks(x, z, 16), rock.blocks(x, z, 16))
   assert.deepEqual(fresh.fallen(x, z, 16), rock.fallen(x, z, 16))
 })
+
+test('no ledge juts out over thin air', () => {
+  /** Whether the ground or a lower block comes up to within a step of the height. */
+  const held = (b: Block, x: number, z: number) =>
+    field.at(x, z) >= b.y - 0.35 ||
+    blocks.some((o) => {
+      if (o.y >= b.y - 0.1 || o.y + o.height < b.y - 0.35) return false
+      const dx = x - o.x,
+        dz = z - o.z,
+        c = Math.cos(o.yaw),
+        s = Math.sin(o.yaw)
+      const back = -(dx * s + dz * c)
+      return Math.abs(dx * c - dz * s) <= o.width / 2 + 0.05 && back >= -0.1 && back <= o.depth
+    })
+  const hanging = blocks.filter((b) => {
+    const under = [-0.35, 0, 0.35].filter((along) =>
+      held(
+        b,
+        b.x + Math.cos(b.yaw) * along * b.width - Math.sin(b.yaw) * 0.25,
+        b.z - Math.sin(b.yaw) * along * b.width - Math.cos(b.yaw) * 0.25,
+      ),
+    )
+    return under.length < 2
+  })
+  assert.equal(hanging.length, 0, `${hanging.length} of ${blocks.length} hang`)
+})
