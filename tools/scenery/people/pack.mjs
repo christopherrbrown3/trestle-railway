@@ -68,7 +68,7 @@ const ktx = await encodeToKTX2(sheet.getImage(), {
   isSetKTX2SRGBTransferFunc: true,
   needSupercompression: true,
   generateMipmap: true,
-  qualityLevel: 190,
+  qualityLevel: 175,
   imageDecoder: async (bytes) => {
     const { data, info } = await sharp(bytes)
       .ensureAlpha()

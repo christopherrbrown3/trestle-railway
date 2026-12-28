@@ -24,12 +24,24 @@ import { type Folk, folkOf } from './folk.ts'
 // layout has a traveller. They share one file, one sheet and one material, and everyone drawn
 // as the same person at the same level is one draw.
 
-const LEVELS = ['Full', 'Mid', 'Far'] as const
+const LEVELS = ['Full', 'Mid', 'Far', 'Crowd'] as const
 type Level = (typeof LEVELS)[number]
-/** Device pixels per metre from which a person shows each level. Below the last nobody does. */
-export const DENSITY = { Full: 40, Mid: 10, Far: 1.6 } as const
+/**
+ * Device pixels per metre of an ordinary person from which each level shows. Below the last
+ * nobody does. Somebody placed at twice the size shows it from twice as far.
+ */
+export const DENSITY = { Full: 40, Mid: 10, Far: 4, Crowd: 1.6 } as const
+/**
+ * Triangles of everybody in one picture and its shadows, where close detail is allowed and where
+ * it is not. All of Laurel Gap fits at its best level, and the most travellers a layout may hold
+ * fit at the crowd level, so a packed platform gets plainer from the back and never thins out.
+ */
+export const ROOM = { full: 120_000, plain: 36_000 } as const
 /** Someone moves finer at this many times a threshold, and coarser at the threshold over it. */
 const HYSTERESIS = 1.1
+/** Each step a full picture raises the thresholds by, and the share it must drop to before easing. */
+const STEP = 1.25
+const EASE = 0.9
 
 const nameOf = (who: Folk, level: Level) => `${who[0].toUpperCase()}${who.slice(1)}_${level}`
 
@@ -76,6 +88,8 @@ type Person = {
   matrix: Matrix4
   center: Vector3
   radius: number
+  /** How large they stand, against an ordinary person. */
+  size: number
   tone: Color
   level?: Level
 }
@@ -115,10 +129,14 @@ export function mountPeople(
   const lod = new LOD()
   lod.name = 'People'
   const batches = new Map<string, InstancedMesh>()
+  /** Triangles of one person at a level, twice where they are drawn again for their shadow. */
+  const cost = new Map<string, number>()
   const people: Person[] = []
   let disposed = false
   let pixels = 0
   let allowed = false
+  /** What a full picture multiplies the thresholds of the closer levels by. */
+  let pressure = 1
 
   const place = () => {
     for (const mesh of batches.values()) mesh.count = 0
@@ -149,20 +167,59 @@ export function mountPeople(
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     const scale = (p[5] * (pixels || 1000)) / 2
+    const seen = people
+      // Someone just out of the picture may still throw a shadow into it.
+      .filter(({ center, radius }) => frustum.intersectsSphere(bounds.set(center, radius + 4)))
+      .map((person) => ({
+        person,
+        near: (scale * person.size) / Math.max(0.5, camera.position.distanceTo(person.center)),
+      }))
+    const room = allowed ? ROOM.full : ROOM.plain
+    // Once the picture is full, half of the room goes to whoever stands nearest, at full detail.
+    const nearest = new Set<Person>()
+    let spare = room / 2
+    seen.sort((a, b) => b.near - a.near)
+    for (const { person, near } of seen) {
+      spare -= cost.get(nameOf(person.who, 'Full')) ?? 0
+      if (!allowed || near < DENSITY.Full || spare < 0) break
+      nearest.add(person)
+    }
+    /** Everyone's level at these thresholds, and what they come to. */
+    const pick = (strain: number) => {
+      const picks = new Map<Person, Level>()
+      let total = 0
+      for (const { person, near } of seen) {
+        const { who, level } = person
+        const rank = level ? LEVELS.indexOf(level) : LEVELS.length
+        const next = LEVELS.find((each, i) => {
+          if (each === 'Full' && !allowed) return false
+          if (each === 'Full' && strain > 1) return nearest.has(person)
+          const from = DENSITY[each] * (each === 'Crowd' ? 1 : strain)
+          return near >= (rank <= i ? from / HYSTERESIS : from * HYSTERESIS)
+        })
+        if (!next) continue
+        picks.set(person, next)
+        total += cost.get(nameOf(who, next)) ?? 0
+      }
+      return { picks, total }
+    }
+    // Ease off only once there is room to spare, so a full picture settles on one answer.
+    let chosen = pick(pressure)
+    while (pressure > 1) {
+      const eased = pick(Math.max(1, pressure / STEP))
+      if (eased.total > room * EASE) break
+      pressure = Math.max(1, pressure / STEP)
+      chosen = eased
+    }
+    // Past this nobody is close enough for anything but the crowd level.
+    while (chosen.total > room && pressure < 1e4) {
+      pressure *= STEP
+      chosen = pick(pressure)
+    }
     let moved = false
     for (const person of people) {
-      const { center, radius, level } = person
-      const near = scale / Math.max(0.5, camera.position.distanceTo(center))
-      // Someone just out of the picture may still throw a shadow into it.
-      const seen = frustum.intersectsSphere(bounds.set(center, radius + 4))
-      const rank = level ? LEVELS.indexOf(level) : LEVELS.length
-      const next = LEVELS.find(
-        (each, i) =>
-          seen &&
-          (each !== 'Full' || allowed) &&
-          near >= (rank <= i ? DENSITY[each] / HYSTERESIS : DENSITY[each] * HYSTERESIS),
-      )
-      if (next === level) continue
+      const next = chosen.picks.get(person)
+      if (next === person.level) continue
       person.level = next
       moved = true
     }
@@ -200,6 +257,7 @@ export function mountPeople(
           matrix,
           center: sphere.center,
           radius: sphere.radius,
+          size: scale,
           tone: new Color(light, light, light),
         })
       }
@@ -215,7 +273,9 @@ export function mountPeople(
             people.filter((person) => person.who === who).length,
           )
           copies.name = name
-          copies.castShadow = level !== 'Far'
+          copies.castShadow = level === 'Full' || level === 'Mid'
+          const corners = geometry.index?.count ?? geometry.getAttribute('position').count
+          cost.set(name, (corners / 3) * (copies.castShadow ? 2 : 1))
           copies.receiveShadow = true
           copies.count = 0
           copies.visible = false
