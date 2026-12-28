@@ -1117,15 +1117,19 @@ function river(maps: Maps) {
     float near=9.,next=9.,own=0.;
     for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
       vec2 o=vec2(float(i),float(j)),id=cell+o;
-      float k=hash(id);
-      vec2 r=o+.22+.56*vec2(k,fract(k*57.31))-here;
-      // No stone is round: each is longer one way than the other.
-      float turn=k*6.2832,c=cos(turn),s=sin(turn);
-      float d=length(mat2(c,s,-s,c)*r*vec2(.84,1.18))*(1.3-.5*fract(k*331.9));
-      if(d<near){next=near;near=d;lean=r;own=fract(k*913.7);}
+      vec3 q=fract(id.xyx*vec3(.1031,.103,.0973));
+      q+=dot(q,q.yzx+33.33);
+      vec3 k=fract((q.xxy+q.yzz)*q.zyx);
+      vec2 r=o+.16+.68*k.xy-here;
+      // No stone is round: each is longer one way than the other, and lies its own way.
+      vec2 way=normalize(k.yz-.5+vec2(1e-3,0.));
+      vec2 e=vec2(dot(r,way)*.82,(r.y*way.x-r.x*way.y)*1.2)*(1.3-.5*k.z);
+      float d=dot(e,e);
+      if(d<near){next=near;near=d;lean=r;own=fract(k.x*7.3+k.y);}
       else next=min(next,d);
     }
-    return vec3(smoothstep(.02,.24,next-near)*smoothstep(.62,.4,near),1.02-.8*near-.7*dot(lean,toward),own);
+    near=sqrt(near);
+    return vec3(smoothstep(.02,.24,sqrt(next)-near)*smoothstep(.7,.42,near),1.02-.8*near-.7*dot(lean,toward),own);
    }
    void main(){
     float t=seconds;
@@ -1194,17 +1198,21 @@ function river(maps: Maps) {
     }
     floorTone*=mix(.72,1.2,clamp(heap*.8-.2,0.,1.));
     // Sunlight drawn into a moving net over the shallows.
-    float net=1.-abs(lump(uv*1.9+ripple*3.+t*.21)-lump(uv.yx*2.3-ripple*3.-t*.17));
+    float net=1.-min(1.,2.2*abs(a.x-b.y+(f.x-.5)*.5));
     floorTone*=1.+lit*(.9*pow(net,9.)-.25)*(1.-smoothstep(.1,.6,span));
     vec3 body=mix(pool*mix(vec3(1.35,1.4,1.35),vec3(.84,.92,.86),smoothstep(.25,1.4,sound)),floorTone*1.45,through*.9);
     body*=1.-.38*stream.a;
     vec3 c=mix(body*daylight,gloss,fresnel*(1.-.45*rough));
     // White water: clumps of foam carried downstream and smeared a little along the current,
     // broken into bubbles, densest against the pier and thinning down its wake.
-    vec2 q=uv*2.4-drift*1.2;
-    float clump=lump(q)*.55+lump(q-flow*.7)*.45;
-    float bubbles=lump(uv*7.1-drift*2.)*.6+lump(uv*15.-drift*2.6+4.)*.4;
-    float white=smoothstep(.5,.82,(obstacle*1.15+shoal*.7)*(.3+.8*clump)-.2)*(.35+.65*smoothstep(.3,.68,bubbles));
+    float white=0.,stir=obstacle*1.15+shoal*.7;
+    // Quiet water, most of the river, has none and is spared the work.
+    if(stir>.6){
+      vec2 q=uv*2.4-drift*1.2;
+      float clump=lump(q)*.55+lump(q-flow*.7)*.45;
+      float bubbles=lump(uv*7.1-drift*2.)*.6+lump(uv*15.-drift*2.6+4.)*.4;
+      white=smoothstep(.5,.82,stir*(.3+.8*clump)-.2)*(.35+.65*smoothstep(.3,.68,bubbles));
+    }
     // Foam is the brightest thing on the water: warm where the sun reaches it, sky-blue in shade.
     vec3 froth=${rgb(0xeeece6)}*mix(vec3(.62,.7,.86)*(.45+.55*light.b),light,lit);
     c=mix(c,froth,white*.88);

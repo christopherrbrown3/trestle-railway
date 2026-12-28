@@ -246,10 +246,13 @@ const GRADIENT = /* glsl */ `
     c+=glow*(.55*pow(halo,8.)+1.2*pow(halo,90.));
     // Woods seen from miles off: broad spurs that catch the light and the hollows between them,
     // with a grain of crowns only where the lens is long enough to part them.
+    // Open sky, above every crest, needs none of it.
+    if(d.y>.092) return c;
     float spur=mottle(vec2(u*150.+d.y*34.,d.y*11.),150.);
     float hollow=mottle(vec2(u*420.-d.y*52.,d.y*46.),420.);
-    float grain=mottle(vec2(u*2600.,d.y*414.),2600.)-.5;
-    float wood=.86+.17*spur+.11*hollow+.09*grain*(1.-smoothstep(.0007,.002,aa));
+    float fine=1.-smoothstep(.0007,.002,aa);
+    float grain=fine>0.?mottle(vec2(u*2600.,d.y*414.),2600.)-.5:0.;
+    float wood=.86+.17*spur+.11*hollow+.09*grain*fine;
     c=layer(c,d.y,crest.w,.07,below(ridgeD,rim,.92),rim,aa);
     c=layer(c,d.y,crest.z,.058,below(ridgeC,rim,.76)*mix(1.,wood,.35),rim,aa);
     c=layer(c,d.y,crest.y,.047,below(ridgeB,rim,.6)*mix(1.,wood,.6),rim,aa);
