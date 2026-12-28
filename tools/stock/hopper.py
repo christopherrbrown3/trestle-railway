@@ -39,11 +39,14 @@ UV = {}
 STEP = 110
 STENCILS = {text:(22+STEP*i,680,118+STEP*i,756) for i,text in enumerate(("RH","RR","30"))}
 STENCILS.update({f"0{i+1}":(348+STEP*i,678,384+STEP*i,730) for i in range(6)})
-# Side as seen from the track, centre of the weathering to copy (in its
-# own strip), destination rectangle. The left wall runs the other way in U.
+# From the track, left to right. Centre and extent in the weathered strip,
+# quarter turn and destination in the number slot. Turn the wide panels sideways
+# to get 80 texels along each, with the original digit still at full size.
+# Keep their corners in the open steel. Baking them underneath the post feet
+# would shade the entire drawing as if it were behind the post.
 PATCHES = {
-    1: ((331,181,(348,734,372,758)), (554,171,(390,678,450,716))),
-   -1: ((554,175,(390,722,450,758)), (317,167,(376,734,386,758))),
+    1: ((331,181,36,32,False,(348,734,372,758)), (512,174,144,56,True,(390,678,418,758))),
+   -1: ((512,174,144,56,True,(422,678,450,758)), (317,167,10,24,False,(376,734,386,758))),
 }
 THREE = ("0,7.3 0,8.4 .9,9.5 2.1,10 4.9,10 6.2,9.4 7,8.2 7,6.5 6,5.1 "
          "7,4.1 7,1.9 6.2,.7 5,0 2,0 .8,.7 0,2 0,2.8 1.9,2.8 2,2.2 2.7,1.6 "
@@ -281,16 +284,19 @@ def wall(s):
     inside,outside = [section((0,2.482,z),2*END,2.566) for z in (SIDE-.032,SIDE)]
     loft([inside,outside],PAINT,SHELL,False)
     plate(inside[::-1],PAINT,SHELL)
-    # One inset per half of the sheet, both clear of the ribs. Invert the
-    # projection in hopper_levels.coordinates so the weathering joins up.
-    for half,(u,v,tile) in zip((-1,1),PATCHES[s],strict=True):
-        a,b,c,d = tile
-        outer = section((half*END/2,2.482,SIDE),END,2.566)
+    # The broad mark spans the two centre bays, behind the middle post.
+    # Move the join out to the next post beyond them. Invert the projection
+    # in hopper_levels.coordinates so the weathering joins up.
+    join = -s*2.19
+    spans = ((-END,join),(join,END))
+    for (left,right),(u,v,w,h,turn,tile) in zip(spans,PATCHES[s],strict=True):
+        outer = section(((left+right)/2,2.482,SIDE),right-left,2.566)
         centre = (s*(u-512)*END/492,3.765-(v-15)*2.566/198,SIDE)
-        inner = section(centre,(c-a)*END/492,(d-b)*2.566/198)
+        inner = section(centre,w*END/492,h*2.566/198)
         for i in range(4):
             plate([outer[i-1],outer[i],inner[i],inner[i-1]],PAINT,SHELL)
-        printed(inner,tile)
+        # Match the quarter turn of the artwork in print_atlas.
+        printed(inner[-1:]+inner[:-1] if turn else inner,tile)
 
 
 def side(s):

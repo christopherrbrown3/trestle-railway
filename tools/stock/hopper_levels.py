@@ -141,6 +141,18 @@ def skin():
     return color,np.rint(127.5*(normal+1)).astype(np.uint8)
 
 
+def steel(color,s,u,v,w,h,width,height):
+    """Sample the wall behind the ink, including a two-texel filtering margin."""
+    y,x = np.mgrid[-2:height+2,-2:width+2]
+    x = u-.5+s*((x+.5)/width-.5)*w
+    y = v-.5+((y+.5)/height-.5)*h+(222 if s<0 else 0)
+    i,j = x.astype(int),y.astype(int)
+    a,b = (x-i)[:,:,None],(y-j)[:,:,None]
+    top = (1-a)*color[j,i]+a*color[j,i+1]
+    bottom = (1-a)*color[j+1,i]+a*color[j+1,i+1]
+    return np.rint((1-b)*top+b*bottom).astype(np.uint8)
+
+
 def print_atlas(color):
     """Register the last digit and the two marks per side on the same serial step."""
     image = color.copy()
@@ -161,14 +173,14 @@ def print_atlas(color):
             image[b:d,a:c][ink] = [238,233,217,0]
     for s,patches in PATCHES.items():
         impressions = [bytearray() for _ in range(6)]
-        for spot,(u,v,(a,b,c,d)) in enumerate(patches):
-            # Leave two texels of the same metal around each cut for filtering.
-            x,y = (c-a)//2,(d-b)//2
-            v += 222 if s<0 else 0
-            blank = color[v-y-2:v+y+2,u-x-2:u+x+2][:,::s]
+        for spot,(u,v,w,h,turn,(a,b,c,d)) in enumerate(patches):
+            width,height = (d-b,c-a) if turn else (c-a,d-b)
+            blank = steel(color,s,u,v,w,h,width,height)
             for i,impression in enumerate(impressions):
                 left = a+i*STEP
                 target = image[b-2:d+2,left-2:c+i*STEP+2]
+                if turn:
+                    target = np.rot90(target,-1)
                 target[:] = blank
                 mark_sheet(target[2:-2,2:-2],3001+i,s,spot)
                 # Compare the shapes, ignoring ink colour and the underlying steel.
