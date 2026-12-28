@@ -1409,8 +1409,8 @@ function sights(layout: Layout): [number, number, number][] {
  * exist to be looked at with a train in them, so every place a train can be draws lines to where
  * each view of the game puts its camera (src/view/cameras.ts), and a tree under a line stops short
  * of it. Follow rides 44 m off on the sunny side, which changes as the line turns, so both sides
- * count, each way. Trackside stands beside the rails and the overview looks down from the
- * south, or on an upright phone from the east.
+ * count, each way. Trackside stands beside the rails and the overview looks across from the
+ * south-east, or on an upright phone down from the east.
  */
 function skyline(graph: RailGraph, layout: Layout, ground: (x: number, z: number) => number) {
   const { width, depth, network } = layout
@@ -1471,11 +1471,11 @@ function skyline(graph: RailGraph, layout: Layout, ground: (x: number, z: number
             line({ x, y: y + 1.6, z }, eye)
           }
         }
-        for (const eye of [
-          { x: 20, y: 580, z: 342 },
-          { x: 700, y: 1160, z: 0 },
-        ])
-          line({ x: p.x, y: p.y + 1.6, z: p.z }, eye, 40)
+        // The overview stands low in the south-east and looks at the lit face of the viaduct, so
+        // the woods before the bridge also leave its towers in sight.
+        const mark = { x: p.x, y: p.y + (id === 'viaduct' ? -18 : 1.6), z: p.z }
+        line(mark, { x: 213, y: 240, z: 542 }, 75)
+        line({ x: p.x, y: p.y + 1.6, z: p.z }, { x: 700, y: 1160, z: 0 }, 40)
       }
   }
   /** The lowest line over a crown this wide. */
@@ -1713,7 +1713,10 @@ function grow(layout: Layout): Placement[] {
     const tall = kind === 'poplar' ? 1.08 : 1
     const exposed = 1 - 0.18 * smooth(30, 50, y)
     const yaw = rng() * 6.28
-    const size = fitted(kind, x, z, (0.9 + 0.38 * rng()) * tall * exposed)
+    // A wood of all ages: many trees in their prime, some still coming up, and here and there an
+    // old one that stands over the rest.
+    const age = rng()
+    const size = fitted(kind, x, z, (0.88 + 0.4 * age + 0.2 * age ** 4) * tall * exposed)
     if (!size) {
       // Open ground beside the line grows laurel in drifts, with broomsedge between them.
       const drift = noise(x / 24 - 9.2, z / 24 + 3.7) + 0.6 * slope
