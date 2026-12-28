@@ -18,6 +18,27 @@ const KITS = {
     },
   },
   portal: { limit: 420 * KiB, models: { Portal: [1, 24000, 5200, 900] } },
+  abutment: {
+    limit: 330 * KiB,
+    models: {
+      Abutment: [1, 11000, 2600, 400],
+      Lift: [2, 4600, 1100, 110],
+      Footing: [1, 520, 110, 28],
+    },
+  },
+  trestle: {
+    limit: 90 * KiB,
+    models: {
+      Post: [1, 460, 72, 14],
+      Cap: [1, 520, 48, 14],
+      Brace: [1, 260, 48, 14],
+      Girt: [1, 260, 48, 14],
+      Stake: [1, 260, 110, 14],
+      Bolt: [1, 260, 24, 0],
+      Barrel: [1, 2200, 760, 60],
+      Bumper: [1, 4200, 900, 260],
+    },
+  },
   undergrowth: {
     limit: 160 * KiB,
     models: {

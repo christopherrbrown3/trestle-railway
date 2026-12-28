@@ -6,10 +6,12 @@ import {
   Group,
   type Material,
   Vector2,
+  Vector3,
 } from 'three'
 import type { Track } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
 import { clamp, cos, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
+import { basis, Parts } from './bridges/kit.ts'
 import { steelBridges } from './bridges/steel.ts'
 import { timberBridges } from './bridges/timber.ts'
 import type { Maps } from './materials.ts'
@@ -98,7 +100,8 @@ export type Mouths = { masonry: Group; frames: Frame[] }
 /**
  * Bridges and tunnels. On Appalachian land the hill above a tunnel mouth is drawn with `ground`,
  * the board's own soil and rock, and the mouths of standard-gauge bores are kept apart in
- * `userData.mouths` for the sandstone portal that src/view/dressing.ts brings.
+ * `userData.mouths` for the sandstone portal that src/view/dressing.ts brings. What the bridges want
+ * of Blender's parts is left in `userData.parts` for src/view/bridges/kit.ts.
  */
 export function structures(field: Field, graph: Alignment, maps: Maps, ground?: Material) {
   const kit = new Works()
@@ -121,9 +124,33 @@ export function structures(field: Field, graph: Alignment, maps: Maps, ground?: 
     root.add(masonry)
     root.userData.mouths = { masonry, frames } satisfies Mouths
   }
-  if (steel.length) steelBridges(root, steel, field, maps)
-  if (timber.length) timberBridges(root, timber, field, maps)
+  const parts = new Parts()
+  root.userData.parts = parts
+  // Sandstone is cut for the deck of a standard-gauge bridge.
+  const sandstone = ground && field.layout.gauge === 'standard' ? parts : undefined
+  if (steel.length) steelBridges(root, steel, field, maps, sandstone)
+  if (timber.length) timberBridges(root, timber, field, maps, parts)
+  if (ground) bumpers(parts, field, graph)
   return root
+}
+
+/** An American bumping post behind the last tie of every track that ends in the open. */
+function bumpers(parts: Parts, field: Field, graph: Alignment) {
+  const { tracks } = field.layout.network
+  for (const track of tracks) {
+    if (track.structure === 'tunnel') continue
+    const { sample, length } = roadbed(graph, track)
+    for (const [id, end] of [
+      [track.a, sample(0)],
+      [track.b, sample(length, -1)],
+    ] as const) {
+      if (tracks.some((t) => t !== track && (t.a === id || t.b === id))) continue
+      const { origin, ahead, side, up } = end
+      const wide = field.profile.gauge / 1.435
+      const turn = basis(side.clone().negate(), up, ahead)
+      parts.put('trestle', 'Bumper', origin, turn, new Vector3(wide, 1, 1))
+    }
+  }
 }
 
 function viaduct(kit: Works, guide: Guide, field: Field) {

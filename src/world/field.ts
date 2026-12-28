@@ -1,4 +1,5 @@
 import { type Cursor, GAUGES, type GaugeProfile, type Point } from '../rail/types.ts'
+import { bearingAt, frontAt, topAt } from './abutment.ts'
 import { elevation } from './elevation.ts'
 import { abs, clamp, cos, fbm, hypot, max, min, mix, noise, random, sin, smooth } from './math.ts'
 import type { Kind, Layout, Placement, Stroke } from './types.ts'
@@ -212,12 +213,55 @@ export class Field {
         this.road[i] = smooth(clear + 1.9, ballastToe + 0.06, d)
       }
     }
+    if (this.layout.land === 'appalachian' && (this.layout.gauge ?? 'metre') === 'standard')
+      this.cutAbutments(graph)
     // Keep adjacent building cuts from sinking the ends of a continuous deck.
     for (const obj of this.layout.pieces) {
       if (obj.kind !== 'platform' && obj.kind !== 'station') this.levelSite(obj, trackY, rule)
     }
     for (const obj of this.layout.pieces) {
       if (obj.kind === 'platform' || obj.kind === 'station') this.levelSite(obj, trackY, rule)
+    }
+  }
+  /**
+   * Square the bank up to the masonry under each end of a steel bridge: level with the tops of its
+   * parapets and wings behind them, and falling away from its face in front, so neither the hill
+   * nor the spill of the embankment runs over the stone.
+   */
+  private cutAbutments(graph: Alignment) {
+    for (const track of this.layout.network.tracks) {
+      if (track.structure !== 'bridge' || track.style !== 'steel') continue
+      const length = graph.length(track.id)
+      const inset = bearingAt(length)
+      for (const [s, way] of [
+        [inset, 1],
+        [length - inset, -1],
+      ]) {
+        const { position: p, tangent } = graph.sample({ track: track.id, dir: 1, s })
+        const long = hypot(tangent.x, tangent.z) || 1
+        const tx = (way * tangent.x) / long,
+          tz = (way * tangent.z) / long
+        this.each(p.x, p.z, 13, (i, dx, dz) => {
+          const out = dx * tx + dz * tz,
+            side = abs(dx * tz - dz * tx)
+          // Another line that runs closer by keeps its formation.
+          if (this.rail[i] < min(6, side - 0.5)) return
+          const across = smooth(10.5, 7.6, side)
+          const beyond = out - frontAt(side)
+          const height = this.heights[i]
+          // The next step of a wing is lower, and the grid is a metre wide.
+          const top = p.y + topAt(side + 0.7) - 0.05
+          if (beyond > -0.45) {
+            // The foot of the wall shows for three metres or more before the bank covers it.
+            const foot = top - 3.2 - 1.1 * max(0, beyond)
+            const reach = across * smooth(7, 3, beyond)
+            this.heights[i] = mix(height, min(height, foot), reach)
+          } else if (side > 3.4) {
+            const reach = across * smooth(-5.5, -2.2, beyond)
+            this.heights[i] = mix(height, min(height, top), reach)
+          }
+        })
+      }
     }
   }
   private levelSite(piece: Placement, trackY: Float32Array, rule: Uint8Array) {

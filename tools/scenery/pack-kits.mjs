@@ -12,7 +12,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import { squeeze } from '../squeeze.mjs'
 
 /** What a kit may weigh on the site, in KiB. */
-const LIMIT = { rock: 220, portal: 420, undergrowth: 160 }
+const LIMIT = { rock: 220, portal: 420, undergrowth: 160, abutment: 330, trestle: 90 }
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const target = join(root, 'public/scenery')

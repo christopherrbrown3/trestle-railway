@@ -63,7 +63,7 @@ The shipped Lichtensee, including the roughly 2,000 plants from `plantValley`, e
 
 On the same straight 210 m standard-gauge crossing 25 m above level ground, the arch generates 49,752 vertices (236.91/m) and steel generates 45,240 (215.43/m). This counts every instance and all close-up fittings, excluding the track common to both. Scaling the arch weight by that ratio gives 3.64, rounded up to 4. The distant steel silhouette keeps 20,800 vertices. Below 8 m, deck girders rest on concrete piers.
 
-At a rail height of 12 m on that crossing, the arch generates 49,752 vertices (236.91/m) and the timber trestle generates 71,171 (338.91/m), including every bolt and washer. Scaling the arch weight by that ratio gives 5.72, rounded up to 6. The distant timber structure keeps 45,827 vertices. Bents stand 4.6 m apart and stack in two tiers above 12 m.
+The timber trestle's deck is laid out in code (75.70/m), and the rest of it is Blender parts at three levels of detail ([kit.ts](../src/view/bridges/kit.ts)). Seen from afar, the crossing draws 178.70, 209.61, 287.97 and 314.03 vertices a metre at 8, 12, 18 and 25 m. The parts within 65 m of the camera add 43,384 to 75,988 more, however long the bridge is. Spread over the 1,333 m that a board can hold, that makes 345 a metre at 18 m. Scaling the arch weight by that ratio gives 5.82, rounded up to 6. At 25 m it is 6.24, a twentieth over the weight at most. Bents stand 4.6 m apart and stack in two tiers above 12 m.
 
 The weights are measured judgements. Change them together with the tests in `test/library-budget.test.ts`.
 

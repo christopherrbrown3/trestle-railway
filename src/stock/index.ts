@@ -15,7 +15,16 @@ import {
 import { GAUGES, type Gauge, type Point, STOCK, type Train, type Vehicle } from '../rail/types.ts'
 import { Bundle, bundle, Rigging } from './bundle.ts'
 import { AmericanCab, FIRELIT } from './cab.ts'
-import { dress, type Firelight, firelight, shadowRig, type Through, warpChassis } from './finish.ts'
+import {
+  dress,
+  type Firelight,
+  firelight,
+  SERIAL_STEP,
+  SERIALS,
+  shadowRig,
+  type Through,
+  warpChassis,
+} from './finish.ts'
 import { gltf } from './loader.ts'
 import { soft } from './soft.ts'
 import { SteamGear, type Warp, warpZ } from './steam.ts'
@@ -377,6 +386,8 @@ export class VehicleModel {
   private readonly flares = new Map<string, Sprite[]>()
   private readonly needle: Object3D | undefined
   private readonly passengers: Object3D[]
+  /** Which running number of its sheet a hopper wears. */
+  private readonly serial = { value: 0 }
   private glow?: SpriteMaterial
   private readonly release: () => void
   private readonly powered: boolean
@@ -595,7 +606,7 @@ export class VehicleModel {
       material.map ??= soft('halo')
     }
     if (pose || gaugeWarp || fire || through || worn || !map)
-      dress(material, { fire, gaugeWarp, through, pose, worn })
+      dress(material, { fire, gaugeWarp, through, pose, worn, serial: worn && this.serial })
   }
 
   /** Every copy of one finish this car has made, across its files and levels. */
@@ -750,8 +761,10 @@ export class VehicleModel {
     this.cab?.update(train, dt)
   }
 
-  /** Select a stable seating arrangement by carriage index. */
+  /** Select a stable seating arrangement by carriage index, and a hopper's running number. */
   setPassengers(index: number) {
+    // The first car behind the engine is the first of its number, 3001.
+    this.serial.value = ((index + SERIALS - 1) % SERIALS) * SERIAL_STEP
     for (const group of this.passengers) {
       group.visible = group.name === (index % 2 === 0 ? 'PassengersA' : 'PassengersB')
     }

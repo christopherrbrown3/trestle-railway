@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { clearings } from '../../world/field.ts'
 import type { VillagePlacement } from '../index.ts'
+import { bench } from '../props.ts'
 import type { Workshop } from '../workshop.ts'
 import { camphouse } from './camphouse.ts'
 import { chapel } from './chapel.ts'
@@ -27,9 +28,13 @@ const models = {
   camphouse: { pivot: ['HouseA', 'HouseB', 'HouseC'], standIn: camphouse },
   store: { pivot: 'Store', standIn: store },
   chapel: { pivot: 'Chapel', standIn: chapel },
+  // The seat on the depot's platform, by itself.
+  bench: { pivot: 'Seat', standIn: bench },
 } as const
 export type TownKind = keyof typeof models
-export const isTown = (p: VillagePlacement) => Object.hasOwn(models, p.kind)
+/** A bench is shared with other lands, whose own is drawn in code, so it is asked for by name. */
+export const isTown = (p: VillagePlacement, appalachian = false) =>
+  Object.hasOwn(models, p.kind) && (appalachian || p.kind !== 'bench')
 
 /** A part's name, where a copy stands, its turn, its share of the light and what its windows show. */
 type Copy = [name: string, x: number, y: number, z: number, yaw: number, shade: number, room: number]
@@ -127,8 +132,13 @@ export function assembleTown(scene: Group) {
     const { parts, places, lights = '{}' } = head.userData
     const [, , level] = head.name.split('_')
     const glows = JSON.parse(lights)
-    for (const [variant, copies] of Object.entries<Copy[]>(JSON.parse(places))) {
-      const mesh = new Mesh(assemble(head, JSON.parse(parts), copies), head.material)
+    const spans: Span[] = JSON.parse(parts)
+    const variants = Object.entries<Copy[]>(JSON.parse(places))
+    // The depot's bench also stands alone, turned about the middle of its feet.
+    if (head.parent?.name === 'Depot' && spans.some(([name]) => name === 'seat'))
+      variants.push(['Seat', [['seat', 0, 0, -0.135, 0, 1, 0]]])
+    for (const [variant, copies] of variants) {
+      const mesh = new Mesh(assemble(head, spans, copies), head.material)
       mesh.name = `${variant}_Satin${level ? `_${level}` : ''}`
       mesh.userData.lights = glows[variant]
       head.parent?.add(mesh)
@@ -224,6 +234,8 @@ const SIDING = [0xe0b26e, 0x9db18a, 0xeee3c6, 0x86a3ae, 0xb0584a, 0xc2ad8c].map(
 export const SIDINGS = SIDING.length
 /** White lead, a little different every time it was mixed. */
 const LEAD = [0xffffff, 0xf6f3e8, 0xeff2f0].map((c) => new Color(c))
+/** Oiled slats, over the brown the bench is painted in the file. */
+const SLATS = new Color(0xb9a58c)
 /** Houses this near each other never share a colour, and next-door ones never a roof, in metres. */
 const NEAR = { colour: 26, roof: 17 }
 
@@ -269,6 +281,9 @@ export const town: Kit = {
       b.spot(0, 0, 8.4, 10.4)
       b.spot(0, 5.7, 8.3, 3.4)
     },
+    bench(b: Workshop) {
+      b.spot(0, 0, 2.9, 1.2)
+    },
     chapel(b: Workshop) {
       b.spot(0, 0, 7.9, 11.4)
       b.spot(0, 6.6, 4, 5)
@@ -282,7 +297,9 @@ export const town: Kit = {
     const [own] =
       house !== undefined
         ? [SIDING[house.colour]]
-        : [p.kind === 'chapel' ? LEAD[seed % 3] : TRIM[seed % 4]]
+        : p.kind === 'bench'
+          ? [SLATS]
+          : [p.kind === 'chapel' ? LEAD[seed % 3] : TRIM[seed % 4]]
     return { paint: own.clone(), aspect: white }
   },
   variant: (p, pieces) => houses(pieces).get(p)?.roof ?? 0,

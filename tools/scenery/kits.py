@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import land
 
-KITS = ("rock", "portal", "undergrowth")
+KITS = ("rock", "portal", "undergrowth", "abutment", "trestle")
 
 
 def studio(path, target, away, height, span, size=(1600, 800)):

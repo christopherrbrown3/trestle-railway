@@ -36,20 +36,22 @@ The [trackside pieces](trackside/README.md) have their own scripts and notes.
 
 # Land kits
 
-Three kits dress the ground of Appalachian land. Each is a list of named models at up to three levels: `Fern`, `Fern_Mid` and `Fern_Far`. They carry no textures. The game shades rock and masonry with the ground's own maps and beds, so a ledge matches the hill it lies in. [Laurel Gap](../../docs/laurelgap.md#how-the-land-is-dressed) says where each one goes.
+Five kits dress the ground of Appalachian land. Each is a list of named models at up to three levels: `Fern`, `Fern_Mid` and `Fern_Far`. They carry no textures. The game shades rock and masonry with the ground's own maps and beds, so a ledge matches the hill it lies in. [Laurel Gap](../../docs/laurelgap.md#how-the-land-is-dressed) says where each one goes.
 
 | Kit | Source | What is in it | Ships as | Limit |
 | --- | --- | --- | ---: | ---: |
 | `rock` | [rock.py](rock.py) | six ledges, two fallen blocks, two boulders, two patches of rubble and two of cobble | 161 KiB | 220 KiB |
 | `portal` | [portal.py](portal.py) | the tunnel portal, stone by stone, with soot over the crown | 270 KiB | 420 KiB |
 | `undergrowth` | [undergrowth.py](undergrowth.py) | broomsedge, grass, seedhead, fern, bramble, leaves, sticks and loose ballast, blade by blade | 122 KiB | 160 KiB |
+| `abutment` | [abutment.py](abutment.py) | a bridge abutment with stepped wing walls, two lifts to go below it and a footing for a trestle bent | 299 KiB | 330 KiB |
+| `trestle` | [trestle.py](trestle.py) | the timbers, bolts and water barrel of a trestle, and a bumping post | 81 KiB | 90 KiB |
 
 A ledge is closed all round, and its ends are lit as if nothing stood beside them. Where a course stops, the end then shows as stone and not as a black hole.
 
 [land.py](land.py) holds what they share: repeatable random numbers, level reduction and the ambient light baked into the vertex colours. Each source file says what its vertex colours mean to the shader.
 
 ```sh
-blender --background --factory-startup --python-exit-code 1 --python tools/scenery/kits.py -- rock portal undergrowth
+blender --background --factory-startup --python-exit-code 1 --python tools/scenery/kits.py -- rock portal undergrowth abutment trestle
 node tools/scenery/pack-kits.mjs
 node --test test/kits.test.ts
 ```

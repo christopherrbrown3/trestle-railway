@@ -145,8 +145,10 @@ export type Scattering = {
   material: Material
   /** Metres along each side of a cell. */
   cell: number
-  /** The farthest reach of anything here. */
+  /** The farthest reach of anything here. It may be Infinity where `cells` are listed. */
   reach: number
+  /** The only cells that hold anything, for what stands in a few places and shows from anywhere. */
+  cells?: readonly (readonly [i: number, j: number])[]
   /** How far each level is good for, but the last. */
   near: number[]
   /** Room for this many of one model at each level. Extra ones fall back a level. */
@@ -364,63 +366,68 @@ export class Scatter extends LOD {
     const ring = this.rings[which]
     const far = span * zoom
     const out = this.shared.array as Float32Array
-    for (let j = floor((z - far) / size); j <= floor((z + far) / size); j++)
-      for (let i = floor((x - far) / size); i <= floor((x + far) / size); i++) {
-        // Skip cells whose nearest corner is out of reach before working them out.
-        const dx = max(i * size - x, x - (i + 1) * size, 0),
-          dz = max(j * size - z, z - (j + 1) * size, 0)
-        if (hypot(dx, dz) > far) continue
-        const key = `${i},${j}`
-        if (!ring.has(key)) {
-          if (height) {
-            // A hillside rises by about its width across a cell.
-            const cx = (i + 0.5) * size,
-              cz = (j + 0.5) * size
-            this.bounds.center.set(cx, height(cx, cz), cz)
-            this.bounds.radius = 1.6 * size + PACE + hypot(cx - x, cz - z) * TURN
-            if (!this.frustum.intersectsSphere(this.bounds)) {
-              this.spare.push([which, i, j])
-              continue
-            }
-          }
-          if (this.left <= 0) {
-            this.late = true
+    for (const [i, j] of this.style.cells ?? around(x, z, far, size)) {
+      // Skip cells whose nearest corner is out of reach before working them out.
+      const dx = max(i * size - x, x - (i + 1) * size, 0),
+        dz = max(j * size - z, z - (j + 1) * size, 0)
+      if (hypot(dx, dz) > far) continue
+      const key = `${i},${j}`
+      if (!ring.has(key)) {
+        if (height) {
+          // A hillside rises by about its width across a cell.
+          const cx = (i + 0.5) * size,
+            cz = (j + 0.5) * size
+          this.bounds.center.set(cx, height(cx, cz), cz)
+          this.bounds.radius = 1.6 * size + PACE + hypot(cx - x, cz - z) * TURN
+          if (!this.frustum.intersectsSphere(this.bounds)) {
+            this.spare.push([which, i, j])
             continue
           }
-          this.left--
-          this.cell(which, i, j)
         }
-        const cell = ring.get(key)
-        if (!cell) continue
-        const gap = cell.bounds.center.distanceTo(camera.position) - cell.bounds.radius
-        if (gap > far) continue
-        // A little more than the picture, to last the next few steps.
-        this.bounds.copy(cell.bounds)
-        this.bounds.radius += PACE + max(0, gap + 2 * cell.bounds.radius) * TURN
-        if (!this.frustum.intersectsSphere(this.bounds)) continue
-        const { values } = cell
-        for (let k = 0; k < values.length; k += STRIDE) {
-          const reach = values[k + 17] * zoom
-          const d = hypot(values[k + 12] - x, values[k + 13] - y, values[k + 14] - z)
-          if (d > reach) continue
-          this.bounds.center.set(values[k + 12], values[k + 13], values[k + 14])
-          this.bounds.radius = PACE + values[k + 21] + d * TURN
-          if (!this.frustum.intersectsSphere(this.bounds)) continue
-          const model = values[k + 16]
-          const levels = this.slots[model]
-          let level = 0
-          while (level < near.length && d > near[level] * zoom * values[k + 22]) level++
-          level = min(level, levels.length - 1)
-          while (level < levels.length && counts[model][level] >= (levels[level]?.room ?? 0)) level++
-          const slot = levels[level]
-          if (!slot) continue
-          const to = (slot.start + counts[model][level]++) * 16
-          for (let q = 0; q < 16; q++) out[to + q] = values[k + q]
-          const gone = clamp((d / reach - 0.8) / 0.2)
-          if (gone > 0) for (let q = 0; q < 3; q++) out[to + 12 + q] += values[k + 18 + q] * gone
+        if (this.left <= 0) {
+          this.late = true
+          continue
         }
+        this.left--
+        this.cell(which, i, j)
       }
+      const cell = ring.get(key)
+      if (!cell) continue
+      const gap = cell.bounds.center.distanceTo(camera.position) - cell.bounds.radius
+      if (gap > far) continue
+      // A little more than the picture, to last the next few steps.
+      this.bounds.copy(cell.bounds)
+      this.bounds.radius += PACE + max(0, gap + 2 * cell.bounds.radius) * TURN
+      if (!this.frustum.intersectsSphere(this.bounds)) continue
+      const { values } = cell
+      for (let k = 0; k < values.length; k += STRIDE) {
+        const reach = values[k + 17] * zoom
+        const d = hypot(values[k + 12] - x, values[k + 13] - y, values[k + 14] - z)
+        if (d > reach) continue
+        this.bounds.center.set(values[k + 12], values[k + 13], values[k + 14])
+        this.bounds.radius = PACE + values[k + 21] + d * TURN
+        if (!this.frustum.intersectsSphere(this.bounds)) continue
+        const model = values[k + 16]
+        const levels = this.slots[model]
+        let level = 0
+        while (level < near.length && d > near[level] * zoom * values[k + 22]) level++
+        level = min(level, levels.length - 1)
+        while (level < levels.length && counts[model][level] >= (levels[level]?.room ?? 0)) level++
+        const slot = levels[level]
+        if (!slot) continue
+        const to = (slot.start + counts[model][level]++) * 16
+        for (let q = 0; q < 16; q++) out[to + q] = values[k + q]
+        const gone = clamp((d / reach - 0.8) / 0.2)
+        if (gone > 0) for (let q = 0; q < 3; q++) out[to + 12 + q] += values[k + 18 + q] * gone
+      }
+    }
   }
+}
+
+/** The cells within `far` metres of a spot each way. */
+function* around(x: number, z: number, far: number, size: number) {
+  for (let j = floor((z - far) / size); j <= floor((z + far) / size); j++)
+    for (let i = floor((x - far) / size); i <= floor((x + far) / size); i++) yield [i, j] as const
 }
 
 /** One level of a model as a mesh of its own, for what has to know its shape without drawing it. */
