@@ -16,6 +16,7 @@ import { GAUGES, STOCK, type Vehicle } from '../src/rail/types.ts'
 import { villageFootprints } from '../src/village/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
+import { legible } from '../tools/squeeze.mjs'
 import { RIG, rigNodes } from './fixtures/rig.ts'
 
 // The asset ledger promises local files with real formats inside bounded budgets.
@@ -99,7 +100,7 @@ type GlbJson = {
   buffers?: {
     uri?: string
     byteLength?: number
-    extensions?: { EXT_meshopt_compression?: { fallback?: boolean } }
+    extensions?: { KHR_meshopt_compression?: { fallback?: boolean } }
   }[]
   images?: { uri?: string; bufferView?: number }[]
 }
@@ -231,14 +232,14 @@ test('the packed tipple fits its footprint and keeps the standard siding clear a
     const raw = glbJson(bytes)
     assert.equal(raw.asset?.version, '2.0')
     assert.deepEqual(raw.extensionsRequired?.sort(), [
-      'EXT_meshopt_compression',
       'KHR_mesh_quantization',
+      'KHR_meshopt_compression',
       'KHR_texture_basisu',
     ])
     assert.ok(raw.buffers?.every((b) => !b.uri))
     assert.equal(raw.images?.length, 1)
     assert.ok(raw.images?.every((image) => !image.uri && image.bufferView !== undefined))
-    const root = (await io.readBinary(bytes)).getRoot()
+    const root = (await io.readBinary(legible(bytes))).getRoot()
     const detail = file.endsWith('-detail.glb')
     const levels = detail ? (['Full'] as const) : (['Mid', 'Far'] as const)
     const [pivot] = root.getDefaultScene()?.listChildren() ?? []
@@ -362,7 +363,7 @@ test('stock models are embedded glTF 2.0 binaries with the pivots the renderer p
       // The packing of section 2.7.5 declares an uncompressed fallback buffer beside
       // the meshopt data. Its bytes are not in the file, so only the file's own
       // buffers are bounded by the file.
-      if (buffer.extensions?.EXT_meshopt_compression?.fallback) continue
+      if (buffer.extensions?.KHR_meshopt_compression?.fallback) continue
       assert.ok(
         (buffer.byteLength ?? 0) <= bytes.length,
         `${path} declares a buffer larger than the file`,
@@ -389,8 +390,8 @@ test('the woods ship as a base file for every device and a detail file, whole an
     const bytes = read(`public/woodland/${name}`)
     const json = glbJson(bytes)
     assert.deepEqual(json.extensionsRequired?.sort(), [
-      'EXT_meshopt_compression',
       'KHR_mesh_quantization',
+      'KHR_meshopt_compression',
       'KHR_texture_basisu',
     ])
     assert.ok(json.buffers?.every((buffer) => buffer.uri === undefined))

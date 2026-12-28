@@ -86,6 +86,8 @@ test('only packed files bring in the decoders', () => {
   }
   assert.equal(packed(bytes('village/tipple.glb')), true)
   assert.equal(packed('{"asset":{"version":"2.0"},"extensionsUsed":["KHR_texture_basisu"]}'), true)
+  for (const name of ['EXT_meshopt_compression', 'KHR_meshopt_compression'])
+    assert.equal(packed(`{"asset":{"version":"2.0"},"extensionsUsed":["${name}"]}`), true, name)
   assert.equal(packed('{"asset":{"version":"2.0"}}'), false)
   assert.equal(packed(new ArrayBuffer(8)), false)
 })

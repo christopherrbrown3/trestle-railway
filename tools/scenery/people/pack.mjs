@@ -15,6 +15,7 @@ import { prune, reorder } from '@gltf-transform/functions'
 import { encodeToKTX2 } from 'ktx2-encoder'
 import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
+import { squeeze } from '../../squeeze.mjs'
 
 /** What six people may weigh on the site, in KiB. */
 const LIMIT = 560
@@ -89,7 +90,7 @@ doc
   .createExtension(EXTMeshoptCompression)
   .setRequired(true)
   .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
-const packed = Buffer.from(await io.writeBinary(doc))
+const packed = squeeze(await io.writeBinary(doc))
 assert.ok(packed.length <= LIMIT * 1024, `people.glb is ${packed.length} bytes`)
 await writeFile(join(root, 'public/village/people.glb'), packed)
 for (const [name, triangles] of rows) console.log(`${name.padEnd(16)} ${triangles}`)

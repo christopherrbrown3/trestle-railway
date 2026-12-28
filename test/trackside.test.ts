@@ -4,8 +4,8 @@ import { type TestContext, test } from 'node:test'
 import { NodeIO, type Root } from '@gltf-transform/core'
 import {
   EXTMeshoptCompression,
-  EXTTextureWebP,
   KHRMeshQuantization,
+  KHRTextureBasisu,
 } from '@gltf-transform/extensions'
 import { MeshoptDecoder } from 'meshoptimizer'
 import {
@@ -36,6 +36,7 @@ import { createVillage, type VillagePlacement, villageFootprints } from '../src/
 import { clearings, Field, surfaceY } from '../src/world/field.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
+import { legible } from '../tools/squeeze.mjs'
 
 const kinds = ['tank', 'signal', 'mailcart', 'crossbuck'] as const satisfies TracksideKind[]
 const pivots = { tank: 'Tank', signal: 'Signal', mailcart: 'Mailcart', crossbuck: 'Crossbuck' }
@@ -62,10 +63,10 @@ type Shape = { points: Vector3[]; codes: number[]; faces: [number, number, numbe
 const packed = (async () => {
   await MeshoptDecoder.ready
   const io = new NodeIO()
-    .registerExtensions([EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization])
+    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
     .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
   const roots = {} as Record<(typeof files)[number], Root>
-  for (const name of files) roots[name] = (await io.readBinary(read(name))).getRoot()
+  for (const name of files) roots[name] = (await io.readBinary(legible(read(name)))).getRoot()
   const shapes = {} as Record<TracksideKind, Record<Level, Shape>>
   for (const kind of kinds) {
     const blank = (): Shape => ({ points: [], codes: [], faces: [] })
@@ -111,9 +112,9 @@ test('the packed pair holds every piece at three levels with half-size maps in t
     total += bytes.length
     const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
     assert.deepEqual([...json.extensionsRequired].sort(), [
-      'EXT_meshopt_compression',
-      'EXT_texture_webp',
       'KHR_mesh_quantization',
+      'KHR_meshopt_compression',
+      'KHR_texture_basisu',
     ])
     for (const part of [...json.buffers, ...json.images]) assert.equal(part.uri, undefined)
     const detail = name === 'trackside-detail'
@@ -142,9 +143,13 @@ test('the packed pair holds every piece at three levels with half-size maps in t
     assert.deepEqual(marks.sort(), ['Signal/SignalLower', 'Signal/SignalUpper', 'Tank/TankLamp'])
     const sizes: Record<string, number> = {}
     for (const map of roots[name].listTextures()) {
-      assert.equal(map.getMimeType(), 'image/webp')
-      const [size, tall] = map.getSize() ?? [0, 0]
-      assert.equal(tall, size)
+      assert.equal(map.getMimeType(), 'image/ktx2')
+      const image = map.getImage()
+      assert.ok(image)
+      const ktx = new DataView(image.buffer, image.byteOffset, image.byteLength)
+      const size = ktx.getUint32(20, true)
+      assert.equal(ktx.getUint32(24, true), size)
+      assert.equal(ktx.getUint32(40, true), Math.log2(size) + 1, 'a full mip chain')
       sizes[map.getName()] = size
     }
     assert.deepEqual(
@@ -155,7 +160,7 @@ test('the packed pair holds every piece at three levels with half-size maps in t
     )
     t.diagnostic(`${name}.glb ${bytes.length} bytes`)
   }
-  assert.ok(total <= 2.2 * 1024 * 1024, `${total} bytes`)
+  assert.ok(total <= 3.75 * 1024 * 1024, `${total} bytes`)
 })
 
 test('every level fits its editor footprint, its triangle budget and the measured piece cost', async (t) => {
@@ -339,13 +344,13 @@ test('the cart rests on the depot platform and the big pieces grade a level site
   }
 })
 
-// Real packed geometry with one observable texture for each map, as Node decodes no images.
+// Real packed geometry with one observable texture for each map, as Node has no transcoder.
 async function parse(name: (typeof files)[number]) {
   const bytes = read(name)
   const loader = new GLTFLoader().setMeshoptDecoder(LoaderDecoder)
   const maps = new Map<number, Texture>()
   loader.register(() => ({
-    name: 'EXT_texture_webp',
+    name: 'KHR_texture_basisu',
     loadTexture: async (index: number) => {
       const map = maps.get(index) ?? new Texture()
       maps.set(index, map)

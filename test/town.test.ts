@@ -58,9 +58,9 @@ test('the pair of files holds one sheet, one material and every part of a buildi
   const base = readFileSync(url('town'))
   const json = JSON.parse(base.toString('utf8', 20, 20 + base.readUInt32LE(12)))
   assert.deepEqual([...json.extensionsRequired].sort(), [
-    'EXT_meshopt_compression',
     'EXT_texture_webp',
     'KHR_mesh_quantization',
+    'KHR_meshopt_compression',
   ])
   assert.equal(json.materials.length, 1)
   assert.equal(json.images.length, 3)
@@ -268,6 +268,32 @@ test('the lamps and lit windows of a modelled depot light what stands round them
     near(face.dot(along), 0)
     assert.ok(at.clone().sub(centre).dot(face) > 0, 'a window lights the yard, not its room')
   }
+  lamps.dispose()
+  v.dispose()
+})
+
+test('a depot that lands after the table opened says so, and its lamps are there to gather', async (t) => {
+  const loader = loaderFor(t)
+  const load = loader.loadAsync
+  let land = () => {}
+  const held = new Promise<void>((resolve) => {
+    land = resolve
+  })
+  loader.loadAsync = async (url: string) => {
+    await held
+    return load.call(loader, url)
+  }
+  const v = createVillage([{ kind: 'depot', x: 0, y: 5, z: 0 }], false, loader, 20)
+  await v.ready
+  assert.equal(v.whole, false)
+  const lamps = new Lamplight()
+  lamps.gather(v.root)
+  assert.equal(lamps.still.length, 9, 'the bulbs of the outline')
+  land()
+  await v.arrived
+  assert.equal(v.whole, true)
+  lamps.gather(v.root)
+  assert.ok(lamps.still.length > 20, `${lamps.still.length} lamps`)
   lamps.dispose()
   v.dispose()
 })

@@ -9,7 +9,7 @@ import { expect, frames, test } from './fixture.ts'
 // files go through the app's own decoders, shaders and level choice here.
 
 type Sized = { width: number }
-type Copy = { name: string; count: number; width: number }
+type Copy = { name: string; count: number; width: number; compressed: boolean }
 /** Every trackside mesh the last picture drew. */
 const drawn = (page: Page) =>
   page.evaluate(() => {
@@ -18,11 +18,15 @@ const drawn = (page: Page) =>
     return list
       .filter((m) => m.visible)
       .map((m): Copy => {
-        const sheet = (m.material as MeshStandardMaterial).map as unknown as { image: Sized }
+        const sheet = (m.material as MeshStandardMaterial).map as unknown as {
+          isCompressedTexture?: boolean
+          image: Sized
+        }
         return {
           name: m.name,
           count: m.count,
           width: sheet.image.width,
+          compressed: sheet.isCompressedTexture === true,
         }
       })
   })
@@ -142,7 +146,7 @@ test('place a water tank, signal, crossing sign and mail cart beside an Appalach
     'Signal_Satin',
     'Tank_Satin',
   ])
-  for (const copy of far) expect(copy).toMatchObject({ count: 1, width: 1024 })
+  for (const copy of far) expect(copy).toMatchObject({ count: 1, width: 1024, compressed: true })
   expect(requests).toEqual({ trackside: 1, 'trackside-detail': 0 })
   expect(complaints).toEqual([])
   expect(errors).toEqual([])
@@ -178,7 +182,7 @@ test('a camera beside the water tank gets its close detail at Fine, once', async
   }, tank)
   await expect
     .poll(() => drawn(page), { timeout: 120_000 })
-    .toEqual([{ name: 'Tank_Satin_full', count: 1, width: 2048 }])
+    .toEqual([{ name: 'Tank_Satin_full', count: 1, width: 2048, compressed: true }])
   expect(requests).toEqual({ trackside: 1, 'trackside-detail': 1 })
   expect(complaints).toEqual([])
   expect(errors).toEqual([])

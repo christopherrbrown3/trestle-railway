@@ -24,7 +24,7 @@ Units are prototype metres, Y is up and +Z faces the line. Each piece stands on 
 
 ## One sheet, one material
 
-[trims.py](trims.py) paints a 2048 px sheet for all four pieces with [brush.py](brush.py): colour, relief and roughness from the same strokes, in real units. [joinery.py](joinery.py) cuts every board, pipe and plate from its strip, so grain runs along a beam and rust runs down a wall. Oswald letters are filled from their outlines in Blender. `Color` keeps the full size. `Relief` and `Surface` (roughness in green) are half of that, and the base file has every map at half size again. The packer stores them as WebP.
+[trims.py](trims.py) paints a 2048 px sheet for all four pieces with [brush.py](brush.py): colour, relief and roughness from the same strokes, in real units. [joinery.py](joinery.py) cuts every board, pipe and plate from its strip, so grain runs along a beam and rust runs down a wall. Oswald letters are filled from their outlines in Blender. `Color` keeps the full size. `Relief` and `Surface` (roughness in green) are half of that, and the base file has every map at half size again.
 
 One material, `Satin`, covers everything, so each piece is one draw and all four share one shader program. Vertex colour carries what the maps cannot. The top two bits of its 8-bit alpha say what a surface is:
 

@@ -14,6 +14,7 @@ import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@glt
 import { mergeDocuments, prune, reorder, unpartition } from '@gltf-transform/functions'
 import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
+import { squeeze } from '../../squeeze.mjs'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const workshop = join(root, 'output/scenery/town')
@@ -151,7 +152,7 @@ async function finish(doc, name) {
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
     .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
-  const bytes = await io.writeBinary(doc)
+  const bytes = squeeze(await io.writeBinary(doc))
   await writeFile(join(root, 'public/village', name), bytes)
   console.log(name, bytes.length, createHash('sha256').update(bytes).digest('hex'))
   return bytes.length
