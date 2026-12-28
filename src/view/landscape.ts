@@ -1200,7 +1200,8 @@ function river(maps: Maps) {
 }
 
 /** `size` scales the white water a small stone raises. */
-type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number }[]
+/** `wets`: its own material darkens it where it is wet, so it needs no skin for that. */
+type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number; wets?: boolean }[]
 /**
  * White water reaches this far beside and upstream of an obstacle, its wake stretches this
  * many times longer downstream, scour darkens the pool this close to the base, and the mask
@@ -1464,7 +1465,7 @@ function waterline(objects: Object3D[], field: Field, level = 0) {
           const normal = v()
             .crossVectors(tri[1].clone().sub(tri[0]), tri[2].clone().sub(tri[0]))
             .normalize()
-          found.push({ a: ends[0], b: ends[1], normal })
+          found.push({ a: ends[0], b: ends[1], normal, wets: o.userData.wets })
         }
       }
     })
@@ -1480,8 +1481,8 @@ function waterline(objects: Object3D[], field: Field, level = 0) {
 function wetBand(lines: Waterline) {
   const xyz: number[] = []
   const indices: number[] = []
-  for (const { a, b, normal } of lines) {
-    if (abs(normal.y) > 0.75) continue
+  for (const { a, b, normal, wets } of lines) {
+    if (wets || abs(normal.y) > 0.75) continue
     const up = v(0, 1, 0).addScaledVector(normal, -normal.y).normalize()
     for (const side of [1, -1]) {
       const base = xyz.length / 3
