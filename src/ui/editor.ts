@@ -1707,6 +1707,7 @@ export class Editor {
           this.aimed = true
           this.showGroup(false)
         } else strip.scrollLeft = this.shelfOffset
+        shelfEdges(strip)
         strip.onscroll = () => {
           shelfEdges(strip)
           this.markGroup(strip)

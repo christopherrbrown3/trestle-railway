@@ -521,21 +521,27 @@ for (const width of [390, 540])
       const view = await eye(page)
       await finger(page, crown, [-60, 45])
       await idle(page)
-      await expect.poll(async () => (await pieces(page))[0].x).toBeLessThan(before.x - 1)
-      expect((await pieces(page))[0].z).toBeGreaterThan(before.z + 1)
+      const moved = async () => {
+        const [{ x, z }] = await pieces(page)
+        return Math.hypot(x - before.x, z - before.z)
+      }
+      await expect.poll(moved).toBeGreaterThan(3)
       expect(await eye(page)).toEqual(view)
-      await frames(page, 4)
-      // The tree went where the finger did.
-      const after = await outline(page)
-      expect(Math.abs((after.left + after.right) / 2 - crown[0] + 60)).toBeLessThan(8)
+      // The foot of the tree went where the finger did. A portrait view turns the board, so this
+      // is measured on the screen.
+      const foot = async ({ x, z }: Piece) => at(page, x, 0, z)
+      const [fx, fy] = await foot(before)
+      const [tx, ty] = await foot((await pieces(page))[0])
+      expect(Math.abs(tx - fx + 60)).toBeLessThan(3)
+      expect(Math.abs(ty - fy - 45)).toBeLessThan(3)
       await page.getByRole('button', { name: 'Undo' }).click()
       await idle(page)
-      await expect.poll(async () => (await pieces(page))[0]).toMatchObject({ x: before.x })
+      await expect.poll(moved).toBeLessThan(0.01)
 
       // Open ground still moves the view, and leaves the tree alone.
       await finger(page, [40, 330], [50, 40])
       await expect.poll(() => eye(page)).not.toEqual(view)
-      expect((await pieces(page))[0]).toMatchObject({ x: before.x, z: before.z })
+      expect(await moved()).toBeLessThan(0.01)
       expect(errors).toEqual([])
     })
 
@@ -587,19 +593,28 @@ for (const width of [390, 540])
       // The arrows walk the shelf from one end to the other, and leave when there is no more.
       const left = page.locator('.ed-more-left')
       const right = page.locator('.ed-more-right')
-      const walk = async (arrow: typeof left) => {
-        for (let i = 0; i < 16 && (await arrow.isVisible()); i++) {
-          const was = await shelf.evaluate((s) => s.scrollLeft)
+      // Without the slide each tap lands at once, however slowly the page is drawn.
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const walk = async (arrow: typeof left, way: -1 | 1) => {
+        /** Pixels still to go this way. */
+        const rest = () =>
+          shelf.evaluate(
+            (s, way) => (way < 0 ? s.scrollLeft : s.scrollWidth - s.clientWidth - s.scrollLeft),
+            way,
+          )
+        await expect(arrow).toBeVisible()
+        for (let i = 0; i < 16; i++) {
+          const was = await rest()
+          if (was <= 1) break
           await arrow.tap()
-          await expect.poll(() => shelf.evaluate((s) => s.scrollLeft)).not.toBe(was)
-          await page.waitForTimeout(500)
+          await expect.poll(rest).toBeLessThan(was)
         }
         await expect(arrow).toBeHidden()
       }
-      await walk(left)
+      await walk(left, -1)
       await expect(lit).toHaveText('Trees')
       await expect(right).toBeVisible()
-      await walk(right)
+      await walk(right, 1)
       await expect(lit).toHaveText('Details')
       expect(errors).toEqual([])
     })
