@@ -30,6 +30,7 @@ const budget: Record<TownKind, Record<Level, number>> = {
   camphouse: { Full: 42_000, Mid: 7_600, Far: 2_300 },
   store: { Full: 62_000, Mid: 12_500, Far: 3_900 },
   chapel: { Full: 60_000, Mid: 11_500, Far: 3_500 },
+  bench: { Full: 1_500, Mid: 400, Far: 150 },
 }
 const near = (a: number, b: number, epsilon = 0.002) =>
   assert.ok(Math.abs(a - b) < epsilon, `${a} should be within ${epsilon} of ${b}`)
@@ -241,8 +242,25 @@ test('the packed buildings set their share of a layout, a house by its dearest v
       const count = (level: Level) => mesh(base, name, level).geometry.getAttribute('position').count
       return count('Mid') + count('Far')
     })
-    assert.equal(PIECE_COST[kind], Math.max(...costs) / 54000, `${kind} ${costs}`)
+    const share = Math.max(...costs) / 54000
+    // A bench weighs what the one in code does on other land, to a thousandth of a station.
+    if (kind === 'bench') near(PIECE_COST.bench ?? 0, share, 0.001)
+    else assert.equal(PIECE_COST[kind], share, `${kind} ${costs}`)
   }
+})
+
+test('a bench in Appalachia is the seat of the depot, and stays the coded one elsewhere', async (t) => {
+  const spot = [{ kind: 'bench', x: 5, y: 1, z: -3, yaw: 0.4, seed: 2 }] as const
+  const here = createVillage([...spot], false, loaderFor(t), undefined, true)
+  await here.ready
+  const lod = here.root.getObjectByName('Town')
+  assert.ok(lod instanceof LOD)
+  assert.ok(lod.children.some((m) => m.name.startsWith('Seat_Satin')))
+  const asked: string[] = []
+  const away = createVillage([...spot], false, loaderFor(t, asked))
+  await away.ready
+  assert.equal(away.root.getObjectByName('Town'), undefined)
+  assert.deepEqual(asked, [])
 })
 
 test('the lamps and lit windows of a modelled depot light what stands round them', async (t) => {

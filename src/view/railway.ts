@@ -27,6 +27,7 @@ import { createVillage, type VillageKind, villageFootprints } from '../village/i
 import { Field, plantValley, surfaceY } from '../world/field.ts'
 import { clamp, max, mix, smooth } from '../world/math.ts'
 import type { Layout } from '../world/types.ts'
+import { fitParts } from './bridges/kit.ts'
 import type { Film, Quality } from './camera-film.ts'
 import { Cameras, type Target, type View } from './cameras.ts'
 import { Dressing } from './dressing.ts'
@@ -106,6 +107,8 @@ class Table {
   readonly root = new Group()
   readonly earth: ReturnType<typeof topography>
   readonly dressing?: Dressing
+  /** The modelled parts of the bridges, which belong to the earth they stand on. */
+  readonly bridgework: ReturnType<typeof fitParts>
   readonly rails: Group
   readonly alignment: string
   readonly weather: Weather
@@ -128,12 +131,16 @@ class Table {
     if (previous && this.field.heights === previous.field.heights) {
       this.earth = previous.earth
       this.dressing = previous.dressing
+      this.bridgework = previous.bridgework
     } else {
       this.earth = topography(this.field, maps)
       const appalachian = layout.land === 'appalachian'
       const ground = appalachian ? this.earth.surface.material : undefined
       const built = structures(this.field, this.graph, maps, ground)
       this.earth.group.add(built)
+      this.bridgework = fitParts(built, maps)
+      // `load` reports a failure. A table dropped before then must not.
+      this.bridgework.ready.catch(() => {})
       if (appalachian) this.dressing = new Dressing(this.field, this.graph, this.earth, built, maps)
       else grass(this.field, this.earth.group)
       this.root.add(this.earth.group)
@@ -195,6 +202,7 @@ class Table {
     const ready = await Promise.allSettled([
       this.village.ready,
       this.dressing?.ready,
+      this.bridgework.ready,
       this.woods.ready,
       ...requests.flat(),
     ])
@@ -366,7 +374,7 @@ export class Railway {
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
       this.sky.setLand(layout.land, candidate.field)
-      this.sky.sun.shadow.camera.layers[layout.land === 'appalachian' ? 'enable' : 'disable'](SHADOWS)
+      this.sky.sun.shadow.camera.layers.enable(SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
         const { village } = candidate
@@ -597,6 +605,7 @@ export class Railway {
     const { quality } = this.film
     const small = quality === 'economy' || (quality === 'auto' && phoneLike())
     this.table.dressing?.frame(this.seconds, lines, small ? 0.6 : 1)
+    for (const set of this.table.bridgework.sets) set.detail = small ? 0.6 : 1
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
