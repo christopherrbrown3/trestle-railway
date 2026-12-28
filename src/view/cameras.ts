@@ -16,6 +16,11 @@ export const viewNames = {
   macro: 'Close-up',
 }
 export type Target = { train: Train; pose: VehiclePose; eye: Vector3; tail?: VehiclePose }
+/** The overview's field of view, in degrees. */
+const LENS = 46
+/** How the overview looks at Appalachian land on a wide screen: radians, a share of the
+ * board's width aside to centre its near corner, and metres up. */
+export const VISTA = { bearing: 0.4, elevation: 0.39, aside: -0.028, aim: 0 }
 type Trackside = { position: Vector3; last: number; passed: boolean }
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
@@ -77,6 +82,32 @@ export class Cameras {
       along = vertical ? width : depth
     return max((span / max(0.26, this.camera.aspect)) * (vertical ? 1.47 : 1.4), along * 1.56)
   }
+  /**
+   * The distance at which the whole board just fits a lens looking the way `bearing` and
+   * `elevation` say: the lip of its fascia, and the land as it has been shaped, with a tree on it.
+   */
+  private whole({ layout: { width, depth }, heights, stride, floor }: Field) {
+    const back = look(this.bearing, this.elevation, 1)
+    const right = Y.clone().cross(back).normalize()
+    const up = back.clone().cross(right)
+    const high = Math.tan((LENS * PI) / 360) * 0.94
+    const wide = high * this.camera.aspect
+    const { x: cx, y: cy, z: cz } = this.focusAt
+    let far = 0
+    const hold = (px: number, py: number, pz: number) => {
+      const x = px - cx,
+        y = py - cy,
+        z = pz - cz
+      const aside = abs(x * right.x + y * right.y + z * right.z) / wide
+      const above = abs(x * up.x + y * up.y + z * up.z) / high
+      far = max(far, x * back.x + y * back.y + z * back.z + max(aside, above))
+    }
+    for (const x of [-width / 2, width / 2])
+      for (const z of [-depth / 2, depth / 2]) hold(x, min(-20, floor), z)
+    for (let i = 0; i < heights.length; i++)
+      hold((i % stride) - width / 2, heights[i] + 20, Math.floor(i / stride) - depth / 2)
+    return far
+  }
   private fitBoard(field: Field, build: boolean) {
     const { aspect } = this.camera
     this.fit = { aspect, build }
@@ -84,6 +115,14 @@ export class Cameras {
     this.elevation = build ? 1.46 : 1.02
     this.distance = this.frame(field) * (build ? 0.98 : 1)
     this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
+    // Appalachian land is seen as its makers would photograph it: low enough for the sun to show
+    // the face of the viaduct, and for the ridges to stand behind the board.
+    if (!build && aspect >= 0.87 && field.layout.land === 'appalachian') {
+      this.bearing = VISTA.bearing
+      this.elevation = VISTA.elevation
+      this.focusAt.set(field.layout.width * VISTA.aside, VISTA.aim, 0)
+      this.distance = this.whole(field)
+    }
   }
   reset(field: Field, hasTrain: boolean) {
     this.initialized = false
@@ -282,7 +321,7 @@ export class Cameras {
       this.aim.copy(center)
       this.wanted.copy(center).add(look(this.bearing, this.elevation, this.distance))
       this.wanted.y = max(this.wanted.y, field.at(this.wanted.x, this.wanted.z) + 0.92)
-      this.fov = view === 'macro' ? 32 + portrait * 21 : 46
+      this.fov = view === 'macro' ? 32 + portrait * 21 : LENS
       near = clamp(this.distance * 0.0027, 0.065, 2)
     }
     if (this.transition > 0) {
