@@ -408,7 +408,8 @@ function hollowGround(maps: Maps, seed: number) {
     #ifdef LAID
      // Close by, the grain of the stone. Litter and moss settle where the ledge shelters them,
      // toward the back of the bench and never on its lip.
-     float grit4=dot(stonework(faces,p*5.3,level+8.57),${LUMA})/.073;
+     float grit4=1.12, grained=1.-smoothstep(.08,.16,foot);
+     if(grained>0.) grit4=mix(1.12,dot(stonework(faces,p*5.3,level+8.57),${LUMA})/.073,grained);
      stoneWeight=1.-smoothstep(.34,.72,vColor.g+(scrub.g-.55)*.8+(ragged-.55)*.7+(grit4-1.)*.25);
     #endif
     // Rock costs work only where rock shows, which on a forested board is a small share of it. The
