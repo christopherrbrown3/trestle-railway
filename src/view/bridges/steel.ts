@@ -1,14 +1,23 @@
 import { Color, DoubleSide, Float32BufferAttribute, Group, LOD, Mesh, type Vector3 } from 'three'
 import { EPS } from '../../rail/geometry.ts'
+import { bearingAt, frontAt } from '../../world/abutment.ts'
 import type { Field } from '../../world/field.ts'
 import { clamp, max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
 import { addMesh, at, type Frame, material, Surface, v, Y } from '../parts.ts'
+import { basis, type Parts } from './kit.ts'
 
 type Guide = ReturnType<typeof roadbed>
 type Span = { a: number; b: number; tall: boolean }
-type Kit = { main: Plates; close: Plates; field: Field; rng: () => number }
+type Kit = {
+  main: Plates
+  close: Plates
+  /** Concrete under the ends, kept apart where sandstone takes its place. */
+  ends: Plates
+  field: Field
+  rng: () => number
+}
 const sides = [-1, 1]
 const offset = (p: Vector3, axis: Vector3, d: number) => p.clone().addScaledVector(axis, d)
 const along = (t: Frame) => v().crossVectors(Y, t.side)
@@ -377,6 +386,7 @@ function bearing({ main, field }: Kit, t: Frame, towerEnd: number) {
 }
 
 function pier(kit: Kit, t: Frame, abutment: boolean) {
+  if (abutment) kit = { ...kit, main: kit.ends }
   const top = at(t, 0, seat - 0.12)
   const width = abutment ? 2.25 : 1.35,
     depth = 2 * girder(kit.field) + 1.36
@@ -565,8 +575,34 @@ function tower(kit: Kit, a: Frame, b: Frame) {
   }
 }
 
-export function steelBridges(root: Group, guides: Guide[], field: Field, maps: Maps) {
-  const kit: Kit = { main: new Plates(), close: new Plates(), field, rng: random(field.layout.seed) }
+/** How deep the modelled abutment goes, how much each lift adds, and where it meets the ground. */
+const ABUTMENT = { base: 6.3, lift: 3 }
+const FEET = [-7.3, -5.6, -3.8, 0, 3.8, 5.6, 7.3].map((side) => [side, frontAt(side) + 0.3])
+/** Sandstone under the end of a bridge, looking out along it, with as many lifts as the bank asks. */
+function abutment(parts: Parts, t: Frame, field: Field) {
+  const x = along(t)
+  const turn = basis(t.side.clone().negate(), Y, x)
+  parts.put('abutment', 'Abutment', t.origin, turn)
+  const low = min(
+    ...FEET.map(([side, out]) => {
+      const p = offset(offset(t.origin, t.side, side), x, out)
+      return field.at(p.x, p.z)
+    }),
+  )
+  const n = clamp(Math.ceil((t.origin.y - low + 0.5 - ABUTMENT.base) / ABUTMENT.lift), 0, 40)
+  for (let i = 0; i < n; i++)
+    parts.put(
+      'abutment',
+      i % 2 ? 'LiftB' : 'LiftA',
+      offset(t.origin, Y, -ABUTMENT.base - i * ABUTMENT.lift),
+      turn,
+    )
+}
+
+export function steelBridges(root: Group, guides: Guide[], field: Field, maps: Maps, parts?: Parts) {
+  const main = new Plates()
+  const ends = parts ? new Plates() : main
+  const kit: Kit = { main, close: new Plates(), ends, field, rng: random(field.layout.seed) }
   const mat = finish(maps)
   // Batch the load-bearing silhouette across the layout. Batten plates,
   // gussets and flange returns drop out by section, not by whole bridge.
@@ -586,7 +622,7 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
     kit.close = new Plates()
   }
   for (const guide of guides) {
-    const inset = min(2.45, guide.length * 0.18)
+    const inset = bearingAt(guide.length)
     let previousTower = false,
       start = 0
     for (const span of spans(guide, field)) {
@@ -605,7 +641,16 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
     const end = guide.sample(guide.length - inset)
     pier(kit, end, true)
     bearing(kit, end, 0)
+    if (parts)
+      for (const t of [guide.sample(inset), guide.sample(guide.length - inset, -1)])
+        abutment(parts, t, field)
     detail()
   }
   addMesh(root, kit.main.geometry(), mat).name = 'Steel trestles'
+  if (!parts) return
+  const concrete = new Group()
+  concrete.name = 'Concrete abutments'
+  addMesh(concrete, ends.geometry(), finish(maps))
+  root.add(concrete)
+  parts.concrete = concrete
 }

@@ -164,7 +164,7 @@ export function createVillage(
       trackside.push(p)
       continue
     }
-    if (loader && isTown(p)) {
+    if (loader && isTown(p, batchShadows)) {
       buildings.push(p)
       continue
     }

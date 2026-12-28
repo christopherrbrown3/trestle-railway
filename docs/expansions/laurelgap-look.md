@@ -301,7 +301,7 @@ K1 wrote that generator, and on Laurel Gap the owner turned its trees down. On 2
 | `crossbuck` | Procedural (K4) | Crossed boards with generic lettering in the prints atlas on a post | Under 0.011 station equivalents |
 | `mailcart` | Procedural (K4) | Today's luggage cart with spoked wheels already reaches the bar at 4 m (`station-close.jpg`) | Under 0.015 station equivalents |
 | steel trestle | Procedural (T5) | It must fit any alignment, length and height in Build mode, so it has to be generated. The arch viaduct shows generated structures reach the bar at mid range. Built-up legs with lacing on alpha-tested strips, rivets and rust in a map, and stained footings close the gap in detail | Measured by T5 as a `BRIDGE_COST` weight. One lacing and rivet map of at most 256 KiB if T5 needs it |
-| timber trestle | Procedural (T6) | As steel. Bents, braces and bolts are repetitive by nature and suit instancing. Instance the bolt heads | Measured by T6. Timber can reuse K2's map |
+| timber trestle | Laid out in code (T6) from Blender parts (A2) | As steel. Bents, braces and bolts are repetitive by nature and suit instancing | Measured by T6. Timber can reuse K2's map |
 
 ### Rules for the procedural kit
 
