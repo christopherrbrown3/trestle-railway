@@ -75,7 +75,10 @@ const PROUD = 2.1
 /** The share of `Field.site` that a building's own plot has, with less than a metre round its walls. */
 const PLOT = 0.9
 /** What a ledge leaves free beside the masonry and timber of a bridge, in metres. */
-const ABUTMENT = 0.6
+const ABUTMENT = 0.35
+/** Places along a block where that is measured, and the least of a block worth laying there. */
+const PLACES = 8
+const STUB = 0.9
 /** A block lies no wider than this, so a cell finds all of its own by looking this far past its edge. */
 const SPAN = 4
 /** The most air a block may show under its front, and how far in from the face that is judged. */
@@ -277,9 +280,9 @@ export class Bedrock {
       field.at(x, z, field.site) > PLOT || field.at(x, z, field.lane) > 0.1
     for (const course of this.courses(x0, z0, x1, z1)) {
       const { length, bed: k, n } = course
-      const x = course.x / length,
-        y = course.y / length,
-        z = course.z / length,
+      let x = course.x / length,
+        z = course.z / length
+      const y = course.y / length,
         slope = course.slope / length
       const bed = beds[k]
       const { spacing } = this.lie[k]
@@ -296,8 +299,7 @@ export class Bedrock {
       const height = bed.top - bed.bottom
       // The wall is walked slantwise where it runs across the joints. Some joints have opened,
       // others are shut tight and the ledge runs on.
-      const width =
-        min(length * 1.08, spacing / max(abs(nx), abs(nz))) * (third > 0.45 ? 1.09 : 0.985)
+      let width = min(length * 1.08, spacing / max(abs(nx), abs(nz))) * (third > 0.45 ? 1.09 : 0.985)
       for (const along of [-0.5, 0, 0.5]) {
         const px = x + nz * along * width,
           pz = z - nx * along * width
@@ -307,6 +309,16 @@ export class Bedrock {
       }
       if (push < 0) continue
       const depth = push + height / slope + 0.5
+      // An abutment or a trestle stands in a notch of its own, and the ledges are cut to fit it.
+      const room = this.room(x, y, z, nx, nz, width, push, depth)
+      if (room) {
+        const [from, to] = room
+        if ((to - from) * width < STUB) continue
+        const shift = ((from + to) / 2) * width
+        x += nz * shift
+        z -= nx * shift
+        width *= to - from
+      }
       // Where the hill eases off above the face, the last block lies down into the soil.
       const behind = field.at(x - nx * (depth - push), z - nz * (depth - push))
       const low = max(0, y + height - behind - 0.06)
@@ -317,13 +329,6 @@ export class Bedrock {
         free =
           this.ways.gap(x - nx * back, y - low, z - nz * back, y - low + height, true) >
           field.profile.clear + 1.15 + width * 0.42
-      // An abutment or a trestle stands in a notch of its own.
-      for (const back of [-push, 0, depth - push])
-        for (const along of [-0.5, -0.25, 0, 0.25, 0.5]) {
-          const px = x - nx * back + nz * along * width,
-            pz = z - nz * back - nx * along * width
-          free &&= this.ways.built(px, y, pz) > ABUTMENT
-        }
       if (!free) continue
       const next = beds[k + 1]
       const bench = next
@@ -343,6 +348,39 @@ export class Bedrock {
       })
     }
     return blocks
+  }
+
+  /**
+   * The longest stretch of a block that keeps clear of the masonry and timber of a bridge, as
+   * shares of its width from its middle, or nothing where all of it does.
+   */
+  private room(
+    x: number,
+    y: number,
+    z: number,
+    nx: number,
+    nz: number,
+    width: number,
+    push: number,
+    depth: number,
+  ) {
+    let start = 0,
+      from = 0,
+      to = 0
+    for (let i = 0; i <= PLACES; i++) {
+      const along = (i / PLACES - 0.5) * width
+      const clear = [-push, depth / 2 - push, depth - push].every(
+        (back) =>
+          this.ways.built(x - nx * back + nz * along, y, z - nz * back - nx * along) > ABUTMENT,
+      )
+      if (!clear) start = i + 1
+      else if (i - start > to - from) {
+        from = start
+        to = i
+      }
+    }
+    if (to - from === PLACES) return
+    return [from / PLACES - 0.5, to / PLACES - 0.5] as const
   }
 
   /**

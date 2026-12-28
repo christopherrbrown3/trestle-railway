@@ -31,8 +31,8 @@ def smooth(a, b, x):
     return t*t*(3-2*t)
 
 
-def lattice(xs, ys, zs):
-    """The outside of a block as a fine grid, front at the first y, open at the back.
+def lattice(xs, ys, zs, closed=False):
+    """The outside of a block as a fine grid, front at the first y, open at the back unless `closed`.
 
     Returns vertices, quads and, for each vertex, its grid indices.
     """
@@ -49,6 +49,8 @@ def lattice(xs, ys, zs):
     for i in range(nx):
         for k in range(nz):
             quads.append((v(i,0,k), v(i+1,0,k), v(i+1,0,k+1), v(i,0,k+1)))
+            if closed:
+                quads.append((v(i+1,ny,k), v(i,ny,k), v(i,ny,k+1), v(i+1,ny,k+1)))
         for j in range(ny):
             quads.append((v(i,j,nz), v(i+1,j,nz), v(i+1,j+1,nz), v(i,j+1,nz)))
             quads.append((v(i,j+1,0), v(i+1,j+1,0), v(i+1,j,0), v(i,j,0)))
