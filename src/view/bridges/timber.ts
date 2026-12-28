@@ -1,19 +1,23 @@
 import {
+  BoxGeometry,
   BufferGeometry,
   Color,
   DoubleSide,
   Float32BufferAttribute,
-  Group,
-  LOD,
+  type Group,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
   Quaternion,
   type Vector3,
 } from 'three'
 import { EPS } from '../../rail/geometry.ts'
 import type { Field } from '../../world/field.ts'
-import { cos, max, min, PI, random, sin } from '../../world/math.ts'
+import { max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
-import { addMesh, at, Batch, type Frame, material, v, Y } from '../parts.ts'
+import { addMesh, at, type Frame, material, v, Y } from '../parts.ts'
+import { basis, type Parts } from './kit.ts'
 
 type Guide = ReturnType<typeof roadbed>
 const sides = [-1, 1]
@@ -21,8 +25,8 @@ const step = 4.6
 const seat = -1.25
 const post = 0.34
 const plank = 0.076
-const creosote = new Color(0x3e3229)
-const bleached = new Color(0x6b5a46)
+const creosote = new Color(0x5a4b3d)
+const bleached = new Color(0x9d9181)
 const offset = (p: Vector3, axis: Vector3, d: number) => p.clone().addScaledVector(axis, d)
 const along = (t: Frame) => v().crossVectors(Y, t.side)
 
@@ -153,12 +157,11 @@ class Lumber extends Sections {
 // Keep the grain aligned to the long dimension of each board. Use the
 // red channel of the existing oak scan as a neutral value map. Rain marks
 // run down the assembled bridge independently of the saw cuts. Negative
-// U marks cut ends and concrete, negative V the staves and water.
+// U marks cut ends.
 function finish(maps: Maps) {
   const wood = material({ map: maps.oak, vertexColors: true, roughness: 0.91, side: DoubleSide })
   wood.onBeforeCompile = (shader) => {
     const varying = 'varying vec3 timberPoint;\n'
-    shader.uniforms.aggregate = { value: maps.rock }
     shader.vertexShader =
       varying +
       shader.vertexShader.replace(
@@ -166,134 +169,33 @@ function finish(maps: Maps) {
         '#include <begin_vertex>\ntimberPoint = position;',
       )
     shader.fragmentShader =
-      'uniform sampler2D aggregate;\n' +
       varying +
-      shader.fragmentShader
-        .replace(
-          '#include <map_fragment>',
-          `
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
       vec2 uvWood = vMapUv;
       float grain = texture2D(map, uvWood).r;
       float wash = texture2D(map, vec2(timberPoint.y*.061, dot(timberPoint.xz,vec2(.51,.69)))).r;
       float value = clamp(6.2*grain + 2.1*wash, .37, 1.65);
-      if (uvWood.x < -8.) {
-        vec2 face = vec2(timberPoint.x + timberPoint.z*.87, timberPoint.y);
-        value = .45 + texture2D(aggregate,face*.48).g * 2.5 + wash*1.7;
-      } else if (uvWood.x < 0.) {
+      if (uvWood.x < 0.) {
         vec2 d = uvWood + vec2(2.,0.);
         float r = length(d) + grain*.07;
         float rings = sin(390.*r) * (1.-smoothstep(.004,.013,fwidth(r)));
         float check = abs(d.x + .4*d.y + grain*.026);
         value *= (1. + .22*rings) * (.45 + .55*smoothstep(.001,.006,check));
-      } else if (uvWood.y < -4.) {
-        value = .72;
-      } else if (uvWood.y < -1.) {
-        float split = abs(fract(uvWood.y * 20. + .5) - .5);
-        value *= .39 + .61*smoothstep(.012,.052,split);
       }
       diffuseColor.rgb *= value * vec3(1.16,1.46,1.75);`,
-        )
-        .replace(
-          '#include <roughnessmap_fragment>',
-          '#include <roughnessmap_fragment>\nif(vMapUv.y < -4.) roughnessFactor=.16;',
-        )
+      )
   }
   return wood
 }
 
-// One fastener per brace/post joint. A broad cast washer under a square
-// head, with a bright chamfer against the dark shank. Local +Z points out.
-function fastener() {
-  const g = new Sections()
-  const ring = (n: number, r: number, z: number, lift: number, color: number) => {
-    const start = g.count
-    for (let i = 0; i < n; i++) {
-      const a = PI / 4 - (i * 2 * PI) / n
-      const p = v(cos(a) * r, sin(a) * r, z)
-      g.vertex(
-        p,
-        v(cos(a), sin(a), lift).normalize(),
-        new Color(color),
-        0.45 + 2 * p.x,
-        0.12 + 2 * p.y,
-      )
-    }
-    return start
-  }
-  const foot = ring(12, 0.06, -0.006, 0, 0x33241d)
-  const washer = ring(12, 0.056, 0.014, 4, 0x797570)
-  g.join(foot, washer, 12)
-  g.lid(washer, 12, true)
-  const base = ring(4, 0.039, 0.012, 0, 0x342a24)
-  const shoulder = ring(4, 0.039, 0.041, 0, 0x65534a)
-  const head = ring(4, 0.032, 0.048, 10, 0x999897)
-  g.join(base, shoulder, 4)
-  g.join(shoulder, head, 4)
-  g.lid(head, 4, true)
-  return g.geometry()
-}
-
-type Kit = { main: Lumber; bolts: Batch; field: Field }
-
-// An open, hooped fire barrel. Vary the cut of the staves, recess the water
-// below the lip and carry the bands proud of the belly.
-function barrel(wood: Lumber, t: Frame, z: number) {
-  const n = 20
-  const centre = at(t, z, -0.47)
-  const axis = along(t)
-  const stave = Array.from({ length: n }, () =>
-    new Color(0x765539).multiplyScalar(0.7 + wood.rng() * 0.6),
-  )
-  const circle = (r: number, y: number, metal?: number, top = false) => {
-    const start = wood.count
-    for (let j = 0; j <= n; j++) {
-      const a = (2 * PI * j) / n
-      const out = axis.clone().multiplyScalar(cos(a)).addScaledVector(t.side, sin(a))
-      const p = offset(offset(centre, out, r), Y, y)
-      wood.vertex(
-        p,
-        top ? Y : out,
-        metal ? new Color(metal) : stave[j % n],
-        y * 0.5,
-        j / n - (metal ? 0 : 3),
-      )
-    }
-    return start
-  }
-  const foot = circle(0.272, 0)
-  const belly = circle(0.318, 0.36)
-  const rim = circle(0.28, 0.77)
-  const inside = circle(0.251, 0.77, 0xb08f6b, true)
-  const wet = circle(0.251, 0.713, 0x392c23)
-  wood.join(foot, belly, n, true)
-  wood.join(belly, rim, n, true)
-  wood.join(rim, inside, n, true)
-  wood.join(inside, wet, n, true)
-  const water = wood.count
-  for (let i = 0; i < n; i++) {
-    const a = (2 * PI * i) / n
-    const p = offset(offset(offset(centre, Y, 0.714), axis, 0.252 * cos(a)), t.side, 0.252 * sin(a))
-    wood.vertex(p, Y, new Color(0x4b5856), 0, -5)
-  }
-  wood.lid(water, n, true)
-  for (const [r, y] of [
-    [0.292, 0.073],
-    [0.32, 0.29],
-    [0.312, 0.545],
-    [0.297, 0.696],
-  ]) {
-    const low = circle(r, y, 0x332f2f)
-    const high = circle(r, y + 0.04, 0x534c46)
-    wood.join(circle(r - 0.022, y - 0.005, 0x423d39), low, n, true)
-    wood.join(low, high, n, true)
-    wood.join(high, circle(r - 0.022, y + 0.046, 0x8e8170, true), n, true)
-  }
-}
+type Kit = { main: Lumber; parts: Parts; field: Field }
 
 // The ties, plates, running rails and inner guards belong to buildRail().
 // The tray catches the ballast toe (−565 ± 9 mm). Outside it are timber
 // curbs, a five-board walk and a two-rail fence beyond the loading gauge.
-function deck({ main, field }: Kit, guide: Guide, stations: number[]) {
+function deck({ main, parts, field }: Kit, guide: Guide, stations: number[]) {
   const { ballastToe: toe, ballastTop, gauge } = field.profile
   const fence = toe + 1.58
   const cuts: Frame[] = []
@@ -321,50 +223,51 @@ function deck({ main, field }: Kit, guide: Guide, stations: number[]) {
   for (let j = 0; j < 5; j++) run(toe + 0.342 + j * 0.265, -0.505, 0.257, 0.09)
   for (const t of cuts) {
     main.beam(at(t, toe + 0.14, -0.63), at(t, fence - 0.04, -0.63), t.ahead, t.up, 0.17, 0.172)
-    main.beam(at(t, fence, -0.89), at(t, fence, 0.635), t.side, along(t), 0.128, 0.128)
+    parts.put('trestle', 'Stake', at(t, fence, -0.13), basis(Y, along(t).negate(), t.side))
   }
   for (const y of [0.07, 0.55]) run(fence - 0.085, y, 0.071, 0.118)
   if (guide.length >= 9) {
     const count = Math.ceil(guide.length / 33)
     for (let i = 0; i < count; i++) {
       const s = ((i + 0.5) * guide.length) / count
-      barrel(main, guide.sample(s), toe + 1.1)
+      const t = guide.sample(s)
+      const turn = basis(Y, along(t).negate(), t.side)
+      parts.put('trestle', 'Barrel', at(t, toe + 1.1, -0.46), turn)
     }
   }
 }
 
-// On a bank the downhill support can be several metres taller than its
-// neighbour. Use a battered concrete plinth there, a mud sill on the flat.
-function footing(main: Lumber, p: Vector3, x: Vector3, z: Vector3, h: number) {
-  if (h < 1.05) {
-    const centre = offset(p, Y, -h / 2 + 0.01)
-    main.beam(offset(centre, x, -0.49), offset(centre, x, 0.49), z, Y, 0.72, h)
-    return
+/** Bents of one storey reach this far down before they are framed in two. */
+const STOREY = 12
+/** Half the thickness of the wall under a bent, half its length as modelled, and a course of it. */
+const WALL = { deep: 0.55, half: 3.2, course: 0.52 }
+
+/**
+ * A dwarf wall of sandstone under the sill. It is as long as the bent is wide at its foot, and goes
+ * down a course at a time until the lowest ground beside it covers its foot.
+ */
+function footing({ parts }: Kit, top: Vector3, t: Frame, half: number, low: number) {
+  const x = along(t)
+  const deep = max(WALL.course, top.y - low)
+  const n = min(12, Math.ceil(deep / WALL.course))
+  const tall = max(1, deep / (n * WALL.course))
+  for (let i = 0; i < n; i++) {
+    // Turn every second course, so its joints break those above.
+    const way = i % 2 ? 1 : -1
+    const turn = basis(t.side.clone().multiplyScalar(way), Y, x.clone().multiplyScalar(-way))
+    const spread = 1 + 0.035 * i
+    parts.put(
+      'abutment',
+      'Footing',
+      offset(top, Y, -i * WALL.course * tall),
+      turn,
+      v((half / WALL.half) * (1 + 0.012 * i), tall, spread),
+    )
   }
-  const ring = (d: number, inset: number, tint: number) => {
-    const start = main.count
-    for (const [i, j] of [
-      [1, 1],
-      [-1, 1],
-      [-1, -1],
-      [1, -1],
-    ]) {
-      const q = offset(offset(p, x, i * (0.49 - inset)), z, j * (0.36 - inset))
-      const normal = x.clone().multiplyScalar(i).addScaledVector(z, j)
-      if (d < 0) normal.addScaledVector(Y, 5)
-      main.vertex(offset(q, Y, -d), normal.normalize(), new Color(tint), -10)
-    }
-    return start
-  }
-  const base = ring(h, 0, 0x443b30)
-  const rim = ring(0.032, 0.065, 0x978a79)
-  const top = ring(-0.01, 0.106, 0xbbb2a1)
-  main.join(base, rim, 4)
-  main.join(rim, top, 4)
-  main.lid(top, 4, true)
 }
 
-function bent({ main, bolts, field }: Kit, t: Frame) {
+function bent(kit: Kit, t: Frame) {
+  const { parts, field } = kit
   const x = along(t),
     z = t.side
   const cap = at(t, 0, seat)
@@ -373,69 +276,57 @@ function bent({ main, bolts, field }: Kit, t: Frame) {
   const point = (s: number, d: number) => offset(offset(cap, z, s), Y, -d)
   const leg = (k: number, d: number) => point(k * outer(d), d)
   const cross = (d: number, w: number, h: number) =>
-    main.beam(point(-w, d), point(w, d), x, Y, post + 0.024, h)
+    parts.stick('Cap', point(-w, d), point(w, d), Y, h / 0.34)
   const toe = field.profile.ballastToe
-  main.beam(point(-toe - 0.27, 0.15), point(toe + 1.72, 0.15), x, Y, post + 0.024, 0.34)
+  parts.stick('Cap', point(-toe - 0.27, 0.15), point(toe + 1.72, 0.15), Y)
 
-  // Seat the sill above the uphill edge, even though spreading the posts
-  // changes which part of the bank they land on. Sink each individual
-  // footing below its downhill edge. On very high imported tracks carry
-  // the excess on the foundations rather than stretching the timber frame.
+  // Seat the sill above the uphill edge, even though spreading the posts changes which part of the
+  // bank the wall lands on. Sink the wall below its downhill edge. On very high imported tracks
+  // carry the excess on the foundations rather than stretching the timber frame.
   const height = t.origin.y - max(0, field.at(t.origin.x, t.origin.z))
-  const bases = (d: number) => [-outer(d), -inner, inner, outer(d)]
-  const terrain = (p: Vector3) => {
-    const heights = [field.at(p.x, p.z)]
-    for (const a of sides)
-      for (const b of sides) {
-        const q = offset(offset(p, x, 0.49 * a), z, 0.36 * b)
-        heights.push(field.at(q.x, q.z))
-      }
-    return heights
-  }
+  const wide = (d: number) => outer(d) + 0.6
+  const terrain = (d: number) =>
+    [-1, -0.5, 0, 0.5, 1].flatMap((s) =>
+      sides.map((a) => {
+        const q = offset(point(s * wide(d), d), x, a * WALL.deep)
+        return field.at(q.x, q.z)
+      }),
+    )
   let lo = 0,
     hi = 25 + seat - 0.21
   for (let i = 0; i < 13; i++) {
     const mid = (lo + hi) / 2
-    const ground = max(0, ...bases(mid).flatMap((s) => terrain(point(s, mid))))
-    if (cap.y - mid > ground + 0.21) lo = mid
+    if (cap.y - mid > max(0, ...terrain(mid)) + 0.21) lo = mid
     else hi = mid
   }
   const depth = lo < 1.05 ? 0.32 : lo
-  for (const s of bases(depth)) {
-    const p = point(s, depth)
-    const h = max(0.58, p.y - min(...terrain(p)) + 0.54)
-    footing(main, p, x, z, h)
-  }
+  footing(kit, point(0, depth - 0.01), t, wide(depth), min(...terrain(depth)) - 0.3)
   if (depth <= 0.32) return
-  if (depth > 2.3) {
-    const start = leg(1, 1.69),
-      end = point(toe + 1.28, 0.23)
-    main.beam(start, end, x, end.clone().sub(start).cross(x).normalize(), 0.18, 0.2, false)
-  }
+  if (depth > 2.3) parts.stick('Girt', leg(1, 1.69), point(toe + 1.28, 0.23), x)
   cross(depth - 0.165, outer(depth) + 0.35, 0.33)
-  const stacked = height > 12 + EPS && depth > 2.4
+  const stacked = height > STOREY + EPS && depth > 2.4
   if (stacked) {
     cross(depth / 2 - 0.15, outer(depth / 2) + 0.38, 0.3)
     cross(depth / 2 + 0.15, outer(depth / 2) + 0.32, 0.3)
   }
   const stories = stacked ? 2 : 1
   for (let floor = 0; floor < stories; floor++) {
-    const a = (depth * floor) / stories + 0.275
-    const b = (depth * (floor + 1)) / stories - 0.275
+    const a = (depth * floor) / stories + 0.3
+    const b = (depth * (floor + 1)) / stories - 0.3
     for (const k of sides) {
-      main.beam(leg(k, b), leg(k, a), z, x, post, post, false, 0.59)
-      main.beam(point(k * inner, b), point(k * inner, a), z, x, post, post, false, 0.59)
+      parts.stick('Post', leg(k, b), leg(k, a), x)
+      parts.stick('Post', point(k * inner, b), point(k * inner, a), x)
     }
     if (b - a < 0.88) continue
     const panels = b - a > 6 ? 2 : 1
     for (const k of sides) {
       const out = x.clone().multiplyScalar(k)
       const face = (p: Vector3) => offset(p, out, (post + plank) / 2 - 0.002)
-      const rotation = new Quaternion().setFromUnitVectors(v(0, 0, 1), out)
+      const right = v().crossVectors(Y, out)
       if (panels === 2) {
         const d = (a + b) / 2,
-          wide = outer(d) + 0.145
-        main.beam(face(point(-wide, d)), face(point(wide, d)), x, Y, plank, 0.23)
+          w = outer(d) + 0.145
+        parts.stick('Brace', face(point(-w, d)), face(point(w, d)), Y)
       }
       // One diagonal on each face, bolted through every post it crosses.
       // Leave wood beyond the last washer at either end of the plank.
@@ -446,13 +337,17 @@ function bent({ main, bolts, field }: Kit, t: Frame) {
         const start = face(leg(k, low)),
           end = face(leg(-k, high))
         const dir = end.clone().sub(start).normalize()
-        const across = dir.clone().cross(out)
-        main.beam(offset(start, dir, -0.17), offset(end, dir, 0.17), out, across, plank, 0.25)
+        parts.stick(
+          'Brace',
+          offset(start, dir, -0.17),
+          offset(end, dir, 0.17),
+          dir.clone().cross(out),
+        )
         for (const s of [outer(low), inner, -inner, -outer(high)]) {
-          const f = (outer(low) - s) / (outer(low) + outer(high))
-          const p = start.clone().lerp(end, f)
-          const turn = new Quaternion().setFromAxisAngle(out, (main.rng() - 0.5) * 0.52)
-          bolts.put(offset(p, out, plank / 2), 1, 1, 1, 0xffffff, turn.multiply(rotation))
+          const p = start.clone().lerp(end, (outer(low) - s) / (outer(low) + outer(high)))
+          const turn = basis(right, Y, out)
+          turn.multiply(new Quaternion().setFromAxisAngle(v(0, 0, 1), kit.main.rng() * 6.28))
+          parts.put('trestle', 'Bolt', offset(p, out, plank / 2), turn, v(1, 1, 1), 55)
         }
       }
     }
@@ -460,83 +355,72 @@ function bent({ main, bolts, field }: Kit, t: Frame) {
   return { depth, leg, z }
 }
 
-// Longitudinal girts tie the frames together. Brace every third bay
-// diagonally, keeping the light showing through the intermediate bays.
+/** How far below the caps the girts run that tie the bents together, one line above another. */
+const GIRTS = [4.3, 8.6, 12.9, 17.2, 21.5]
+
+// Girts run level with the deck, a timber to each bay, and lap past each other at the bents. Every
+// third bay is braced on the diagonal, and light shows through the bays between.
 type Bent = ReturnType<typeof bent>
-function link(main: Lumber, bents: Bent[]) {
-  for (const k of sides) {
-    const end = (frame: NonNullable<Bent>, f: number, reach: number) =>
-      offset(frame.leg(k, 0.55 + (frame.depth - 1.11) * f), frame.z, k * reach)
-    for (const f of [1, 0.5]) {
-      let run: Cut[] = []
-      for (const b of bents) {
-        if (b && b.depth >= (f === 1 ? 2 : 8)) run.push({ p: end(b, f, 0.2), side: b.z, up: Y })
-        else {
-          if (run.length > 1) main.run(run, 0.101, 0.204)
-          run = []
-        }
+function link({ parts }: Kit, bents: Bent[]) {
+  for (let i = 1; i < bents.length; i++) {
+    const a = bents[i - 1],
+      b = bents[i]
+    if (!a || !b) continue
+    const depth = min(a.depth, b.depth)
+    for (const k of sides) {
+      const spot = (frame: NonNullable<Bent>, d: number, reach: number) =>
+        offset(frame.leg(k, d), frame.z, k * reach)
+      const lap = 0.225 + 0.1 * (i % 2)
+      for (const d of GIRTS) {
+        if (d > depth - 0.9) break
+        const p = spot(a, d, lap),
+          q = spot(b, d, lap)
+        const dir = q.clone().sub(p).normalize()
+        parts.stick('Girt', offset(p, dir, -0.24), offset(q, dir, 0.24), Y)
       }
-      if (run.length > 1) main.run(run, 0.101, 0.204)
-    }
-    for (let i = 3; i < bents.length; i += 3) {
-      const a = bents[i - 1],
-        b = bents[i]
-      if (!a || !b || min(a.depth, b.depth) < 2) continue
-      const levels = min(a.depth, b.depth) >= 8 ? 2 : 1
-      const out = a.z.clone().add(b.z).normalize()
-      for (let j = 0; j < levels; j++) {
-        const p = end(a, j / levels, -0.19),
-          q = end(b, (j + 1) / levels, -0.19)
-        const up = q.clone().sub(p).cross(out).normalize()
-        main.beam(p, q, out, up, 0.094, 0.217)
+      if (i % 3 || depth < 2) continue
+      for (let top = 0.55; top < depth - 1.4; top += GIRTS[0]) {
+        const foot = min(top + GIRTS[0] - 0.5, depth - 0.55)
+        const p = spot(a, top, -0.21),
+          q = spot(b, foot, -0.21)
+        parts.stick('Girt', p, q, a.z.clone().cross(q.clone().sub(p)).normalize())
       }
     }
   }
 }
 
-export function timberBridges(root: Group, guides: Guide[], field: Field, maps: Maps) {
-  const kit: Kit = { main: new Lumber(field.layout.seed), bolts: new Batch(), field }
-  const bolt = fastener()
-  const iron = material({
-    vertexColors: true,
-    metalness: 0.32,
-    roughness: 0.59,
-    map: maps.rock,
-    side: DoubleSide,
-  })
-  iron.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      'diffuseColor.rgb *= .51 + 3.4*texture2D(map,vMapUv).g;',
-    )
-  }
-  const detail = () => {
-    const fittings = new Group()
-    const mesh = kit.bolts.mount(fittings, iron, false, bolt)
-    if (!mesh.count) return
-    mesh.name = 'Timber bolts'
-    mesh.computeBoundingSphere()
-    const sphere = mesh.boundingSphere
-    if (!sphere) return
-    const lod = new LOD()
-    lod.position.copy(sphere.center)
-    fittings.position.copy(sphere.center).negate()
-    lod.addLevel(fittings, 0)
-    lod.addLevel(new Group(), sphere.radius + 28, 0.1)
-    root.add(lod)
-  }
+export function timberBridges(root: Group, guides: Guide[], field: Field, maps: Maps, parts: Parts) {
+  const kit: Kit = { main: new Lumber(field.layout.seed), parts, field }
   for (const guide of guides) {
     // Keep complete 15-foot bays. Split the remainder between the approaches.
     const count = max(1, Math.floor(guide.length / step))
     const inset = (guide.length - step * (count - 1)) / 2
     const stations = Array.from({ length: count }, (_, i) => inset + i * step)
     deck(kit, guide, stations)
-    const bents = stations.map((s, i) => {
-      const support = bent(kit, guide.sample(s))
-      if ((i + 1) % 8 === 0 || i + 1 === count) detail()
-      return support
-    })
-    link(kit.main, bents)
+    link(
+      kit,
+      stations.map((s) => bent(kit, guide.sample(s))),
+    )
   }
   addMesh(root, kit.main.geometry(), finish(maps)).name = 'Timber trestles'
+  wade(root, parts)
+}
+
+/**
+ * The river looks for what stands in it once, among whole meshes, and the modelled footings change
+ * with the camera. Blocks of their size that are never drawn tell it where to foam.
+ */
+function wade(root: Group, parts: Parts) {
+  const wet = parts.abutment.filter(
+    ({ model, at, scale }) => model === 'Footing' && at.y > 0 && at.y - WALL.course * scale.y <= 0,
+  )
+  if (!wet.length) return
+  const block = new BoxGeometry(2 * WALL.half, WALL.course, 2 * WALL.deep)
+  block.translate(0, -WALL.course / 2, 0)
+  const blocks = new InstancedMesh(block, new MeshBasicMaterial(), wet.length)
+  for (const [i, { at, turn, scale }] of wet.entries())
+    blocks.setMatrixAt(i, new Matrix4().compose(at, turn, scale))
+  blocks.name = 'Footings in the river'
+  blocks.visible = false
+  root.add(blocks)
 }

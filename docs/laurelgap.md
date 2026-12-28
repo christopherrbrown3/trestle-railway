@@ -10,7 +10,7 @@ Two loops run clockwise round the board. They never share a track, so their trai
 | --- | ---: | --- |
 | Passenger loop | 1,449 m | Runs high round the edge of the board. It crosses the river gorge on the steel trestle viaduct, crosses the river again on a girder at the western edge, runs through the 126 m Hemlock tunnel under the north-western spur and through a 16 m sandstone cut before the depot, then swings out round the eastern ridges on curves of 100, 135, 100 and 350 m back to the viaduct |
 | Coal loop | 1,174 m | Runs inside the passenger loop, low beside the river. It crosses the river on a 24 m deck girder at the narrows, 38 m upstream of the viaduct and 18 m below its deck, and again on a girder on its western side, which angles in from the passenger line. Along the eastern side it winds on curves of 65, 130 and 95 m |
-| Branch | 225 m | Leaves the coal loop at the Tipple points, crosses the hollow on the 70 m timber trestle and climbs to the level tipple siding, which ends at a buffer |
+| Branch | 225 m | Leaves the coal loop at the Tipple points, crosses the hollow on the 70 m timber trestle and climbs to the level tipple siding, which ends at a bumping post |
 
 The loops run side by side as double track at 5.0 m centres for 110 m past the depot, between x = 4 and 114 m on the back of the board. Each loop is level over the double track and over its bridge, and climbs or falls evenly both ways between them, so the depot sits half way round each loop from its viaduct or narrows.
 
@@ -64,7 +64,9 @@ What is an object is a Blender model, loaded as a kit from `public/scenery/` ([h
 | Sandstone ledges, fallen blocks, rubble, river boulders and cobbles | Blender, `rock.glb` | `bedrock.ts` works out where each bed of the painted strata comes to the surface and lays a ledge on it, split at its joints. `riverbed.ts` stands boulders in the shallows and paves the bars |
 | Tunnel portals | Blender, `portal.glb` | `dressing.ts` sets one on each frame that `engineering.ts` cuts |
 | Broomsedge, grass, seedheads, ferns, brambles, fallen leaves, dead wood and loose ballast | Blender, `undergrowth.glb` | `undergrowth.ts` sows them by litter, damp, slope and distance from the rails |
-| Ground, river, ballast bed, bridges and lanes | Code | They follow the terrain and the track plan |
+| Sandstone bridge abutments with wing walls, and the footings of trestle bents | Blender, `abutment.glb` | `bridges/steel.ts` puts one under each end of a steel bridge, with as many 3 m lifts below it as the bank is deep. `bridges/timber.ts` stacks courses under each sill. They wear the ground's own stone, as the portals do |
+| Trestle posts, caps, braces, girts, bolts, fence posts and water barrels, and the bumping post | Blender, `trestle.glb` | `bridges/timber.ts` lays out the bents and draws each timber out to its length. `engineering.ts` stands a bumping post at every open end of track |
+| Ground, river, ballast bed, bridge spans and lanes | Code | They follow the terrain and the track plan |
 | Lamplight | Code | `lamplight.ts` finds every bulb, lit window and headlamp on the board, the water tank's lamp among them, and lays its light over the finished picture, so no light is added to the scene. The pools that the village paints under its lamps then give way to it |
 | Sky, ridges, haze and the gallery | Code | `sky.ts`. The cabinet and floor follow the size of the board |
 
@@ -74,7 +76,7 @@ What is an object is a Blender model, loaded as a kit from `public/scenery/` ([h
 - **Steep hills climb in steps.** A hard bed stands as a cliff, and the softer rock over it has weathered back into a bench with young trees and laurel (`stepped` in `laurelgap.ts`). The face beside the line, the planned cuts, the town and the river banks keep the shape they were given.
 - **Open ground is an old field, not a lawn.** The soil shader in `landscape.ts` lays olive, straw and russet over it in ragged patches tens of metres wide, scatters leaves out from the woods and hangs turf on the shelves of the rock faces. Grass is only modelled near the camera, so the ground carries its tone at every distance, or the far slopes would look like sand.
 - **The ground is drawn last.** Its soil costs more than anything that stands on it, so the woods, trains and buildings go first and the soil is worked out only where it shows. A camera far enough back to see the whole board gets the ground in two fifths of its triangles from `distant.ts`: blocks of up to 4 m where the land is smooth, and every metre along the tracks, ways, buildings, waterline and cliffs.
-- **Should a kit fail to load,** the land stands without it, and the tunnels keep the masonry that `engineering.ts` builds.
+- **Should a kit fail to load,** the land stands without it, the tunnels keep the masonry that `engineering.ts` builds and steel bridges their concrete abutments. A timber trestle cannot stand without its parts, so a layout that has one reports the failure instead.
 - **The river** leaves out of its reflection what cannot show in it: running gear, loads, track, and low buildings far from the banks.
 - **Distance** takes the colour from the woods before it takes their light, and by day only. From the overview the board stands on a panelled cabinet over a dark oak floor, lit from the sun's side.
 - **The lens** gathers whatever lies out of focus into a picture half the size (`camera-film.ts`), so a soft tree melts into the ridge behind it, a far lamp becomes an even disc, and nothing leaks out of the subject. A star is a point on any lens: the sky leaves the star's brightness out of its alpha, so the blur can leave it out and the print put it back. Other lands and Economy keep the plain print.

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { InstancedMesh, LOD, Mesh, type Object3D, PerspectiveCamera, Raycaster, Texture } from 'three'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  InstancedMesh,
+  LOD,
+  Mesh,
+  type Object3D,
+  PerspectiveCamera,
+  Raycaster,
+  Texture,
+} from 'three'
 import { Session } from '../src/editor/session.ts'
 import {
   assertRenderBudget,
@@ -14,13 +25,16 @@ import {
   Shelf,
 } from '../src/library/index.ts'
 import { type Gauge, RailGraph, type Structure, type Track, type Train } from '../src/rail/index.ts'
+import type { Parts, Piece } from '../src/view/bridges/kit.ts'
 import { roadbed, structures } from '../src/view/engineering.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { at, v } from '../src/view/parts.ts'
+import type { Kit } from '../src/view/scatter.ts'
 import { buildRail } from '../src/view/track.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { emptyLayout, lichtensee } from '../src/world/lichtensee.ts'
 import { type Kind, type Layout, objects } from '../src/world/types.ts'
+import { kitOf } from './fixtures/kits.ts'
 
 function board(): Layout {
   return { ...emptyLayout('Budget'), width: 1024, depth: 1024 }
@@ -223,6 +237,37 @@ function vertices(root: Object3D) {
   return total
 }
 
+// The timbers and footings of a trestle are modelled in Blender. The spans only list where they go.
+const kits = { trestle: await kitOf('trestle'), abutment: await kitOf('abutment') }
+const TIMBER_NEAR = [22, 75]
+const partsOf = (root: Object3D) => root.userData.parts as Parts
+const modelOf = (kit: Kit, { model }: Piece) => {
+  const found = kit.models.find((m) => m.name === model)
+  assert.ok(found, model)
+  return found
+}
+const corners = (kit: Kit, { start, count }: { start: number; count: number }) =>
+  new Set(kit.index.subarray(start, start + count)).size
+/** Set the listed parts up as meshes, to measure what a player sees. */
+function assembled(root: Object3D, near: (piece: Piece) => boolean = () => true) {
+  const group = new Group()
+  for (const [name, kit] of Object.entries(kits) as ['trestle' | 'abutment', Kit][])
+    for (const piece of partsOf(root)[name].filter(near)) {
+      const { start, count } = modelOf(kit, piece).levels[0]
+      const g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(kit.position, 3))
+      g.setIndex(new BufferAttribute(kit.index.slice(start, start + count), 1))
+      const mesh = new Mesh(g)
+      mesh.name = piece.model
+      mesh.position.copy(piece.at)
+      mesh.quaternion.copy(piece.turn)
+      mesh.scale.copy(piece.scale)
+      group.add(mesh)
+    }
+  group.updateMatrixWorld()
+  return group
+}
+
 test('steel weight follows the full detail vertex cost per metre at a rail height of 25 m', () => {
   const { root, guide } = crossing('steel')
   const arch = vertices(crossing('arch').root) / guide.length
@@ -312,76 +357,88 @@ for (const gauge of ['metre', 'standard'] as const) {
   })
 }
 
-test('timber weight includes every bolt at 12 m and only nearby bays draw the hardware', () => {
-  const { root, guide } = crossing('timber', 12)
-  const arch = vertices(crossing('arch', 12).root) / guide.length
-  const timber = vertices(root) / guide.length
-  assert.equal(arch.toFixed(2), '236.91')
-  assert.equal(timber.toFixed(2), '338.91')
-  assert.equal(BRIDGE_COST.timber, Math.ceil((BRIDGE_COST.arch * timber) / arch))
-  const frame = root.getObjectByName('Timber trestles') as Mesh
-  assert.equal(vertices(frame), 45827)
-  const camera = new PerspectiveCamera()
-  const visibleBolts = (z: number) => {
-    camera.position.set(0, 12, z)
-    camera.updateMatrixWorld()
-    root.traverse((o) => {
-      if (o instanceof LOD) o.update(camera)
-    })
-    let count = 0
-    root.traverseVisible((o) => {
-      if (o instanceof InstancedMesh && o.name === 'Timber bolts') count += o.count
-    })
-    return count
-  }
-  assert.equal(visibleBolts(400), 0)
-  const near = visibleBolts(2)
-  assert.ok(near > 0 && near < 45 * 16)
-  assert.equal(visibleBolts(400), 0)
+/** What a timber bridge draws a metre with the camera at `eye`: its deck, and its parts by level. */
+function drawn(height: number, eye = v(0, 5 + height + 2, 12)) {
+  const { root, guide } = crossing('timber', height)
+  let total = vertices(root)
+  for (const [name, kit] of Object.entries(kits) as ['trestle' | 'abutment', Kit][])
+    for (const piece of partsOf(root)[name]) {
+      const far = piece.at.distanceTo(eye)
+      if (far > piece.reach) continue
+      const level = far < TIMBER_NEAR[0] ? 0 : far < TIMBER_NEAR[1] ? 1 : 2
+      const { levels } = modelOf(kit, piece)
+      if (levels[level]) total += corners(kit, levels[level])
+    }
+  return total / guide.length
+}
+
+test('all the timber bridge a board may hold draws no more than its arches would', () => {
+  // Parts are fine only within 75 m of the camera, so the cost is so much a metre seen from afar,
+  // and a fixed sum on top for the bays close by.
+  const { root: stone, guide } = crossing('arch', 12)
+  const arch = vertices(stone) / guide.length
+  const far = drawn(12, v(0, 17, 500))
+  const close = (drawn(12) - far) * guide.length
+  assert.ok(far < arch, `${far} vertices a metre against ${arch}`)
+  assert.ok(close < 140_000, `${close} vertices close by`)
+  const { track } = RENDER_BUDGET
+  assert.ok((track / BRIDGE_COST.timber) * far + close < (track / BRIDGE_COST.arch) * arch)
+  const { root } = crossing('timber', 12)
+  const bolts = partsOf(root).trestle.filter((p) => p.model === 'Bolt')
+  assert.ok(bolts.length > 45 * 8)
+  for (const bolt of bolts) assert.ok(bolt.reach <= 60, 'only nearby bays draw the hardware')
 })
 
 test('timber bents have four posts at 4.6 m intervals and stack above 12 m', () => {
   for (const height of [12, 12.01, 25]) {
-    const { root, field } = crossing('timber', height)
-    const frame = root.getObjectByName('Timber trestles') as Mesh
-    const pos = frame.geometry.getAttribute('position')
-    // Read the two top corners at the walkway end of every cap.
-    const corners = new Set<number>()
-    for (let i = 0; i < pos.count; i++) {
-      if (
-        Math.abs(pos.getY(i) - (5 + height - 1.23)) < 1e-4 &&
-        Math.abs(pos.getZ(i) - (field.profile.ballastToe + 1.72)) < 1e-4
-      )
-        corners.add(pos.getX(i))
-    }
-    const xs = [...corners].sort((a, b) => a - b)
-    assert.equal(xs.length, 90)
-    for (let i = 2; i < xs.length; i += 2) assert.ok(Math.abs(xs[i] - xs[i - 2] - 4.6) < 1e-4)
+    const { root } = crossing('timber', height)
+    const level = (p: Piece, y: number) => Math.abs(p.at.y - y) < 1e-4
+    const caps = partsOf(root)
+      .trestle.filter((p) => p.model === 'Cap' && level(p, 5 + height - 1.25 - 0.15))
+      .sort((a, b) => a.at.x - b.at.x)
+    assert.equal(caps.length, 45)
+    for (let i = 1; i < caps.length; i++)
+      assert.ok(Math.abs(caps[i].at.x - caps[i - 1].at.x - 4.6) < 1e-4)
 
     // Through the centre bent, between the front and back sway braces.
-    // A horizontal ray hits both sides of four posts before the walkway knee.
+    const frame = assembled(root, (p) => Math.abs(p.at.x) < 2)
     const start = v(0, 5 + height - 2, 0)
-    const posts = new Raycaster(v(0, start.y, -2.5), v(0, 0, 1), 0, 5).intersectObject(frame)
-    assert.equal(posts.length, 8)
-    for (let i = 0; i < 8; i += 2)
-      assert.ok(Math.abs(posts[i + 1].distance - posts[i].distance - 0.34) < 1e-4)
-    // In the centre gap a downward ray reaches the mud-sill assembly
-    // directly, or the double cap and sill separating the two storeys.
-    const sills = new Raycaster(start, v(0, -1, 0)).intersectObject(frame)
-    assert.ok(Math.abs(sills[sills.length - 1].point.y - 5.21) < 0.004)
-    const top = sills[0].point.y
-    assert.ok(Math.abs(top - (height > 12 ? (5 + height - 1.25 + 5.21) / 2 + 0.3 : 5.54)) < 0.004)
-    const pad = new Raycaster(v(0.36, 4, field.profile.gauge / 2), v(0, 1, 0)).intersectObject(frame)
-    assert.ok(pad[0].point.y < 5 && pad[1].point.y > 5, 'mud sill is buried in the ground')
+    const across = new Raycaster(v(0, start.y, -2.5), v(0, 0, 1), 0, 5).intersectObject(frame)
+    assert.equal(new Set(across.map((hit) => hit.object)).size, 4)
+    assert.ok(across.every((hit) => hit.object.name === 'Post'))
+    // In the centre gap a downward ray reaches the sill directly, or the double cap and sill
+    // that part the two storeys, and then the sandstone, which goes on into the ground.
+    const down = new Raycaster(start, v(0, -1, 0)).intersectObject(frame)
+    assert.equal(down[0].object.name, 'Cap')
+    const top = down[0].point.y
+    assert.ok(Math.abs(top - (height > 12 ? (5 + height - 1.25 + 5.21) / 2 + 0.3 : 5.54)) < 0.03)
+    const stone = down.find((hit) => hit.object.name === 'Footing')
+    assert.ok(stone && stone.point.y > 5 && stone.point.y < 5.25, `${stone?.point.y}`)
+    const feet = partsOf(root).abutment.filter((p) => p.model === 'Footing')
+    assert.ok(Math.min(...feet.map((p) => p.at.y - 0.52 * p.scale.y)) < 4.75, 'buried')
   }
 })
 
-test('bridge weights at 8, 12, 18 and 25 m: arch holds 236.91 verts/m, steel climbs 172.00 to 215.43, timber reaches 527.10 above 12 m', () => {
+test('the girts of a trestle run level with its deck and no timber is stretched out of shape', () => {
+  for (const curve of [false, true]) {
+    const { root } = crossing('timber', 25, 'standard', curve)
+    const run = v()
+    let level = 0
+    for (const piece of partsOf(root).trestle) {
+      run.set(1, 0, 0).applyQuaternion(piece.turn)
+      assert.ok(Math.abs(piece.turn.length() - 1) < 1e-6)
+      assert.ok(piece.scale.y > 0.8 && piece.scale.y < 1.25 && piece.scale.z === 1, piece.model)
+      if (piece.model === 'Girt' && Math.abs(run.y) < 0.12) level++
+    }
+    // Five lines a side, and more than one bay for each.
+    assert.ok(level > 5 * 2 * 40, `${level}`)
+  }
+})
+
+test('bridge weights: arch holds 236.91 verts/m at any height and steel climbs from 172.00 to 215.43', () => {
   // Measured on the straight 210 m standard-gauge crossing, counting every instance:
   // arch   49,752 verts, 236.91/m at 8, 12, 18 and 25 m alike.
   // steel  36,120 (172.00/m), 37,656 (179.31/m), 40,440 (192.57/m) and 45,240 (215.43/m).
-  // timber 51,667 (246.03/m), 71,171 (338.91/m), and 110,691 (527.10/m) at 18 and 25 m alike.
-  // The weights stay the docs' judgements, derived at steel's 25 m and timber's 12 m.
   assert.deepEqual(BRIDGE_COST, { arch: 4, steel: 4, timber: 6 })
   const heights = [8, 12, 18, 25] as const
   const measure = (style: Track['style']) =>
@@ -390,8 +447,7 @@ test('bridge weights at 8, 12, 18 and 25 m: arch holds 236.91 verts/m, steel cli
       return vertices(root) / guide.length
     })
   const arch = measure('arch'),
-    steel = measure('steel'),
-    timber = measure('timber')
+    steel = measure('steel')
   assert.deepEqual(
     arch.map((n) => n.toFixed(2)),
     ['236.91', '236.91', '236.91', '236.91'],
@@ -400,13 +456,8 @@ test('bridge weights at 8, 12, 18 and 25 m: arch holds 236.91 verts/m, steel cli
     steel.map((n) => n.toFixed(2)),
     ['172.00', '179.31', '192.57', '215.43'],
   )
-  assert.deepEqual(
-    timber.map((n) => n.toFixed(2)),
-    ['246.03', '338.91', '527.10', '527.10'],
-  )
-  // The docs' derivations still hold at their own heights.
+  // The docs' derivation still holds at its own height.
   assert.equal(BRIDGE_COST.steel, Math.ceil((BRIDGE_COST.arch * steel[3]) / arch[3]))
-  assert.equal(BRIDGE_COST.timber, Math.ceil((BRIDGE_COST.arch * timber[1]) / arch[1]))
 })
 
 for (const gauge of ['metre', 'standard'] as const) {

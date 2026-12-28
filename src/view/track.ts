@@ -143,7 +143,7 @@ function mast(masts: Batch, t: Frame, side: number) {
   }
   masts.put(at(t, side, 1.56), 0.19, 0.45, 0.18, 0xe8dcc2, t.rotation)
 }
-function buffer(blocks: Batch, web: Surface, t: Frame, width: number, beam: number) {
+function buffer(blocks: Batch | undefined, web: Surface, t: Frame, width: number, beam: number) {
   for (const k of [-1, 1]) {
     // Close the cut face of each rail under the stop.
     const f = k * width
@@ -152,9 +152,11 @@ function buffer(blocks: Batch, web: Surface, t: Frame, width: number, beam: numb
       const [q, h] = section[i]
       web.face(at(t, f - r, y), at(t, f + r, y), at(t, f + q, h), at(t, f - q, h), 0, 1, 0, 1, rust)
     }
+    if (!blocks) continue
     blocks.bar(at(t, k * width, -0.1, 0.14), at(t, k * width, 0.88, 0.14), 0.13, dark)
     blocks.bar(at(t, k * width, -0.1, 1.32), at(t, k * width, 0.88, 0.14), 0.1, dark)
   }
+  if (!blocks) return
   blocks.put(at(t, 0, 0.8, 0.14), 0.21, 0.32, beam, 0xa42b21, t.rotation)
   for (const x of [-0.37 * beam, 0, 0.37 * beam])
     blocks.put(at(t, x, 0.8, 0.14), 0.23, 0.326, 0.24, 0xf9efd8, t.rotation)
@@ -253,7 +255,8 @@ export function buildRail(field: Field, graph: Alignment, maps: Maps) {
     const base = -0.565 + lift
     const slope = Math.hypot(run, bed - base) / 1.75
     const stop = (t: Frame, gravel: Color) => {
-      buffer(metal, web, t, rail, profile.tie)
+      // Appalachian tracks end at a modelled bumping post (src/view/engineering.ts).
+      buffer(uneven ? undefined : metal, web, t, rail, profile.tie)
       if (uneven) return
       // Continue the shoulder down to ground level across the end of the line.
       ballast.face(

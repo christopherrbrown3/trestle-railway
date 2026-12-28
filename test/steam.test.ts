@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Box3, type Group, Mesh, type MeshStandardMaterial, type Object3D, Vector3 } from 'three'
+import { type Box3, type Group, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from 'three'
 import {
   type Cursor,
   type Network,
@@ -593,4 +593,27 @@ test('the empty hopper shares the hopper model and hides its load', async () => 
   assert.equal(node(loaded.body, 'Load').visible, true)
   empty.dispose()
   loaded.dispose()
+})
+
+test('hoppers behind an engine are numbered 3001 to 3006 in turn', async () => {
+  const hopper = await stockFile('hopper.glb')
+  const numbers = Array.from({ length: 7 }, (_, i) => {
+    const car = new VehicleModel('hopper', hopper)
+    car.setPassengers(i + 1)
+    // The number is a uniform of the livery, so all of them share one program.
+    const steps = new Set<number>()
+    car.body.traverse((o) => {
+      if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return
+      const shader = {
+        uniforms: {} as Record<string, { value: number }>,
+        vertexShader: '',
+        fragmentShader: '',
+      }
+      o.material.onBeforeCompile(shader as never, undefined as never)
+      if (shader.uniforms.serial) steps.add(shader.uniforms.serial.value)
+    })
+    car.dispose()
+    return 3001 + Math.round((Math.max(...steps) * 512) / 55)
+  })
+  assert.deepEqual(numbers, [3001, 3002, 3003, 3004, 3005, 3006, 3001])
 })

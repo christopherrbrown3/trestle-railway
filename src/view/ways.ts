@@ -2,6 +2,7 @@ import type { Vector3 } from 'three'
 import type { Alignment, Field } from '../world/field.ts'
 import { hypot, min } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
+import { at } from './parts.ts'
 
 type Way = { x: number; y: number; z: number; ahead: Vector3; bored: boolean }
 
@@ -19,7 +20,7 @@ const keyOf = (i: number, j: number) => (i + 4096) * 8192 + j + 4096
 
 export class Ways {
   private readonly cells = new Map<number, Way[]>()
-  /** The concrete under each end of a steel bridge. */
+  /** Where the masonry stands under each end of a steel bridge: its middle, sides and wings. */
   private readonly abutments: Vector3[] = []
   private readonly tall: number
   constructor(field: Field, graph: Alignment) {
@@ -28,7 +29,15 @@ export class Ways {
       const { sample, length } = roadbed(graph, track)
       if (track.structure === 'bridge' && track.style === 'steel') {
         const inset = min(2.45, length * 0.18)
-        this.abutments.push(sample(inset).origin, sample(length - inset).origin)
+        for (const t of [sample(inset), sample(length - inset, -1)])
+          for (const [side, out] of [
+            [0, 0],
+            [-2, -2],
+            [2, -2],
+            [-5.4, 0.3],
+            [5.4, 0.3],
+          ])
+            this.abutments.push(at(t, side, 0, out))
       }
       const n = Math.ceil(length)
       for (let i = 0; i <= n; i++) {

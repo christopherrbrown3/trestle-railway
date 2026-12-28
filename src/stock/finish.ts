@@ -80,7 +80,17 @@ type Needs = {
    * the livery still shows. `map` reads that from the sheet too, `paint` from the vertices alone.
    */
   worn?: Through
+  /** How far across the sheet its running number lies from the first, one step for each. */
+  serial?: { value: number }
 }
+
+/**
+ * The last two figures of a hopper's number on the sheet of tools/stock/hopper.py: their middle,
+ * half their size with a margin, and the step from one number to the next.
+ */
+const SERIAL = { at: [199.5 / 512, 359 / 512], half: [26 / 512, 21 / 512] }
+export const SERIAL_STEP = 55 / 512
+export const SERIALS = 6
 
 const dressed = new WeakMap<
   Material,
@@ -89,6 +99,7 @@ const dressed = new WeakMap<
     through: { value: number }
     pose: Pose
     worn: { value: number }
+    serial: { value: number }
   }
 >()
 
@@ -114,6 +125,14 @@ int part = 2 * int(mod(rig, 64.) + .5);
 objectNormal = spin(pose[part], objectNormal);`,
     )
     .replace('#include <begin_vertex>', WARP_VERTEX + RIG_VERTEX)
+    .replace('#include <common>', '#include <common>\nuniform float serial;')
+    .replace(
+      '#include <uv_vertex>',
+      `#include <uv_vertex>
+#ifdef USE_MAP
+ if(serial>0.&&all(lessThan(abs(vMapUv-vec2(${SERIAL.at})),vec2(${SERIAL.half}))))vMapUv.x+=serial;
+#endif`,
+    )
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <common>',
@@ -154,12 +173,14 @@ const source = (from?: Through) => (from === 'map' ? 2 : from ? 1 : 0)
 export function dress(material: Material, needs: Needs = {}) {
   if (dressed.has(material)) return
   const { fire = UNLIT, gaugeWarp = STILL, through, pose = { value: AT_REST }, worn } = needs
+  const { serial = { value: 0 } } = needs
   dressed.set(material, {
     ...fire,
     gaugeWarp,
     pose,
     through: { value: source(through) },
     worn: { value: source(worn) },
+    serial,
   })
   material.onBeforeCompile = american
   material.needsUpdate = true
