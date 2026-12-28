@@ -1340,7 +1340,8 @@ function town(layout: Layout) {
 }
 
 // ---- The forest -----------------------------------------------------------------------------
-// About 2,500 trees close the canopy on every slope, in drifts that follow the ground: red maple by
+// Some 1,200 trees stand back from the line and keep the trains in sight (`skyline`). Away from it
+// they close over the slopes in drifts that follow the ground: red maple by
 // water, tulip poplar in the coves and on the lower slopes, oak on the ridges, hemlock in the
 // ravines with laurel thickets beneath, and a few green holdouts. Open ground is only where people
 // cleared it: the town, the right of way and the river.
@@ -1383,6 +1384,103 @@ function sights(layout: Layout): [number, number, number][] {
   circles.push(...line(60, -139, 106, -139, 6, 6), ...line(76, -129, 108, -122, 8, 8))
   return circles
 }
+
+/**
+ * The height that crowns must stay under for the train to be seen, on a two-metre grid. The woods
+ * exist to be looked at with a train in them, so every place a train can be draws lines to where
+ * each view of the game puts its camera (src/view/cameras.ts), and a tree under a line stops short
+ * of it. Follow rides 44 m off on the sunny side, which changes as the line turns, so both sides
+ * count, each way. Trackside stands beside the rails and the overview looks down from the
+ * south, or on an upright phone from the east.
+ */
+function skyline(graph: RailGraph, layout: Layout, ground: (x: number, z: number) => number) {
+  const { width, depth, network } = layout
+  const nx = width / 2 + 1,
+    nz = depth / 2 + 1
+  const tops = new Float32Array(nx * nz).fill(1e9)
+  type Spot = { x: number; y: number; z: number }
+  const line = (a: Spot, b: Spot, reach = 90) => {
+    const flat = Math.hypot(b.x - a.x, b.z - a.z)
+    // A little beyond the lens too, or a crown beside it fills the frame.
+    const far = Math.min(flat + 5, reach)
+    for (let d = 0; d <= far; d += 1.5) {
+      const t = d / flat
+      const i = Math.round((a.x + (b.x - a.x) * t + width / 2) / 2),
+        j = Math.round((a.z + (b.z - a.z) * t + depth / 2) / 2)
+      if (i < 0 || j < 0 || i >= nx || j >= nz) return
+      tops[j * nx + i] = Math.min(tops[j * nx + i], a.y + (b.y - a.y) * t)
+    }
+  }
+  for (const { id, structure } of network.tracks) {
+    if (structure === 'tunnel') continue
+    const length = graph.length(id)
+    for (let s = 0; s <= length; s += 3)
+      for (const dir of [1, -1] as const) {
+        const cursor = { track: id, s, dir }
+        const { position: p, tangent: t } = graph.sample(cursor)
+        const train = [-80, -64, -48, -36, -24, -12, 0, 8].map((d) => {
+          const { x, y, z } = graph.sample(graph.offset(cursor, d)).position
+          return { x, y: y + 1.6, z }
+        })
+        const beside = (along: number, out: number, y: number) => ({
+          x: p.x + t.x * along - t.z * out,
+          y,
+          z: p.z + t.z * along + t.x * out,
+        })
+        // Upright screens look a little further from ahead, and on a curve the lens lags behind.
+        for (const bearing of [0.4, 0.6, 0.85, 1.05]) {
+          const along = 42 * Math.sin(bearing) - 7,
+            out = 42 * Math.cos(bearing)
+          for (const side of [out, -out]) {
+            // The lens rises until it clears the bank, as Sight makes it do.
+            let rise = 0.27
+            for (let d = 4; d <= 42; d += 2) {
+              const at = beside((along * d) / 42, (side * d) / 42, 0)
+              rise = Math.max(rise, (ground(at.x, at.z) + 1.25 - p.y - 1.85) / d)
+            }
+            const eye = beside(along, side, p.y + 1.85 + Math.min(rise, 1.8) * 42)
+            for (const car of train) line(car, eye)
+          }
+        }
+        for (const side of [10.3, -10.3]) {
+          const at = beside(0, side, 0)
+          const floor = ground(at.x, at.z)
+          // At the end of a bridge this lens drops below the deck.
+          const eye = { ...at, y: floor < p.y - 5 ? p.y - 2.3 : Math.max(p.y + 1.4, floor + 2.1) }
+          for (const d of [-40, -24, 24, 40, 52]) {
+            const { x, y, z } = graph.sample(graph.offset(cursor, d)).position
+            line({ x, y: y + 1.6, z }, eye)
+          }
+        }
+        for (const eye of [
+          { x: 20, y: 580, z: 342 },
+          { x: 700, y: 1160, z: 0 },
+        ])
+          line({ x: p.x, y: p.y + 1.6, z: p.z }, eye, 40)
+      }
+  }
+  /** The lowest line over a crown this wide. */
+  return (x: number, z: number, r: number) => {
+    let low = 1e9
+    for (let i = Math.ceil((x - r + width / 2) / 2); i <= (x + r + width / 2) / 2; i++)
+      for (let j = Math.ceil((z - r + depth / 2) / 2); j <= (z + r + depth / 2) / 2; j++)
+        if (i >= 0 && j >= 0 && i < nx && j < nz) low = Math.min(low, tops[j * nx + i])
+    return low
+  }
+}
+
+/** Crown radius and height in metres at scale 1, as the woods draw them. */
+const CROWN: Partial<Record<Kind, [number, number]>> = {
+  oak: [6.6, 18],
+  maple: [5.3, 15],
+  birch: [5.3, 15],
+  poplar: [4.3, 24],
+  pine: [3.6, 16],
+}
+/** The grassy ridge behind the falls bridge, open to the sky as the train comes off it. */
+const OPEN = { x: -258, z: 62, r: 52 }
+/** The smallest tree worth standing at the foot of a taller wood. */
+const SMALL = 0.3
 
 /** How strongly a bank must invite laurel before a thicket closes over it. */
 const THICKET = 0.95
@@ -1451,7 +1549,8 @@ function grow(layout: Layout): Placement[] {
 
   const rng = random(2500)
   const pieces: Placement[] = []
-  const put = (kind: Kind, x: number, z: number, yaw: number, scale: number) =>
+  const put = (kind: Kind, x: number, z: number, yaw: number, scale: number) => {
+    if (kind === 'laurel' && !fitted(kind, x, z, scale, scale)) return
     pieces.push({
       id: `wood-${pieces.length}`,
       kind,
@@ -1462,12 +1561,21 @@ function grow(layout: Layout): Placement[] {
       lift: 0,
       seed: Math.floor(1e6 * rng()),
     })
+  }
   // The woods are laid out on the hills as they were planned. The cliffs then shed what stood in
   // their way, and their benches are planted last, so the steps move no tree anywhere else.
   const ground = (x: number, z: number) => blasted(x, z, laid(x, z))
   const water = (x: number, z: number) =>
     Math.min(Math.max(0, reach(RIVER, x, z).d - reach(RIVER, x, z).w), reach(HOLLOW, x, z).d)
-  const spacing = 8.1
+  const spacing = 9.3
+  const under = skyline(graph, layout, ground)
+  /** The size at which a tree here leaves the train in sight, up to the one it would have. */
+  const fitted = (kind: Kind, x: number, z: number, scale: number, least = SMALL) => {
+    const [radius, height] = CROWN[kind] ?? [1.4, 2.2]
+    const y = ground(x, z)
+    for (let size = scale; size >= least; size -= 0.06)
+      if (y + height * size < under(x, z, radius * size + 1)) return size
+  }
   type Spot = { x: number; z: number; y: number; slope: number; score: number[] }
   const spots: Spot[] = []
   for (let gz = -depth / 2 + 4; gz < depth / 2 - 4; gz += spacing) {
@@ -1494,7 +1602,7 @@ function grow(layout: Layout): Placement[] {
           put('laurel', x, z, rng() * 6.28, 0.8 + 0.5 * rng())
         continue
       }
-      if (!seen && ring < -1.4 && rock > 0.42 && slope > 0.25 && room > 1.5 && rng() < 0.6) {
+      if (!seen && ring < -1.4 && rock > 0.36 && slope > 0.25 && room > 1.5 && rng() < 0.7) {
         put('outcrop', x, z, Math.atan2(gz1, gx1) + Math.PI / 2, 0.75 + 0.6 * rng())
         continue
       }
@@ -1567,17 +1675,41 @@ function grow(layout: Layout): Placement[] {
     for (let k = 1; k < 5; k++) if (spot.score[k] + bias[k] > spot.score[best] + bias[best]) best = k
     return best
   }
+  // Wide crowns fit beside the line less often, so the mix is taken over the trees that will stand.
+  const fits = spots.map(({ x, z }) => KINDS.map((kind) => !!fitted(kind, x, z, SMALL)))
   for (let round = 0; round < 80; round++) {
     const count = [0, 0, 0, 0, 0]
-    for (const spot of spots) count[pick(spot)]++
-    for (let k = 0; k < 5; k++) bias[k] += 0.4 * (share[k] - count[k] / spots.length)
+    let all = 0
+    for (const [i, spot] of spots.entries()) {
+      const k = pick(spot)
+      if (!fits[i][k]) continue
+      count[k]++
+      all++
+    }
+    for (let k = 0; k < 5; k++) bias[k] += 0.4 * (share[k] - count[k] / all)
   }
   for (const spot of spots) {
     const kind = KINDS[pick(spot)]
     const { x, z, y, slope } = spot
     const tall = kind === 'poplar' ? 1.08 : 1
     const exposed = 1 - 0.18 * smooth(30, 50, y)
-    put(kind, x, z, rng() * 6.28, (0.9 + 0.38 * rng()) * tall * exposed)
+    const yaw = rng() * 6.28
+    const size = fitted(kind, x, z, (0.9 + 0.38 * rng()) * tall * exposed)
+    if (!size) {
+      // Open ground beside the line grows laurel in drifts, with broomsedge between them.
+      const drift = noise(x / 24 - 9.2, z / 24 + 3.7) + 0.6 * slope
+      const n = drift > 0.05 ? 2 + Math.floor(3 * smooth(0.05, 0.6, drift) + 1.4 * rng()) : 0
+      for (let k = 0; k < n; k++) {
+        const a = rng() * 6.28,
+          far = 4.2 * Math.sqrt(rng())
+        const lx = x + Math.cos(a) * far,
+          lz = z + Math.sin(a) * far
+        if (free[cell(lx, lz)] > 0.5 && ground(lx, lz) > 0.8)
+          put('laurel', lx, lz, rng() * 6.28, 0.7 + 0.6 * rng())
+      }
+      continue
+    }
+    put(kind, x, z, yaw, size)
     // Laurel and rhododendron thickets crowd the steep banks under the hemlocks and by water.
     if ((kind === 'pine' || spot.score[0] > 1) && slope > 0.28 && rng() < 0.3) {
       const n = 2 + Math.floor(rng() * 2)
@@ -1622,9 +1754,40 @@ function grow(layout: Layout): Placement[] {
         }
       }
       if (slope < 0.6) {
-        if (gap > 27 && dice < 0.9) put(kin.kind, x, z, seeds() * 6.28, 0.66 + 0.3 * seeds())
+        const yaw = seeds() * 6.28
+        const size = fitted(kin.kind, x, z, 0.66 + 0.3 * seeds())
+        if (size && gap > 27 && dice < 0.9) put(kin.kind, x, z, yaw, size)
       } else if (dice < 0.45) put('laurel', x, z, seeds() * 6.28, 0.7 + 0.55 * seeds())
     }
   }
-  return stands.concat(pieces.map((p, i) => ({ ...p, id: `bench-${i}` })))
+  const benches = pieces.map((p, i) => ({ ...p, id: `bench-${i}` }))
+  pieces.length = 0
+  // The woods never stop in a line. Knee-high huckleberry and laurel run out from their edge in
+  // loose drifts and gather in the gullies. Planted last, so they move nothing else, and low
+  // enough for the trains to stand clear above them.
+  const low = random(2503)
+  const woods = [...older, ...benches.filter((p) => p.kind !== 'laurel')]
+  for (let gz = -depth / 2 + 5; gz < depth / 2 - 5; gz += 3.4) {
+    for (let gx = -width / 2 + 5; gx < width / 2 - 5; gx += 3.4) {
+      const x = gx + (low() - 0.5) * 3,
+        z = gz + (low() - 0.5) * 3,
+        dice = low()
+      if (free[cell(x, z)] < 0.5 || view[cell(x, z)] < 0 || laurelgapHeight(x, z) < 1.5) continue
+      if (Math.hypot(x - OPEN.x, z - OPEN.z) < OPEN.r || slopeAt(x, z) > 1.05) continue
+      let near = 99
+      for (const p of woods) near = Math.min(near, Math.hypot(p.x - x, p.z - z))
+      if (near < 3) continue
+      const ring =
+        (ground(x + 9, z) + ground(x - 9, z) + ground(x, z + 9) + ground(x, z - 9)) / 4 - ground(x, z)
+      const edge = smooth(16, 4, near),
+        gully = smooth(0.3, 1.8, ring)
+      const drift = smooth(0.12, 0.5, noise(x / 13 + 2.9, z / 13 - 6.1))
+      if (dice < 0.2 * drift * Math.max(edge, 0.8 * gully))
+        put('laurel', x, z, low() * 6.28, 0.27 + 0.17 * low())
+    }
+  }
+  return stands.concat(
+    benches,
+    pieces.map((p, i) => ({ ...p, id: `cover-${i}` })),
+  )
 }
