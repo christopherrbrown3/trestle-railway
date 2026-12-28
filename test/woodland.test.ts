@@ -10,6 +10,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MultiplyBlending,
   NormalBlending,
   OneFactor,
   OrthographicCamera,
@@ -976,6 +977,11 @@ test('the river foams round the ledge that stands in it, wherever the camera is'
   earth.follow()
   const found = mask()
   assert.notDeepEqual(found, quiet, 'the ledge breaks the current')
+  // The stone darkens itself where it is wet. A skin would stand in the air above a low one.
+  const skin = earth.group.children.find(
+    (o): o is Mesh => o instanceof Mesh && (o.material as Material).blending === MultiplyBlending,
+  )
+  assert.equal(skin?.geometry.getAttribute('position').count, 0)
 
   // The same ledge alone, cut out of the buffer that all the stones share.
   const [rock] = woods.stones
