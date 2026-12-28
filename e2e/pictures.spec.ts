@@ -47,3 +47,51 @@ test('route drawings and scenery marks stand in for held or missing pictures', a
   await expect(larch.locator('.ed-mark')).toBeHidden()
   expect(errors).toEqual([])
 })
+
+// Playtests have reported black cards on a narrow screen. The pictures must reach the screen,
+// and the title's shade must leave them in view even where a renderer draws it solid.
+test.describe('layout card pictures', () => {
+  test.use({ deviceScaleFactor: 1 })
+
+  for (const width of [390, 540, 1920]) {
+    test(`stay in view at ${width}px`, async ({ page, errors }) => {
+      await page.setViewportSize({ width, height: 960 })
+      await page.getByRole('button', { name: 'Layouts' }).click()
+      const cards = page.locator('#modal .frame')
+      await expect(page.locator('#modal .frame img[data-photo]')).toHaveCount(2)
+      await expect(page.locator('#modal .frame svg.plan:not(.blank)')).toHaveCount(0)
+
+      /** The share of the top third of each card that is not near-black. */
+      const lit = async () => {
+        const shares: number[] = []
+        for (const card of await cards.all()) {
+          const png = (await card.screenshot({ animations: 'disabled' })).toString('base64')
+          shares.push(
+            await page.evaluate(async (data) => {
+              const img = new Image()
+              img.src = `data:image/png;base64,${data}`
+              await img.decode()
+              const canvas = document.createElement('canvas')
+              canvas.width = img.width
+              canvas.height = Math.floor(img.height / 3)
+              const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+              ctx.drawImage(img, 0, 0)
+              const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+              let bright = 0
+              for (let i = 0; i < px.length; i += 4)
+                if (Math.max(px[i], px[i + 1], px[i + 2]) > 45) bright++
+              return bright / (px.length / 4)
+            }, png),
+          )
+        }
+        return shares
+      }
+
+      for (const share of await lit()) expect(share).toBeGreaterThan(0.75)
+      // Stand in for a renderer that ignores the gradient's transparency.
+      await page.addStyleTag({ content: '#modal .frame::after { background: #060f0c !important }' })
+      for (const share of await lit()) expect(share).toBeGreaterThan(0.75)
+      expect(errors).toEqual([])
+    })
+  }
+})
