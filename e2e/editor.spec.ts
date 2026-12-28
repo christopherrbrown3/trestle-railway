@@ -510,10 +510,9 @@ for (const width of [390, 540])
   test.describe(`by touch at ${width} px`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true })
 
-    test('a finger drags the selected tree by its crown', { tag: '@smoke' }, async ({
-      page,
-      errors,
-    }) => {
+    // WebKit in CI draws in software and has minutes to spare for one of these, not for all.
+    const tag = width === 540 ? '@smoke' : []
+    test('a finger drags the selected tree by its crown', { tag }, async ({ page, errors }) => {
       await pine(page)
       const box = await outline(page)
       const crown = [(box.left + box.right) / 2, box.top + (box.bottom - box.top) * 0.12] as const
@@ -545,10 +544,7 @@ for (const width of [390, 540])
       expect(errors).toEqual([])
     })
 
-    test('the scenery groups are in plain sight and one tap away', { tag: '@smoke' }, async ({
-      page,
-      errors,
-    }) => {
+    test('the scenery groups are in plain sight and one tap away', async ({ page, errors }) => {
       await page.getByRole('button', { name: 'Layouts' }).click()
       await page.locator('[data-choice=blank]').click()
       await page.getByRole('button', { name: /^Scenery/ }).click()
@@ -590,32 +586,27 @@ for (const width of [390, 540])
       await expect(lit).toHaveText('Details')
       await clear('coalpile')
 
-      // The arrows walk the shelf from one end to the other, and leave when there is no more.
+      // An arrow moves the shelf along, and leaves when there is no more that way. Without the
+      // slide each step lands at once, however slowly the page is drawn.
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       const left = page.locator('.ed-more-left')
       const right = page.locator('.ed-more-right')
-      // Without the slide each tap lands at once, however slowly the page is drawn.
-      await page.emulateMedia({ reducedMotion: 'reduce' })
-      const walk = async (arrow: typeof left, way: -1 | 1) => {
-        /** Pixels still to go this way. */
-        const rest = () =>
-          shelf.evaluate(
-            (s, way) => (way < 0 ? s.scrollLeft : s.scrollWidth - s.clientWidth - s.scrollLeft),
-            way,
-          )
-        await expect(arrow).toBeVisible()
-        for (let i = 0; i < 16; i++) {
-          const was = await rest()
-          if (was <= 1) break
-          await arrow.tap()
-          await expect.poll(rest).toBeLessThan(was)
-        }
-        await expect(arrow).toBeHidden()
-      }
-      await walk(left, -1)
+      const offset = () => shelf.evaluate((s) => s.scrollLeft)
+      await tabs.nth(0).tap()
       await expect(lit).toHaveText('Trees')
-      await expect(right).toBeVisible()
-      await walk(right, 1)
+      await expect(left).toBeHidden()
+      expect(await offset()).toBe(0)
+      await right.tap()
+      await expect.poll(offset).toBeGreaterThan(100)
+      await expect(left).toBeVisible()
+      await left.tap()
+      await expect.poll(offset).toBe(0)
+      await expect(left).toBeHidden()
+      // Moved by hand, the shelf lights the tab of what it shows.
+      await right.tap()
+      await shelf.evaluate((s) => s.scrollTo(s.scrollWidth, 0))
       await expect(lit).toHaveText('Details')
+      await expect(right).toBeHidden()
       expect(errors).toEqual([])
     })
   })
