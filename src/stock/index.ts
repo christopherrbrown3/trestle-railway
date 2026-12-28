@@ -264,6 +264,9 @@ export type Cost = { triangles: number; calls: number }
 /** Finishes each car paints or lights for itself, on every level. */
 const OWN = ['Enamel', 'Interior', 'Instruments', 'Firebox']
 
+/** The model whose sheet is the dirt on its livery, not a tint of it (`worn` in `finish.ts`). */
+const WORN = 'hopper'
+
 /** Keep the vehicle upright in a curve and pitch it on a grade. */
 function face(object: Object3D, tangent: Point) {
   axis.copy(tangent).normalize()
@@ -579,6 +582,9 @@ export class VehicleModel {
     let through: Through | undefined
     if (this.american && (name === 'Instruments' || name === 'Interior')) through = 'paint'
     const pose = rigging?.pose
+    let worn: Through | undefined
+    if (name === 'Enamel' && (STOCK[this.kind].model ?? this.kind) === WORN)
+      worn = map ? 'map' : 'paint'
     if (pose && !name.endsWith('Glass')) {
       // A finish with no map reads plain white, and lettering that glows through its own map
       // reads it once, so all of them share one program.
@@ -588,8 +594,8 @@ export class VehicleModel {
       }
       material.map ??= soft('halo')
     }
-    if (pose || gaugeWarp || fire || through || !map)
-      dress(material, { fire, gaugeWarp, through, pose })
+    if (pose || gaugeWarp || fire || through || worn || !map)
+      dress(material, { fire, gaugeWarp, through, pose, worn })
   }
 
   /** Every copy of one finish this car has made, across its files and levels. */

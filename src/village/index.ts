@@ -5,6 +5,7 @@ import { chapel } from './appalachian/chapel.ts'
 import { crossbuck } from './appalachian/crossbuck.ts'
 import { depot } from './appalachian/depot.ts'
 import { mailcart } from './appalachian/mailcart.ts'
+import { mountPeople } from './appalachian/people.ts'
 import { signal } from './appalachian/signal.ts'
 import { store } from './appalachian/store.ts'
 import { tank } from './appalachian/tank.ts'
@@ -151,6 +152,7 @@ export function createVillage(
   const tipples: VillagePlacement[] = []
   const trackside: VillagePlacement[] = []
   const buildings: VillagePlacement[] = []
+  const people: VillagePlacement[] = []
   for (const p of placements) {
     // With the shared decoder-ready loader, tipples show B6's model; without one, as in the
     // Node tests, they batch the procedural stand-in like every other piece.
@@ -164,6 +166,11 @@ export function createVillage(
     }
     if (loader && isTown(p)) {
       buildings.push(p)
+      continue
+    }
+    // The people of the Appalachian layouts are Blender models too.
+    if (loader && batchShadows && p.kind === 'traveler') {
+      people.push(p)
       continue
     }
     const key = `${Math.round(p.x / 128)},${Math.round(p.z / 128)}`
@@ -199,6 +206,8 @@ export function createVillage(
         ...(buildings.length ? [mountKit(root, buildings, loader, paints, town)] : []),
       ]
     : []
+  const crowd = loader && people.length ? mountPeople(root, people, loader, paints) : undefined
+  if (crowd) paints.pending.push(within(crowd.ready, grace))
   for (const kit of kits) paints.pending.push(within(kit.ready, grace))
   return {
     root,
@@ -213,6 +222,7 @@ export function createVillage(
     /** Once a picture: the drawing buffer's height, and whether this device may show close detail. */
     setDetail(height: number, full: boolean) {
       for (const kit of kits) kit.setDetail(height, full)
+      crowd?.setDetail(height, full)
     },
     /** Resolves once no close detail is on its way. */
     settled: () => Promise.all(kits.map((kit) => kit.settled())).then(() => {}),
@@ -220,6 +230,7 @@ export function createVillage(
       root.removeFromParent()
       plant?.dispose()
       for (const kit of kits) kit.dispose()
+      crowd?.dispose()
       for (const [key, entry] of occupied) {
         if (--entry.users === 0) {
           built.delete(key)

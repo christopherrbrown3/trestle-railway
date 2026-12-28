@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NodeIO } from '@gltf-transform/core'
 import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@gltf-transform/extensions'
-import { mergeDocuments, prune, quantize, reorder, unpartition } from '@gltf-transform/functions'
+import { mergeDocuments, prune, reorder, unpartition } from '@gltf-transform/functions'
 import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 
@@ -45,6 +45,20 @@ async function dress(doc) {
       .setMetallicRoughnessTexture(maps.Surface)
       .setMetallicFactor(0)
       .setRoughnessFactor(1)
+}
+
+/** Steps a metre for positions: a millimetre. */
+const GRAIN = 1024
+/**
+ * The game puts the parts together itself, so the file holds small whole numbers in attributes of
+ * its own: they pack to about two thirds. The steps are two degrees, a quarter of a texel and 64
+ * shades, finer than anyone sees. The last number of a shade is the kind of surface, 0 to 3.
+ */
+const store = {
+  POSITION: ['POSITION', Int16Array, [GRAIN, GRAIN, GRAIN]],
+  NORMAL: ['_FACING', Int8Array, [31, 31, 31]],
+  TEXCOORD_0: ['_SPOT', Uint16Array, [4096, 4096]],
+  COLOR_0: ['_SHADE', Uint8Array, [63, 63, 63, 255 / 64]],
 }
 
 /**
@@ -81,9 +95,6 @@ function combine(doc) {
         const at = []
         for (let i = 0; i < count; i++) {
           a.getElement(i, at)
-          // Shades in 64 steps and a quarter of a texel are finer than anyone sees, and pack well.
-          if (key === 'COLOR_0') for (let k = 0; k < 3; k++) at[k] = Math.round(at[k] * 63) / 63
-          if (key === 'TEXCOORD_0') for (let k = 0; k < 2; k++) at[k] = Math.round(at[k] * 8192) / 8192
           out.push(...at)
         }
       }
@@ -93,8 +104,10 @@ function combine(doc) {
     const whole = doc.createPrimitive().setMaterial(satin)
     for (const [key, values] of Object.entries(data)) {
       const type = { TEXCOORD_0: 'VEC2', COLOR_0: 'VEC4' }[key] ?? 'VEC3'
-      const array = new Float32Array(values)
-      whole.setAttribute(key, doc.createAccessor().setBuffer(buffer).setType(type).setArray(array))
+      const [name, Kind, most] = store[key]
+      const array = Kind.from(values, (x, i) => Math.round(x * most[i % most.length]))
+      const accessor = doc.createAccessor().setBuffer(buffer).setType(type)
+      whole.setAttribute(name, accessor.setArray(array))
     }
     const short = points < 65536 ? new Uint16Array(index) : new Uint32Array(index)
     whole.setIndices(doc.createAccessor().setBuffer(buffer).setType('SCALAR').setArray(short))
@@ -103,6 +116,7 @@ function combine(doc) {
       if (node !== head) node.dispose()
     }
     head.setName(`${name}_Parts${suffix}`)
+    head.setScale([1 / GRAIN, 1 / GRAIN, 1 / GRAIN])
     head.setMesh(doc.createMesh(head.getName()).addPrimitive(whole))
     head.setExtras({ ...head.getExtras(), parts: JSON.stringify(parts) })
   }
@@ -127,20 +141,12 @@ async function finish(doc, name) {
   }
   await doc.transform(reorder({ encoder: MeshoptEncoder }), unpartition())
   combine(doc)
+  // The numbers that were joined above are still in the file.
   await doc.transform(
-    prune({ keepLeaves: true, keepAttributes: true, keepExtras: true }),
-    quantize({
-      quantizePosition: 15,
-      quantizeNormal: 8,
-      quantizeTexcoord: 16,
-      quantizeColor: 8,
-      quantizationVolume: 'mesh',
-      cleanup: false,
-    }),
-    // The numbers that were joined and packed above are still in the file.
     prune({ keepLeaves: true, keepAttributes: true, keepExtras: true }),
     unpartition(),
   )
+  doc.createExtension(KHRMeshQuantization).setRequired(true)
   doc
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)

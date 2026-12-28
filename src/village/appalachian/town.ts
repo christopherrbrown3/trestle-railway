@@ -50,12 +50,17 @@ const ROOM = 480 / 2048 / ROOMS
 /** Vertex alpha from here up marks a window (docs/village.md). */
 const GLASS = 192
 
+/** Steps of the file's shades to a byte, and of its places on the sheet to the whole of it. */
+const TINT = 255 / 63
+const TEXELS = 4096
+
 /** Where a part lies in its building's mesh: its first point, points, first corner and corners. */
 type Span = [name: string, points: number, count: number, corners: number, length: number]
 
 /** Put the copies of a building's parts, its shell among them, into one mesh. */
 function assemble({ geometry, matrix }: Mesh, spans: Span[], copies: Copy[]) {
-  const { position: p, normal: q, color: c, uv: t } = geometry.attributes
+  // Small whole numbers, as tools/scenery/town/pack.mjs explains.
+  const { position: p, _facing: q, _shade: c, _spot: t } = geometry.attributes
   const corners = geometry.index
   const parts = new Map(spans.map((span) => [span[0], span]))
   const sum = (k: 2 | 4) => copies.reduce((n, [name]) => n + (parts.get(name)?.[k] ?? 0), 0)
@@ -84,19 +89,19 @@ function assemble({ geometry, matrix }: Mesh, spans: Span[], copies: Copy[]) {
         .toArray(position, k * 3)
       v.fromBufferAttribute(q, i).transformDirection(move)
       normal.set([v.x * 32767, v.y * 32767, v.z * 32767], k * 3)
-      const alpha = Math.round(c.getW(i) * 255)
+      const alpha = c.getW(i) * 64
       if (alpha >= GLASS)
-        color.set([room < ROOMS ? 0 : 255, c.getY(i) * 255 * shade, (n * 97) % 256, alpha], k * 4)
+        color.set([room < ROOMS ? 0 : 255, c.getY(i) * TINT * shade, (n * 97) % 256, alpha], k * 4)
       else {
-        const lamp = alpha >= 128 ? 255 : 255 * shade
+        const lamp = alpha >= 128 ? TINT : TINT * shade
         color.set(
           [c.getX(i), c.getY(i), c.getZ(i)].map((s) => Math.min(255, s * lamp)),
           k * 4,
         )
         color[k * 4 + 3] = alpha
       }
-      uv[k * 2] = (t.getX(i) + (alpha >= GLASS ? (room % ROOMS) * ROOM : 0)) * 65535
-      uv[k * 2 + 1] = t.getY(i) * 65535
+      uv[k * 2] = (t.getX(i) / TEXELS + (alpha >= GLASS ? (room % ROOMS) * ROOM : 0)) * 65535
+      uv[k * 2 + 1] = (t.getY(i) / TEXELS) * 65535
     }
     for (let i = 0; corners && i < length; i++) index[next++] = base + corners.getX(first + i) - from
     base += count
@@ -143,6 +148,9 @@ export function townFinish(source: MeshStandardMaterial, night: Clock) {
   const m = source.clone()
   m.name = 'Town'
   m.metalnessMap = null
+  // The loader finds no normals or colours of the usual names on the parts, and sets these otherwise.
+  m.flatShading = false
+  m.vertexColors = true
   m.onBeforeCompile = (s) => {
     readInside(s)
     s.uniforms.lampNight = night

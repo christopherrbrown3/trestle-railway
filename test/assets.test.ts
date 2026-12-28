@@ -160,7 +160,7 @@ test('every material map is referenced by the renderer and nothing is orphaned',
   )
 })
 
-// Only these pairs are models. Every other village file must be a workshop image.
+// Only these files are models. Every other village file must be a workshop image.
 const tippleFiles = ['tipple.glb', 'tipple-detail.glb']
 const villageModels = [
   ...tippleFiles,
@@ -168,6 +168,7 @@ const villageModels = [
   'trackside-detail.glb',
   'town.glb',
   'town-detail.glb',
+  'people.glb',
 ]
 const villageImages = shelf('public/village').filter((name) => !villageModels.includes(name))
 

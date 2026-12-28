@@ -23,11 +23,13 @@ A building script builds a shell and calls `place(name, build, at, yaw, room=, l
 
 `assembleTown` in [town.ts](../../../src/village/appalachian/town.ts) puts a whole building together from these, so it draws in one call.
 
+Because the game reads the parts itself, the file keeps normals, places on the sheet and shades as small whole numbers in `_FACING`, `_SPOT` and `_SHADE`, which pack to about two thirds. [pack.mjs](pack.mjs) lists their steps. In `_SHADE` the last number is the kind of surface below, divided by 64.
+
 ## One sheet, one material
 
 [trims.py](trims.py) paints a 2048 px sheet with the [brush](../trackside/brush.py) of the trackside pieces: brick, clapboards, trim, planks, tin, slate, paving, stone, four rooms behind glass, signs and bills. Colour, relief and roughness come from the same strokes in real units. The packed file has colour at 2048 px, relief at 1024 and roughness at 512, all as WebP.
 
-Vertex colour is baked shade times a tint. The top two bits of its 8-bit alpha say what a surface is:
+Once a building is put together, vertex colour is baked shade times a tint. The top two bits of its 8-bit alpha say what a surface is:
 
 | Alpha | Surface | RGB |
 | --- | --- | --- |
