@@ -18,6 +18,7 @@ import {
   type Train,
   trainPoses,
 } from '../src/rail/index.ts'
+import { planting } from '../src/view/planting.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -454,6 +455,26 @@ test('a cart can climb every street and lane, and the street crosses the line on
     }
   }
   assert.ok(crossed > 2, 'the street crosses the double track')
+})
+
+test('low cover runs out from the woods in drifts, below the knee and never beside the line', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const cover = layout.pieces.filter((p) => p.id.startsWith('cover-'))
+  assert.ok(cover.length > 250 && cover.length < 420, `${cover.length} low shrubs`)
+  const plants = planting(field, cover)
+  for (const { x, z, height } of plants.filter((p) => p.placed)) {
+    assert.ok(height < 1, `${height} m tall at ${x}, ${z}`)
+    assert.ok(field.at(x, z, field.rail) > 5, `beside the track at ${x}, ${z}`)
+    // The ridge behind the falls bridge is left to the grass.
+    assert.ok(Math.hypot(x + 258, z - 62) > 50, `on the open ridge at ${x}, ${z}`)
+  }
+  const woods = layout.pieces.filter((p) => (TREES as readonly string[]).includes(p.kind))
+  const reach = (p: { x: number; z: number }) =>
+    Math.min(...woods.map((t) => Math.hypot(t.x - p.x, t.z - p.z)))
+  const close = cover.filter((p) => reach(p) < 12).length
+  assert.ok(close > cover.length * 0.6, `${close} of ${cover.length} by the edge of the woods`)
 })
 
 test('some 1,150 trees cover the slopes in ecological drifts, clear of the line and the water', () => {

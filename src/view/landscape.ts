@@ -314,10 +314,19 @@ function hollowGround(maps: Maps, seed: number) {
     float blades=clamp(.34+.66*grain+(ragged-.55)*.5,.3,1.7);
     sod*=blades;
     sod=mix(sod,${rgb(0x7b6243)}*(.6+.45*patchy),worn*.62);
+    // Old fields go back to the hill in patches: olive where the ground holds water, straw on the
+    // dry swells, and russet where broomsedge and blackberry have come in. The patches are tens of
+    // metres wide with ragged edges, so they read from above the board as well as from the line.
+    float rank=swell(p,.083)+(scrub.g-.55)*.9+(ragged-.55)*.35;
+    float lank=.5+.42*sin(p.z*.057-p.x*.041+rank*3.1)+(scrub.r-.55)*.9+(fine.g-.55)*.4;
+    vec3 old=mix(${rgb(0x747038)},${rgb(0xa08a4a)},smoothstep(.34,.6,rank));
+    old=mix(old,${rgb(0x8a5231)},smoothstep(.62,.98,lank)*.6);
+    sod=mix(sod,old*blades,.72);
     // Where the modelled sward stands near the camera (src/view/undergrowth.ts), this is the
-    // thatch in the shade at its foot.
+    // thatch in the shade at its foot. Farther off the blades are not drawn, and the ground takes
+    // the tone they have together: their tips in the sun and all the shade between them.
     float thatch=1.-smoothstep(48.,108.,length(vViewPosition));
-    sod*=1.-.36*thatch;
+    sod*=.65;
     // Leaf litter lies in drifts under the crowns, reds and browns over darker humus, close in
     // value to the grass. Mid-sized noise breaks its edges and the grass shows through where it
     // thins, so a tree never leaves a disc. Where no crown stands there is none.
@@ -326,6 +335,8 @@ function hollowGround(maps: Maps, seed: number) {
     leaves=mix(leaves,sod,.2);
     float drift=litter.x*(1.25+(scrub.g-.55)*1.3+(fine.r-.55)*1.2+(ragged-.55)*1.1+(broad.r-.55)*.5);
     float fallen=smoothstep(.3,.8,drift);
+    // The wind carries some out over the grass, thinner the farther it lies from the trees.
+    fallen=max(fallen,.75*smoothstep(.0,.3,litter.x)*smoothstep(.42,.62,scrub.b+(ragged-.55)*.8+litter.x*.3));
     fallen=clamp(fallen-(grain-.9)*1.6*fallen*(1.-fallen),0.,1.);
     vec3 soilTone=mix(sod,leaves,fallen);
     // Single leaves: many on the forest floor, a few blown out over the grass and the cinders.
@@ -421,6 +432,13 @@ function hollowGround(maps: Maps, seed: number) {
       // Moss and leaf litter collect on the ledges.
       float ledge=smoothstep(.2,.7,tilt)*smoothstep(.35,.6,scrub.g+detail*.1);
       sand=mix(sand,mix(${rgb(0x4f5a32)},${rgb(0x7a5230)},smoothstep(.4,.6,broad.r)),ledge*.75);
+      #ifndef LAID
+       // Turf hangs on the shelves of a face, along some beds and not others, and thins out as the
+       // face steepens.
+       float shelf=smoothstep(.32,.56,swell(vec3(p.x,id*53.,p.z),.11)+(scrub.g-.55)*.9+(ragged-.55)*.5)
+        *smoothstep(.12,.42,g.y+(fract(id*17.9)-.5)*.3);
+       sand=mix(sand,sod*(.8+.3*patchy),shelf*.85);
+      #endif
       #ifdef LAID
        // Masonry came from one good bed of the quarry, whatever the hill behind it is made of.
        float own=inset.z;
