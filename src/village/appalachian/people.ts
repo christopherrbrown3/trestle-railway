@@ -24,17 +24,17 @@ import { type Folk, folkOf } from './folk.ts'
 // layout has a traveller. They share one file, one sheet and one material, and everyone drawn
 // as the same person at the same level is one draw.
 
-const LEVELS = ['Full', 'Mid', 'Far', 'Crowd'] as const
+const LEVELS = ['Full', 'Mid', 'Far', 'Crowd', 'Dot'] as const
 type Level = (typeof LEVELS)[number]
 /**
  * Device pixels per metre of an ordinary person from which each level shows. Below the last
  * nobody does. Somebody placed at twice the size shows it from twice as far.
  */
-export const DENSITY = { Full: 40, Mid: 10, Far: 4, Crowd: 1.6 } as const
+export const DENSITY = { Full: 40, Mid: 10, Far: 4, Crowd: 1.6, Dot: 1.6 } as const
 /**
  * Triangles of everybody in one picture and its shadows, where close detail is allowed and where
- * it is not. All of Laurel Gap fits at its best level, and the most travellers a layout may hold
- * fit at the crowd level, so a packed platform gets plainer from the back and never thins out.
+ * it is not. All of Laurel Gap fits at its best level, and the most travellers any layout may
+ * hold fit as dots, so a packed platform gets plainer from the back and never thins out.
  */
 export const ROOM = { full: 120_000, plain: 36_000 } as const
 /** Someone moves finer at this many times a threshold, and coarser at the threshold over it. */
@@ -91,6 +91,8 @@ type Person = {
   /** How large they stand, against an ordinary person. */
   size: number
   tone: Color
+  /** Triangles at each level, twice where they are drawn again for their shadow. */
+  cost: Record<Level, number>
   level?: Level
 }
 
@@ -129,8 +131,6 @@ export function mountPeople(
   const lod = new LOD()
   lod.name = 'People'
   const batches = new Map<string, InstancedMesh>()
-  /** Triangles of one person at a level, twice where they are drawn again for their shadow. */
-  const cost = new Map<string, number>()
   const people: Person[] = []
   let disposed = false
   let pixels = 0
@@ -180,7 +180,7 @@ export function mountPeople(
     let spare = room / 2
     seen.sort((a, b) => b.near - a.near)
     for (const { person, near } of seen) {
-      spare -= cost.get(nameOf(person.who, 'Full')) ?? 0
+      spare -= person.cost.Full
       if (!allowed || near < DENSITY.Full || spare < 0) break
       nearest.add(person)
     }
@@ -189,17 +189,17 @@ export function mountPeople(
       const picks = new Map<Person, Level>()
       let total = 0
       for (const { person, near } of seen) {
-        const { who, level } = person
+        const { cost, level } = person
         const rank = level ? LEVELS.indexOf(level) : LEVELS.length
         const next = LEVELS.find((each, i) => {
           if (each === 'Full' && !allowed) return false
           if (each === 'Full' && strain > 1) return nearest.has(person)
-          const from = DENSITY[each] * (each === 'Crowd' ? 1 : strain)
+          const from = DENSITY[each] * (each === 'Dot' ? 1 : strain)
           return near >= (rank <= i ? from / HYSTERESIS : from * HYSTERESIS)
         })
         if (!next) continue
         picks.set(person, next)
-        total += cost.get(nameOf(who, next)) ?? 0
+        total += cost[next]
       }
       return { picks, total }
     }
@@ -211,10 +211,18 @@ export function mountPeople(
       pressure = Math.max(1, pressure / STEP)
       chosen = eased
     }
-    // Past this nobody is close enough for anything but the crowd level.
-    while (chosen.total > room && pressure < 1e4) {
+    // Past this nobody is close enough for anything but a dot.
+    while (chosen.total > room && pressure < 1e6) {
       pressure *= STEP
       chosen = pick(pressure)
+    }
+    // The room is a promise whatever a layout holds, so the furthest would go before it broke.
+    for (let i = seen.length - 1; chosen.total > room && i >= 0; i--) {
+      const { person } = seen[i]
+      const level = chosen.picks.get(person)
+      if (!level) continue
+      chosen.picks.delete(person)
+      chosen.total -= person.cost[level]
     }
     let moved = false
     for (const person of people) {
@@ -233,6 +241,7 @@ export function mountPeople(
       const at = new Vector3()
       const turn = new Quaternion()
       const up = new Vector3(0, 1, 0)
+      const costs = new Map<Folk, Person['cost']>()
       for (const { x, y, z, yaw = 0, scale = 1, seed = 1 } of places) {
         const who = folkOf(seed)
         const mesh = scene.getObjectByName(nameOf(who, 'Mid'))
@@ -251,6 +260,8 @@ export function mountPeople(
         const { geometry } = mesh as Mesh<BufferGeometry>
         if (!geometry.boundingSphere) geometry.computeBoundingSphere()
         const sphere = (geometry.boundingSphere as Sphere).clone().applyMatrix4(matrix)
+        const cost = costs.get(who) ?? { Full: 0, Mid: 0, Far: 0, Crowd: 0, Dot: 0 }
+        costs.set(who, cost)
         const light = 0.93 + 0.035 * ((vary * 5) % 5)
         people.push({
           who,
@@ -259,9 +270,10 @@ export function mountPeople(
           radius: sphere.radius,
           size: scale,
           tone: new Color(light, light, light),
+          cost,
         })
       }
-      for (const who of new Set(people.map((person) => person.who)))
+      for (const [who, cost] of costs)
         for (const level of LEVELS) {
           const name = nameOf(who, level)
           const mesh = scene.getObjectByName(name)
@@ -275,7 +287,7 @@ export function mountPeople(
           copies.name = name
           copies.castShadow = level === 'Full' || level === 'Mid'
           const corners = geometry.index?.count ?? geometry.getAttribute('position').count
-          cost.set(name, (corners / 3) * (copies.castShadow ? 2 : 1))
+          cost[level] = (corners / 3) * (copies.castShadow ? 2 : 1)
           copies.receiveShadow = true
           copies.count = 0
           copies.visible = false

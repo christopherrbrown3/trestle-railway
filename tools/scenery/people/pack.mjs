@@ -85,6 +85,35 @@ await doc.transform(
   reorder({ encoder: MeshoptEncoder, target: 'size' }),
   prune({ keepAttributes: true }),
 )
+// All levels of a person share one set of vertices, each with its own triangles. Describing
+// thirty sets would weigh more than the simplest levels do.
+const people = Map.groupBy(doc.getRoot().listNodes(), (node) => node.getName().split('_')[0])
+for (const nodes of people.values()) {
+  const parts = nodes.map((node) => node.getMesh().listPrimitives()[0])
+  const shared = new Map(
+    ['POSITION', 'NORMAL', 'TEXCOORD_0'].map((name) => {
+      const each = parts.map((part) => part.getAttribute(name))
+      const arrays = each.map((attribute) => attribute.getArray())
+      const all = new arrays[0].constructor(arrays.reduce((sum, a) => sum + a.length, 0))
+      let at = 0
+      for (const array of arrays) {
+        all.set(array, at)
+        at += array.length
+      }
+      return [name, each[0].clone().setArray(all)]
+    }),
+  )
+  let first = 0
+  for (const part of parts) {
+    const indices = part.getIndices()
+    const count = part.getAttribute('POSITION').getCount()
+    indices.setArray(Uint16Array.from(indices.getArray(), (i) => i + first))
+    first += count
+    for (const [name, attribute] of shared) part.setAttribute(name, attribute)
+  }
+  assert.ok(first <= 65536)
+}
+await doc.transform(prune({ keepAttributes: true }))
 doc.createExtension(KHRMeshQuantization).setRequired(true)
 doc
   .createExtension(EXTMeshoptCompression)

@@ -16,11 +16,11 @@ Six townspeople in the dress of the 1940s, modelled in Blender by the scripts in
 [figures.py](figures.py) describes every garment, head and hand as a solid: a distance field built from the shapes in [clay.py](clay.py), with folds where a sleeve or trouser leg bends. [build.py](build.py) does the rest in Blender:
 
 1. OpenVDB turns each solid into a mesh, and what lies hidden under other clothes is removed.
-2. Blender's decimation makes the Full, Mid and Far levels. The Crowd level is the figure cut across at eight heights and joined by 58 flat faces, each in the colour of what it covers. Normals come from the solid itself, so folds stay smooth on few triangles.
+2. Blender's decimation makes the Full, Mid and Far levels. The Crowd level is the figure cut across at eight heights and joined by 58 flat faces, each in the colour of what it covers. The Dot level is three-sided, with legs, body and a pointed head in 15 faces, for the largest crowds a layout may hold. Normals come from the solid itself, so folds stay smooth on few triangles.
 3. The pieces are cut at their fronts, backs, sides, tops and undersides, unwrapped, and packed on one 1024 px sheet. Faces get the most room.
 4. The sheet is painted from the solids: cloth, skin, wear and dust, with the shade of each fold, arm and hat brim.
 
-[pack.mjs](pack.mjs) writes `public/village/people.glb` with meshopt geometry and one KTX2 sheet, and refuses a file over its limit.
+[pack.mjs](pack.mjs) writes `public/village/people.glb` with meshopt geometry, one set of vertices for all levels of a person, and one KTX2 sheet, and refuses a file over its limit.
 
 Units are prototype metres. Y is up, the feet stand on the origin and the person looks along +Z.
 

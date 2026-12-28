@@ -217,12 +217,20 @@ const GRADIENT = /* glsl */ `
       textureLod(panorama,at+vec2(0.,2.*stepY),0.).a,
       textureLod(panorama,at+vec2(0.,3.*stepY),0.).a)*${((TOP * PI) / 180).toFixed(6)};
   }
-  // A ridge in front of what lies behind it. Mist settles toward its foot, so each layer
-  // separates from the next by value as well as hue.
-  vec3 layer(vec3 c,float y,float crest,vec3 tone,vec3 mist,float aa){
+  // Smooth noise that closes on itself after a whole number of cells round the horizon.
+  float mottle(vec2 p,float wrap){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    vec4 q=vec4(mod(i.x,wrap),mod(i.x+1.,wrap),i.y,i.y+1.);
+    vec4 h=fract(sin(q.xyxy*127.1+q.zzww*311.7)*43758.5453);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+  }
+  // A ridge in front of what lies behind it. Mist fills the valley to one level, whatever
+  // the crest does above it, so each layer separates from the next by value as well as hue.
+  vec3 layer(vec3 c,float y,float crest,float top,vec3 tone,vec3 mist,float aa){
     float inside=1.-smoothstep(crest-aa,crest+aa,y);
-    float fog=(1.-smoothstep(crest-.05,crest,y));
-    return mix(c,mix(tone,mist,fog*.3),inside);
+    float fog=1.-smoothstep(top-.036,top+.006,y);
+    return mix(c,mix(tone,mist,fog*.4),inside);
   }
   // A ridge never outshines the sky behind it, or it would glow once the sun has gone.
   vec3 below(vec3 tone,vec3 rim,float share){
@@ -236,18 +244,28 @@ const GRADIENT = /* glsl */ `
     vec3 c=mix(rim,zenith,pow(smoothstep(0.,.6,max(d.y,0.)),.55));
     float halo=max(0.,dot(d,sun));
     c+=glow*(.55*pow(halo,8.)+1.2*pow(halo,90.));
-    c=layer(c,d.y,crest.w,below(ridgeD,rim,.92),rim,aa);
-    c=layer(c,d.y,crest.z,below(ridgeC,rim,.76),rim,aa);
-    c=layer(c,d.y,crest.y,below(ridgeB,rim,.6),rim,aa);
-    c=layer(c,d.y,crest.x,below(ridgeA,rim,.44),rim,aa);
+    // Woods seen from miles off: broad spurs that catch the light and the hollows between them,
+    // with a grain of crowns only where the lens is long enough to part them.
+    // Open sky, above every crest, needs none of it.
+    if(d.y>.092) return c;
+    float spur=mottle(vec2(u*150.+d.y*34.,d.y*11.),150.);
+    float hollow=mottle(vec2(u*420.-d.y*52.,d.y*46.),420.);
+    float fine=1.-smoothstep(.0007,.002,aa);
+    float grain=fine>0.?mottle(vec2(u*2600.,d.y*414.),2600.)-.5:0.;
+    float wood=.86+.17*spur+.11*hollow+.09*grain*fine;
+    c=layer(c,d.y,crest.w,.07,below(ridgeD,rim,.92),rim,aa);
+    c=layer(c,d.y,crest.z,.058,below(ridgeC,rim,.76)*mix(1.,wood,.35),rim,aa);
+    c=layer(c,d.y,crest.y,.047,below(ridgeB,rim,.6)*mix(1.,wood,.6),rim,aa);
+    c=layer(c,d.y,crest.x,.036,below(ridgeA,rim,.44)*wood,rim*.9,aa);
     // Below the horizon the hills come nearer, each with mist lying behind it, and take on a little
-    // of the bronze of the board's own woods.
+    // of the bronze of the board's own woods. The last of them sink into the haze of the valley,
+    // which goes on down to the foot of the picture.
     vec4 knob=skyline(u*2.+.31);
-    float crowns=.9+.1*sin(u*1900.+5.*sin(d.y*310.))*sin(d.y*560.+4.*sin(u*700.));
-    vec3 near=mix(ridgeA,vec3(.36,.2,.12),.22),mist=rim*.42;
-    c=layer(c,d.y,knob.x*.8-.04,below(ridgeA,rim,.34)*crowns,mist,aa*3.);
-    c=layer(c,d.y,knob.y*1.1-.115,below(near,rim,.25)*crowns,mist*.8,aa*3.);
-    c=layer(c,d.y,knob.z*1.4-.235,below(near,rim,.17)*crowns,mist*.5,aa*3.);
+    vec3 near=mix(ridgeA,vec3(.36,.2,.12),.3),valley=mix(rim,away,.8)*vec3(.34,.37,.42);
+    c=layer(c,d.y,knob.x*.8-.04,-.012,below(ridgeA,rim,.34)*wood,mix(rim,away,.5)*.56,aa*2.);
+    c=layer(c,d.y,knob.y*1.1-.115,-.066,below(near,rim,.25)*wood,mix(rim,away,.7)*.46,aa*2.);
+    c=layer(c,d.y,knob.z*1.4-.235,-.155,below(near,rim,.19)*wood,valley,aa*2.);
+    c=mix(c,valley*(.8+.2*wood),.8*smoothstep(.17,.42,-d.y));
     return c;
   }`
 
@@ -264,7 +282,7 @@ const DOME = `
  * The gallery the layout stands in, in the board's own metres, 87 of which are one of the
  * room's: a dark oak floor in planks, the closed cabinet that carries the board, and the light
  * of the hour raking in low from the sun's side with the table's long shadow across it. The
- * ridges are painted on the curved wall behind, which falls into shadow at its foot.
+ * ridges are painted on the curved wall behind, which dims toward its foot.
  * `table` holds half the board's width and depth, the foot of its fascia and the floor.
  */
 const GALLERY = /* glsl */ `
@@ -385,12 +403,18 @@ function ridgedSky(panorama: Texture) {
      // Among the hills the painting is the world. The hall shows once the lens stands back from the
      // table or leaves it.
      float indoors=max(room,smoothstep(0.,30.,max(off.x,off.y)));
-     c*=mix(1.,.3,smoothstep(.15,.6,-d.y));
-     float dim=mix(1.,smoothstep(table.w-60.,table.w+200.,back.y),indoors);
-     indoors*=smoothstep(blur,-blur,back.y-table.w);
+     c*=mix(1.,.55,smoothstep(.3,.8,-d.y));
+     float dim=mix(1.,mix(.24,1.,smoothstep(table.w-40.,table.w+280.,back.y)),indoors);
+     indoors*=1.-smoothstep(-blur,blur,back.y-table.w);
      star*=dim*(1.-indoors);
      c=c*dim*(1.-indoors)+${STARLIGHT}*star;
-     if(indoors>0.) c+=gallery(d,pixel)*hall*indoors;
+     if(indoors>0.){
+       // The lit painting throws a little of its haze on the boards at its foot, so the floor
+       // meets it in half-light and not in a black gap.
+       float foot=(cameraPosition.y-table.w)/max(-d.y,.001)*length(d.xz);
+       float spill=1.-smoothstep(0.,900.,back.x-foot);
+       c+=(gallery(d,pixel)*hall+mix(away,horizon,.3)*.075*spill)*indoors;
+     }
      // The lens spreads everything out of focus but a star, so tell it how bright the star is.
      gl_FragColor=vec4(c,1.-star);
      #include <tonemapping_fragment>
