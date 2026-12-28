@@ -44,8 +44,9 @@ const RAIL = 0.4
 /** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
 const CHANGE = 0.88
 const OVER = 15
-/** How much higher than the lens rises it looks on the way, in metres. */
-const VIEW = 12
+/** On the way it looks this far below its own height, in metres, and focuses this far off. */
+const VIEW = 8
+const AFAR = 70
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
@@ -551,6 +552,7 @@ export class Cameras {
       this.fov = view === 'macro' ? 32 + portrait * 21 : LENS
       near = clamp(this.distance * 0.0027, 0.065, 2)
     }
+    let vista = 0
     if (this.transition > 0) {
       if (this.arch < 0) this.arch = this.rise(field)
       this.transition = max(0, this.transition - dt)
@@ -560,7 +562,10 @@ export class Cameras {
       this.position.y +=
         sin(PI * u) * max(this.arch, min(30, this.from.distanceTo(this.wanted) * 0.12))
       // Over a hill the lens looks up from the track, across the woods and out to the ridges.
-      if (this.arch > 0) this.subject.y += sin(PI * u) * (this.arch * 1.2 + VIEW)
+      if (this.span === CROSSING) {
+        vista = sin(PI * u)
+        this.subject.y += vista * max(0, this.position.y - VIEW - this.subject.y)
+      }
       camera.fov = mix(this.fromFov, this.fov, u)
     } else {
       this.arch = 0
@@ -576,7 +581,8 @@ export class Cameras {
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     this.focus =
-      this.focusOverride || (this.transition === 0 && focalPlane > 0 ? focalPlane : this.radius)
+      this.focusOverride ||
+      (this.transition === 0 && focalPlane > 0 ? focalPlane : mix(this.radius, AFAR, vista))
     this.blur = cab
       ? 0
       : view === 'overview'

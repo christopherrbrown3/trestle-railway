@@ -607,7 +607,8 @@ for (const aspect of [540 / 960, 1.78])
     const prior = v()
     let under = 0,
       blind = 0,
-      longest = 0
+      longest = 0,
+      level = Infinity
     for (let i = 0; train.cursor.track !== 'north-bench' || train.cursor.s < 40; i++) {
       assert.ok(i < 60 * 30, 'the train gets through')
       if (i) stepTrains(graph, [train], 1 / 30)
@@ -622,6 +623,7 @@ for (const aspect of [540 / 960, 1.78])
       assert.ok(lens.y > field.at(lens.x, lens.z) + 1.5, 'the lens is out of the ground')
       if (graph.span(train.cursor.track).track.structure !== 'tunnel') continue
       under++
+      level = Math.min(level, -camera.getWorldDirection(v()).y)
       const { sight } = rig as unknown as { sight: Sight }
       const seen = poses.some((pose) =>
         [-0.4, 0, 0.4].some((share) => {
@@ -638,6 +640,7 @@ for (const aspect of [540 / 960, 1.78])
       longest = Math.max(longest, blind)
     }
     assert.ok(under > 300, `only ${under} frames in the tunnel`)
+    assert.ok(level < 0.3, `over the ridge it looks down at the grass, ${level}`)
     assert.ok(longest / 30 < 6, `no train in the picture for ${longest / 30} s`)
   })
 
