@@ -83,6 +83,9 @@ const DEPTH = `
         return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
       }`
 
+/** How far apart the looks into a disc lie, as a share of its radius. */
+const GAP = 0.45
+
 /**
  * What lies out of focus, at half the size of the picture. A lens spreads each point into a disc.
  * So each pixel gathers from its surroundings and keeps what has a disc wide enough to reach it: a
@@ -119,7 +122,7 @@ const MELT = `
           return;
         }
         // Each look takes in as much of the picture as lies between it and the next.
-        float level=log2(max(1.,reach*.45));
+        float level=log2(max(1.,reach*${GAP}));
         vec3 sum=vec3(0.);
         float all=.0001, over=0.;
         for(int i=0;i<24;i++){
@@ -156,6 +159,9 @@ export class Film {
   private soft?: WebGLRenderTarget
   private melt?: ShaderMaterial
   private hdr: boolean
+  /** Whether the picture has smaller copies of itself, and whether they have yet to be made. */
+  private copied = false
+  private fresh = false
   private allowedSamples = 0
   private auto = new AutoResolution()
   quality: Quality = 'auto'
@@ -335,6 +341,7 @@ export class Film {
         depthTexture: new DepthTexture(w, h, UnsignedIntType),
         samples: q !== 'auto' || this.auto.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
       })
+      this.copied = this.fresh = !!this.air
       const u = this.material.uniforms
       u.photo.value = this.target.texture
       u.depths.value = this.target.depthTexture
@@ -353,7 +360,14 @@ export class Film {
     const r = this.renderer
     r.info.reset()
     // Only a print with air looks at smaller copies of the picture.
-    if (this.target && this.target.texture.generateMipmaps !== !!this.air) this.resize(true)
+    if (this.target && this.copied !== !!this.air) this.resize(true)
+    const blur = this.target ? aperture * clamp(this.target.height / 950, 0.6, 2) : 0
+    if (this.target && this.copied) {
+      // And only where the lens is soft enough to look past the picture itself. A new picture makes
+      // them once whatever the lens, since a card reads nothing from a picture that lacks them.
+      this.target.texture.generateMipmaps = this.fresh || blur * GAP > 1
+      this.fresh = false
+    }
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {
@@ -361,7 +375,7 @@ export class Film {
       // Every print shares its settings with the plain one.
       const u = this.material.uniforms
       u.focus.value = focus
-      u.blur.value = aperture * clamp(this.target.height / 950, 0.6, 2)
+      u.blur.value = blur
       u.clip.value.set(camera.near, camera.far)
       this.page.material = this.material
       if (air) {

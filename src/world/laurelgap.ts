@@ -1477,6 +1477,8 @@ const CROWN: Partial<Record<Kind, [number, number]>> = {
   poplar: [4.3, 24],
   pine: [3.6, 16],
 }
+/** The grassy ridge behind the falls bridge, open to the sky as the train comes off it. */
+const OPEN = { x: -258, z: 62, r: 52 }
 /** The smallest tree worth standing at the foot of a taller wood. */
 const SMALL = 0.3
 
@@ -1758,5 +1760,34 @@ function grow(layout: Layout): Placement[] {
       } else if (dice < 0.45) put('laurel', x, z, seeds() * 6.28, 0.7 + 0.55 * seeds())
     }
   }
-  return stands.concat(pieces.map((p, i) => ({ ...p, id: `bench-${i}` })))
+  const benches = pieces.map((p, i) => ({ ...p, id: `bench-${i}` }))
+  pieces.length = 0
+  // The woods never stop in a line. Knee-high huckleberry and laurel run out from their edge in
+  // loose drifts and gather in the gullies. Planted last, so they move nothing else, and low
+  // enough for the trains to stand clear above them.
+  const low = random(2503)
+  const woods = [...older, ...benches.filter((p) => p.kind !== 'laurel')]
+  for (let gz = -depth / 2 + 5; gz < depth / 2 - 5; gz += 3.4) {
+    for (let gx = -width / 2 + 5; gx < width / 2 - 5; gx += 3.4) {
+      const x = gx + (low() - 0.5) * 3,
+        z = gz + (low() - 0.5) * 3,
+        dice = low()
+      if (free[cell(x, z)] < 0.5 || view[cell(x, z)] < 0 || laurelgapHeight(x, z) < 1.5) continue
+      if (Math.hypot(x - OPEN.x, z - OPEN.z) < OPEN.r || slopeAt(x, z) > 1.05) continue
+      let near = 99
+      for (const p of woods) near = Math.min(near, Math.hypot(p.x - x, p.z - z))
+      if (near < 3) continue
+      const ring =
+        (ground(x + 9, z) + ground(x - 9, z) + ground(x, z + 9) + ground(x, z - 9)) / 4 - ground(x, z)
+      const edge = smooth(16, 4, near),
+        gully = smooth(0.3, 1.8, ring)
+      const drift = smooth(0.12, 0.5, noise(x / 13 + 2.9, z / 13 - 6.1))
+      if (dice < 0.2 * drift * Math.max(edge, 0.8 * gully))
+        put('laurel', x, z, low() * 6.28, 0.27 + 0.17 * low())
+    }
+  }
+  return stands.concat(
+    benches,
+    pieces.map((p, i) => ({ ...p, id: `cover-${i}` })),
+  )
 }

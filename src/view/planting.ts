@@ -91,8 +91,11 @@ const PALETTE = {
   holdout: paints('#6f9059', '#7d9a5c', '#a3a95e'),
   hemlock: paints('#566f49', '#617a4d', '#7a8f59'),
   laurel: paints('#515e37', '#5e6b3e', '#76834f'),
+  huckleberry: paints('#8f4532', '#a8603a', '#9a7a45'),
 }
 type Hue = keyof typeof PALETTE
+/** A shrub planted smaller than this never grows past the knee. */
+const LOW = 0.5
 /** Leaves that have not turned at all. */
 const GREEN = PALETTE.holdout[1]
 function hues(name: Hue, rng: () => number): [Color, Color] {
@@ -200,7 +203,10 @@ function planted(field: Field, pieces: readonly Placement[]) {
     const holdout = !autumn || piece.kind === 'birch'
     const hue = hues(
       shrub
-        ? 'laurel'
+        ? // What stays low in the open is mostly huckleberry, which turns with the maples.
+          autumn && scale < LOW && noise(x / 17 - 5, z / 17 + 8) > -0.2
+          ? 'huckleberry'
+          : 'laurel'
         : species === 'hemlock'
           ? 'hemlock'
           : holdout
