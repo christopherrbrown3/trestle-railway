@@ -314,3 +314,40 @@ test('the overview of Laurel Gap takes in the whole board and shows the sunlit f
     assert.ok(hidden <= 4, `${aspect}: ${hidden} of 40 places on the towers hidden`)
   }
 })
+
+test('the overview of an Appalachian board keeps land its owner has raised or dug in the picture', () => {
+  for (const [width, depth] of [
+    [160, 120],
+    [600, 420],
+  ])
+    for (const [sx, sz] of [
+      [0.45, 0.45],
+      [-0.45, 0.45],
+      [0.45, -0.45],
+      [-0.45, -0.45],
+      [0, 0],
+    ])
+      for (const target of [100, -60]) {
+        const layout = { ...lichtensee(), land: 'appalachian' as const, width, depth }
+        layout.network = { nodes: [], tracks: [], switches: {} }
+        layout.trains = []
+        layout.pieces = []
+        layout.strokes = [{ x: width * sx, z: depth * sz, radius: 24, target, delta: 0 }]
+        const graph = new RailGraph(layout.network)
+        const field = new Field(layout, graph)
+        const { x, z } = layout.strokes[0]
+        if (target > 0) assert.ok(field.at(x, z) > 60, `the hill stands ${field.at(x, z)} m high`)
+        for (const aspect of [0.9, 1.2, 1680 / 871, 2.4]) {
+          const rig = new Cameras()
+          rig.camera.aspect = aspect
+          rig.set('overview', field, true)
+          rig.update(1, field, graph)
+          for (let i = -width / 2; i <= width / 2; i += 4)
+            for (let j = -depth / 2; j <= depth / 2; j += 4) {
+              const p = v(i, field.at(i, j), j).project(rig.camera)
+              const where = `${width} m board, ${target} m at ${x}, ${z}, shape ${aspect}`
+              assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1, `${where}: ${i}, ${j}`)
+            }
+        }
+      }
+})

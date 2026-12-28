@@ -405,14 +405,14 @@ function ridgedSky(panorama: Texture) {
      float indoors=max(room,smoothstep(0.,30.,max(off.x,off.y)));
      c*=mix(1.,.55,smoothstep(.3,.8,-d.y));
      float dim=mix(1.,mix(.24,1.,smoothstep(table.w-40.,table.w+280.,back.y)),indoors);
-     indoors*=smoothstep(blur,-blur,back.y-table.w);
+     indoors*=1.-smoothstep(-blur,blur,back.y-table.w);
      star*=dim*(1.-indoors);
      c=c*dim*(1.-indoors)+${STARLIGHT}*star;
      if(indoors>0.){
        // The lit painting throws a little of its haze on the boards at its foot, so the floor
        // meets it in half-light and not in a black gap.
        float foot=(cameraPosition.y-table.w)/max(-d.y,.001)*length(d.xz);
-       float spill=smoothstep(900.,0.,back.x-foot);
+       float spill=1.-smoothstep(0.,900.,back.x-foot);
        c+=(gallery(d,pixel)*hall+mix(away,horizon,.3)*.075*spill)*indoors;
      }
      // The lens spreads everything out of focus but a star, so tell it how bright the star is.

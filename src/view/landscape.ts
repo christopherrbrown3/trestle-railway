@@ -1147,7 +1147,7 @@ function river(maps: Maps) {
       else next=min(next,d);
     }
     near=sqrt(near);
-    return vec3(smoothstep(.02,.24,sqrt(next)-near)*smoothstep(.7,.42,near),1.02-.8*near-.7*dot(lean,toward),own);
+    return vec3(smoothstep(.02,.24,sqrt(next)-near)*(1.-smoothstep(.42,.7,near)),1.02-.8*near-.7*dot(lean,toward),own);
    }
    void main(){
     float t=seconds;

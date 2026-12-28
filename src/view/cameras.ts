@@ -84,22 +84,28 @@ export class Cameras {
   }
   /**
    * The distance at which the whole board just fits a lens looking the way `bearing` and
-   * `elevation` say, its hills and the lip of its fascia included.
+   * `elevation` say: the lip of its fascia, and the land as it has been shaped, with a tree on it.
    */
-  private whole(field: Field) {
-    const { width, depth } = field.layout
+  private whole({ layout: { width, depth }, heights, stride, floor }: Field) {
     const back = look(this.bearing, this.elevation, 1)
     const right = Y.clone().cross(back).normalize()
     const up = back.clone().cross(right)
     const high = Math.tan((LENS * PI) / 360) * 0.94
     const wide = high * this.camera.aspect
+    const { x: cx, y: cy, z: cz } = this.focusAt
     let far = 0
+    const hold = (px: number, py: number, pz: number) => {
+      const x = px - cx,
+        y = py - cy,
+        z = pz - cz
+      const aside = abs(x * right.x + y * right.y + z * right.z) / wide
+      const above = abs(x * up.x + y * up.y + z * up.z) / high
+      far = max(far, x * back.x + y * back.y + z * back.z + max(aside, above))
+    }
     for (const x of [-width / 2, width / 2])
-      for (const z of [-depth / 2, depth / 2])
-        for (const y of [-20, 45]) {
-          const p = v(x, y, z).sub(this.focusAt)
-          far = max(far, p.dot(back) + max(abs(p.dot(right)) / wide, abs(p.dot(up)) / high))
-        }
+      for (const z of [-depth / 2, depth / 2]) hold(x, min(-20, floor), z)
+    for (let i = 0; i < heights.length; i++)
+      hold((i % stride) - width / 2, heights[i] + 20, Math.floor(i / stride) - depth / 2)
     return far
   }
   private fitBoard(field: Field, build: boolean) {
