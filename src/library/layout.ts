@@ -162,7 +162,7 @@ export const STRUCTURE_COST: Readonly<Record<Structure, number>> = { ground: 1, 
 export const BRIDGE_COST: Readonly<Record<BridgeStyle, number>> = {
   arch: 4,
   steel: 4, // 215.43 vertices/m at 25 m high, against 236.91 for the arch.
-  timber: 6, // 313 vertices/m, the mean at 8 to 25 m high over all a board can hold.
+  timber: 6, // 345 vertices/m at 18 m high, spread over all a board can hold.
 }
 
 /** A layout file or object that cannot be used. The message is written for people. */

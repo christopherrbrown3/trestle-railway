@@ -121,14 +121,16 @@ export function timberFinish(maps: Maps) {
           vec3 rust = mix(vec3(.050, .036, .030), vec3(.21, .083, .033), smoothstep(.05, .26, pit + blotch * .5));
           diffuseColor.rgb = mix(rust, vec3(.20, .165, .14), stuff.g * .55) * (.7 + pit * 2.);
         } else {
-          float value = clamp(4.4 * grain + 2.2 * broad, .5, 1.5);
+          float value = clamp(5.4 * grain + 2.4 * broad, .42, 1.7);
           // Creosote bleeds away from the weather side, and worn arrises are the first to go grey.
           float open = smoothstep(.3, .95, sky);
           float grey = clamp((stuff.g - .42) * 1.5 + open * .7 + (blotch - .07) * 3.4 + (dice - .5) * .5, 0., 1.);
-          vec3 fresh = mix(vec3(.118, .074, .046), vec3(.165, .098, .055), fract(dice * 5.7));
-          vec3 wood = mix(fresh, vec3(.315, .268, .215), grey);
-          // Rain has left darker runs down the sides.
-          wood *= 1. - .38 * smoothstep(.12, .2, broad + blotch * .5) * (1. - open);
+          vec3 fresh = mix(vec3(.128, .078, .046), vec3(.2, .116, .062), fract(dice * 5.7));
+          vec3 wood = mix(fresh, vec3(.42, .36, .29), grey);
+          // The creosote has run and dried in long black tongues, and the sun has silvered the
+          // strips between them.
+          float tongue = texture2D(oak, vec2(p.x * .06 + dice * 3.1, over / 1.7 + dice)).r;
+          wood *= mix(1.25, .42, smoothstep(.118, .162, tongue + blotch * .35) * (1. - open * .7));
           if (sawn > .5) {
             // Sawn ends: rings round the heart, and splits running out from it.
             vec2 d = p.yz + vec2(.03, -.02) * dice;
@@ -208,7 +210,7 @@ export function sandstone(maps: Maps) {
         stone = mix(stone, stone * vec3(1.12, .86, .62), .6 * smoothstep(.7, 1., fract(own * 11.9)));
         // Lichen and soot blacken the brows, and dust and moss settle where it lies flat.
         stone *= 1. - .38 * smoothstep(1.1, 1.7, broad + (grit - 1.) * .3) * (1. - .5 * own);
-        stone = mix(stone, vec3(.105, .088, .042) * (.6 + .5 * grit), smoothstep(.45, .85, stuff.g + (grit - 1.) * .2) * .7);
+        stone = mix(stone, vec3(.185, .142, .085) * (.5 + .5 * grit), smoothstep(.45, .85, stuff.g + (grit - 1.) * .3) * .6);
         // A dark band where it stands in water.
         stone *= 1. - .48 * (1. - smoothstep(.06, .5, inside.y));
         diffuseColor.rgb = stone * mix(stuff.r, stuff.r * stuff.r, .5);`,
@@ -356,7 +358,7 @@ export function fitParts(root: Group, maps: Maps) {
     jobs.push(
       loadKit('abutment').then(
         (kit) => {
-          add('Bridge masonry', kit, abutment, sandstone(maps), [30, 110])
+          add('Bridge masonry', kit, abutment, sandstone(maps), [18, 70])
           if (concrete) release(concrete)
         },
         (error) => {

@@ -21,15 +21,15 @@ const KITS = {
   abutment: {
     limit: 330 * KiB,
     models: {
-      Abutment: [1, 11000, 2600, 520],
-      Lift: [2, 4600, 1100, 150],
-      Footing: [1, 900, 230, 44],
+      Abutment: [1, 8000, 1700, 400],
+      Lift: [2, 3000, 640, 110],
+      Footing: [1, 520, 110, 28],
     },
   },
   trestle: {
     limit: 90 * KiB,
     models: {
-      Post: [1, 420, 72, 14],
+      Post: [1, 460, 72, 14],
       Cap: [1, 520, 48, 14],
       Brace: [1, 260, 48, 14],
       Girt: [1, 260, 48, 14],

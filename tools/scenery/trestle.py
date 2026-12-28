@@ -65,7 +65,7 @@ class Yard:
                 a, b = start+j, start+(j+1) % n
                 self.faces.append((b, a, start+n) if back else (a, b, start+n))
 
-    def stick(self, a, b, up, w, h, light=None, pale=.5, code=WOOD, wane=1., checks=2, step=.6, grain=None):
+    def stick(self, a, b, up, w, h, light=None, pale=.5, code=WOOD, wane=1., checks=2, step=.6, grain=None, hewn=False):
         """A squared timber from `a` to `b`, `w` across and `h` along `up`.
 
         Its arrises are worn unevenly, and long drying checks run in from its ends.
@@ -91,8 +91,11 @@ class Yard:
             start = r.choice((0, r.uniform(.1, .35)))
             cuts.append((f, r.uniform(-.22, .22), start, r.uniform(.55, .8) if start == 0 else 1.01,
                          min(w, h)*r.uniform(.12, .22)))
-        chips = [[r.uniform(.5, 1.5) if near else 1 for _ in range(4)] for _ in range(n+1)]
-        lean = [r.uniform(-.0035, .0035) if near and 0 < i < n else 0 for i in range(n+1)]
+        # One arris or two still carry the round of the log, and wander with it.
+        wild = [r.choice((1, 1, 2.2, 3)) if near and hewn else 1 for _ in range(4)]
+        chips = [[wild[k]*r.uniform(.5, 1.5) if near else 1 for k in range(4)] for _ in range(n+1)]
+        sway = .009 if hewn else .0035
+        lean = [r.uniform(-sway, sway) if near and 0 < i < n else 0 for i in range(n+1)]
         rings, tones = [], []
         for i in range(n+1):
             t = spots[i]
@@ -170,11 +173,11 @@ def lying(t, f):
 
 
 def post(y):
-    y.stick((-2.2, 0, 0), (2.2, 0, 0), Z, .34, .34, ends(.42), .42, checks=3)
+    y.stick((-2.2, 0, 0), (2.2, 0, 0), Z, .34, .34, ends(.42), .42, checks=3, step=.5, hewn=True)
 
 
 def cap(y):
-    y.stick((-3.2, 0, 0), (3.2, 0, 0), Z, .36, .34, lying, .5, checks=3)
+    y.stick((-3.2, 0, 0), (3.2, 0, 0), Z, .36, .34, lying, .5, checks=3, step=.7, hewn=True)
 
 
 def brace(y):
@@ -306,7 +309,7 @@ def bumper(y):
 
 # Each model with how many levels it has and the most triangles each may take.
 MODELS = {
-    "Post": (post, (420, 72, 14)),
+    "Post": (post, (460, 72, 14)),
     "Cap": (cap, (520, 48, 14)),
     "Brace": (brace, (260, 48, 14)),
     "Girt": (girt, (260, 48, 14)),

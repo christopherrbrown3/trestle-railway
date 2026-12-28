@@ -374,10 +374,10 @@ function drawn(height: number, eye = v(0, 5 + height + 2, 12)) {
 
 /** Vertices a metre seen from afar, and all that the bays close by add, at each height. */
 const TIMBER_TABLE = [
-  ['190.12', 52770],
-  ['221.72', 61332],
-  ['300.54', 85508],
-  ['326.60', 83491],
+  ['178.70', 43384],
+  ['209.61', 51745],
+  ['287.97', 75988],
+  ['314.03', 74494],
 ]
 
 test('timber weight follows what a board full of trestle draws at 8, 12, 18 and 25 m', () => {
@@ -395,11 +395,12 @@ test('timber weight follows what a board full of trestle draws at 8, 12, 18 and 
     rows.map(({ far, close }) => [far.toFixed(2), Math.round(close)]),
     TIMBER_TABLE,
   )
-  // A layout does not say how tall a trestle stands, so its weight is the mean of the four.
-  const mean = rows.reduce((n, { metre }) => n + metre / rows.length, 0)
-  assert.equal(BRIDGE_COST.timber, Math.ceil((BRIDGE_COST.arch * mean) / arch))
-  // The tallest and longest trestle draws no more a metre than the timber once built in code.
-  for (const { metre } of rows) assert.ok(metre < 527.1, `${metre} vertices a metre`)
+  // Derived at 18 m, where the bents stand in two tiers.
+  const [low, middling, stacked, tall] = rows.map(({ metre }) => (BRIDGE_COST.arch * metre) / arch)
+  assert.equal(BRIDGE_COST.timber, Math.ceil(stacked))
+  assert.ok(low < middling && middling < stacked)
+  // The tallest, at the limit of the bents, goes no more than a twentieth over what it is charged.
+  assert.ok(tall < 1.05 * BRIDGE_COST.timber, `${tall}`)
   const { root } = crossing('timber', 12)
   const bolts = partsOf(root).trestle.filter((p) => p.model === 'Bolt')
   assert.ok(bolts.length > 45 * 8)
