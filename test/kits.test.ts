@@ -79,6 +79,33 @@ test('a ledge is stored one unit each way and starts at its foot, front and cent
   }
 })
 
+test('a ledge is closed all round, and its ends are as light as stone in the open', async () => {
+  const kit = await kitOf('rock')
+  for (const model of kit.models.filter((m) => m.name.startsWith('Ledge')))
+    for (const [k, { start, count }] of model.levels.entries()) {
+      const at = (v: number, i: number) => kit.position[v * 3 + i]
+      // Every edge of a closed skin is walked once each way, so its faces sum to nothing.
+      const sum = [0, 0, 0]
+      let area = 0,
+        light = 0
+      const corners = kit.index.subarray(start, start + count)
+      for (let i = 0; i < count; i += 3) {
+        const [a, b, c] = corners.subarray(i, i + 3)
+        const u = [0, 1, 2].map((n) => at(b, n) - at(a, n)),
+          w = [0, 1, 2].map((n) => at(c, n) - at(a, n))
+        const face = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+        for (const n of [0, 1, 2]) sum[n] += face[n] / 2
+        const size = Math.hypot(...face)
+        // An end, seen where a course stops.
+        if (Math.abs(face[0]) < 0.9 * size) continue
+        area += size
+        for (const v of [a, b, c]) light += (size * kit.color[v * 4]) / 255 / 3
+      }
+      assert.ok(Math.hypot(...sum) < 0.02, `${model.name} level ${k} is open: ${sum}`)
+      assert.ok(light / area > 0.5, `${model.name} level ${k}: an end at ${light / area}`)
+    }
+})
+
 test('the colours of a plant say whether a vertex is a blade, a leaf or a stone', async () => {
   const kit = await kitOf('undergrowth')
   const kinds = (name: string) => {
