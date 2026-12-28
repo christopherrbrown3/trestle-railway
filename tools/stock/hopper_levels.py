@@ -12,6 +12,7 @@ command and pass --preview to the packer.
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+import zlib
 
 import bpy
 import numpy as np
@@ -19,8 +20,10 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import build
 from hopper import (
-    CENTRES, END, LENGTH, OFFSET, POSTS, RADIUS, SIDE, SPACING, STENCILS, UV, artwork,
+    CAGE, CENTRES, END, LENGTH, OFFSET, PAINTED, POSTS, RADIUS, RIB, SIDE, SPACING, STENCILS, UV,
+    artwork,
 )
+from geometry import PAINT, parts
 from northern_parts import lod
 from stock_levels import Export, Package
 from widecab import encode
@@ -28,10 +31,23 @@ from widecab import encode
 LEVELS = (("full",(30000,16)),("middle",(10000,8)),("far",(2000,4)))
 
 
+def display(rgb):
+    """Linear light to sRGB bytes."""
+    rgb = np.clip(rgb,0,1)
+    return np.rint(255*np.where(rgb<.0031308,rgb*12.92,1.055*rgb**(1/2.4)-.055)).astype(np.uint8)
+
+
 def skin():
-    """Two separate long side sheets, scoured inner wall, coal and a neutral swatch."""
+    """Two separate long side sheets, scoured inner wall, coal and a neutral swatch.
+
+    The sheets are what lies on the paint: chalk, road dust and rust in RGB, and
+    in alpha how much of the livery still shows between them. The game adds the
+    two (src/stock/finish.ts), so no livery can darken the dirt or the lettering.
+    """
     rng = np.random.default_rng(3001)
-    color = np.full((1024,1024,3),255,dtype=np.uint8)
+    color = np.full((1024,1024,4),255,dtype=np.uint8)
+    # A fitting reads the white swatch, which holds no livery.
+    color[:,:,3] = 0
     relief = np.zeros((1024,1024),dtype=np.float32)
     for i in range(3):
         y,x = np.indices((204,992),dtype=np.float32)
@@ -45,30 +61,54 @@ def skin():
             hi = (1-f)*field[b+1,a]+f*field[b+1,a+1]
             return lo*(1-g)+hi*g
 
-        # Dirt follows the vertical rivet lines and collects behind the feet
-        # of the posts. Water from the rim leaves long, broken orange trails.
+        # The outer 11 cm beside each post's middle are the post itself. Dirt settles
+        # on its face, the recess behind it stays dark, and rust starts at the rivets,
+        # under the rim and over the sill. Rain draws both down the sheets.
         distance = np.minimum.reduce([abs((2*u-1)*END-x0) for x0 in POSTS])
+        post = np.clip((.112-distance)*90,0,1)
         edge = np.minimum(v,1-v)
-        seams = np.exp(-((distance-.116)*26)**2)
+        seams = np.exp(-((distance-.127)*30)**2)
         lip = np.exp(-edge*16)
         pits = noise(256,60)
         wash = noise(28,8)
+        broad = noise(11,3)
         grain = rng.normal(0,1,x.shape)
-        streaks = np.maximum(0,noise(560,3)-1.04)
-        wet = np.maximum(0,noise(115,2)+.24*wash)
-        rust = .21*wash+.24*pits+.1*grain+.37*wet+.45*streaks
-        rust += .92*seams+.88*lip+.15*v
-        rust = np.clip((rust-.54)*1.17,0,1)
+        streaks = np.maximum(0,noise(560,3)-.9)
+        runs = np.maximum(0,noise(230,2)-.35)
+        rain = noise(150,1)+.6*noise(420,2)
+        rgb = np.zeros((*x.shape,3))
+        paint = np.ones_like(x)
+
+        def lay(tone,cover):
+            nonlocal rgb,paint
+            cover = np.clip(cover,0,1)
+            rgb = rgb+(np.array(tone)-rgb)*cover[:,:,None]
+            paint = paint*(1-cover)
+
+        # Sun-chalked paint, then coal dust from the top, road dust from below, rust last.
+        lay((.240,.229,.212),.47+.07*broad+.05*wash+.075*rain*(1-post)+.022*grain+.10*post)
+        lay((.045,.043,.043),.42*np.exp(-v*7)*(1+.5*wash)+.16*runs*(1-v))
+        lay((.430,.370,.295),(.09+.30*v**3+.05*wash+.16*runs*v)*(.55+.75*post))
+        rust = (.60*seams+.75*lip+.17*wash+.20*pits+.07*grain+.40*streaks+.12*runs
+                +.24*post*np.exp(-(1-v)*5)+.12*v+.15*np.maximum(0,broad+.4*wash-.35)-.24)
         if i==2:
-            rust = np.clip(rust*.42+.35*v+.09*wash,0,1)
-        iron = np.array([36,37,39])+(
-            3.7*grain+4*wash+3*pits+7*v-6*wet-13*lip)[:,:,None]
-        oxide = np.array([132,73,43])+(11*grain+11*pits+9*wash)[:,:,None]
-        rgb = iron+(oxide-iron)*rust[:,:,None]
+            rust = rust*.5+.42+.12*broad
+        rust = np.clip(rust,0,.86)
+        shade = np.clip(1+.16*pits+.07*grain,.5,1.5)
+        lay((.350,.122,.046),rust*.74)
+        lay((.125,.052,.030),np.clip(rust-.45,0,1)*.9)
+        # Contact shade in the corner between a post and its sheet, and under the rim.
+        contact = 1-.55*np.exp(-np.maximum(distance-.112,0)*17)*(1-post)
+        contact *= 1-.38*np.exp(-v*22)
+        rgb *= (contact*shade)[:,:,None]
+        paint *= contact
+        # The eye reads the grain in the dirt. Smooth alpha packs into a third of the bytes.
+        paint = paint.reshape(51,4,248,4).mean(axis=(1,3)).repeat(4,axis=0).repeat(4,axis=1)
         rivets = np.exp(-((distance-.129)*50)**2-(np.sin(13*np.pi*v)*3)**2)
         h = .93*rivets+.63*seams-.68*lip
         start = 12+i*222
-        color[start:start+204,16:1008] = np.clip(rgb,10,255)
+        color[start:start+204,16:1008,:3] = display(rgb)
+        color[start:start+204,16:1008,3] = np.rint(255*paint)
         relief[start:start+204,16:1008] = h
     # Fractures in the coal. Give each stone its own cleavage plane and
     # leave a dark seam where two stones meet.
@@ -91,7 +131,7 @@ def skin():
             value = np.where(closer,tone,value)
     contact = np.clip((second-first)*5,0,1)
     light = 65+55*value+105*contact+90*slope+rng.normal(0,12,u.shape)
-    color[778:998,16:948] = np.clip(light[:,:,None]*[.975,.986,1],40,255)
+    color[778:998,16:948,:3] = np.clip(light[:,:,None]*[.975,.986,1],40,255)
     relief[778:998,16:948] = .88*contact+2.32*slope
     small = relief.reshape(512,2,512,2).mean(axis=(1,3))
     dy,dx = np.gradient(small)
@@ -104,10 +144,12 @@ def print_atlas(color):
     """Keep the number boards in register when the detail file arrives."""
     image = color.copy()
     scale = len(image)//512
-    image[334*scale:384*scale] = [32,32,32]
+    # The stencilled panels match the sheet they stand on.
+    image[334*scale:384*scale] = np.median(
+        image[50*scale:80*scale,122*scale:138*scale].reshape(-1,4),axis=0)*(.88,.88,.88,.95)
     if scale==1:
         # The bed has its own colour map at this level.
-        image[384:,:477] = 255
+        image[384:,:477] = [255,255,255,0]
     for label,tile in STENCILS.items():
         a,b,c,d = [q*scale for q in tile]
         y,x = np.mgrid[b:d,a:c]
@@ -117,8 +159,23 @@ def print_atlas(color):
             for (i,j),(k,l) in zip(path,path[1:]+path[:1]):
                 if j!=l:
                     ink ^= ((j>v)!=(l>v)) & (u<i+(v-j)*(k-i)/(l-j))
-            image[b:d,a:c][ink] = [238,233,217]
+            image[b:d,a:c][ink] = [238,233,217,0]
     return image
+
+
+def save(folder,name,image):
+    """Write RGBA bytes as they are. Blender would divide the colour by its alpha."""
+    size = len(image)
+    rows = b"".join(b"\0"+row.tobytes() for row in image)
+
+    def chunk(kind,data):
+        return (len(data).to_bytes(4,"big")+kind+data
+                +zlib.crc32(kind+data).to_bytes(4,"big"))
+    head = size.to_bytes(4,"big")*2+bytes((8,6,0,0,0))
+    data = (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",head)+chunk(b"sRGB",b"\0")
+            +chunk(b"IDAT",zlib.compress(rows,9))+chunk(b"IEND",b""))
+    (folder/f"{name}-{size}.png").write_bytes(data)
+    return data
 
 
 def maps(folder):
@@ -126,17 +183,18 @@ def maps(folder):
     textures = {}
     for name,texture in zip(("Tinplate","Relief"),skin(),strict=True):
         n = len(texture)//2
-        half = np.rint(texture.reshape(n,2,n,2,3).mean(axis=(1,3))).astype(np.uint8)
-        normal = name=="Relief"
-        textures[name] = encode(folder,name,texture if normal else print_atlas(texture),
-                                normal,png=True)
-        encode(folder,name,half,normal,png=True)
-        if name=="Tinplate":
-            textures["Boards"] = encode(folder,"Boards",print_atlas(half),png=True)
+        half = np.rint(texture.reshape(n,2,n,2,-1).mean(axis=(1,3))).astype(np.uint8)
+        if name=="Relief":
+            textures[name] = encode(folder,name,texture,True,png=True)
+            encode(folder,name,half,True,png=True)
+            continue
+        textures[name] = save(folder,name,print_atlas(texture))
+        save(folder,name,half)
+        textures["Boards"] = save(folder,"Boards",print_atlas(half))
     return textures
 
 
-def coordinates(point,finish):
+def coordinates(point,finish,color):
     """Project the side and slope sheets. Unmapped fittings sample white."""
     x,y,z = point
     if finish=="Coal":
@@ -151,12 +209,49 @@ def coordinates(point,finish):
     if ((abs(y-1.24)<.0001 and abs(abs(z)-SIDE)<.0001) or
             (abs(y-.344)<.0001 and abs(abs(z)-1.051)<.0001)):
         return .5+x*.099+z*.016,.532+(1.24-y)*.048+z*.043
+    if color in PAINTED:
+        # Ribs, sills and ends carry on the dirt of the sheet they stand on.
+        strip = 0 if color!=CAGE and z>0 else 1
+        along = z/END*2 if color==CAGE else min(max(x/END,-1),1)
+        down = min(max((3.765-y)/2.566,.005),.995)
+        return (512+492*along)/1024,(15+strip*222+198*down)/1024
     return .97,.873
+
+
+def dirt():
+    """The mean rib and the mean sheet, for the distant car that has no map."""
+    color = skin()[0][12:216,16:1008]/255
+    light = np.where(color<.04045,color/12.92,((color+.055)/1.055)**2.4)
+    light[:,:,3] = color[:,:,3]
+    x = (2*(np.arange(992)+.5)/992-1)*END
+    post = np.minimum.reduce([abs(x-x0) for x0 in POSTS])<.1
+    return light[:,post].mean(axis=(0,1)),light[:,~post].mean(axis=(0,1))
+
+
+def weather():
+    """Say in the vertex alpha how much livery a surface shows, before its map is read."""
+    rib,sheet = (None,None) if lod.near else dirt()
+    for name,p in parts.items():
+        if "Enamel" not in p.batches:
+            continue
+        layer = bpy.data.objects[f"{name}_Enamel"].data.color_attributes["Finish"]
+        for spot,color in zip(layer.data,p.batches["Enamel"].colors,strict=True):
+            r,g,b,_ = spot.color
+            if color not in PAINTED:
+                spot.color = (r,g,b,0)
+            elif lod.near:
+                spot.color = (r,g,b,g)
+            else:
+                tone = sheet if color==PAINT else rib
+                spot.color = (r*tone[0],g*tone[1],b*tone[2],g*tone[3])
 
 
 def finish_scene(folder,path,scenes,fast):
     """Fit the actual sheet and load maps to the editable scene before packing."""
     size = 1024 if lod.full else 512
+    colors = {name:p.batches["Enamel"].colors for name,p in parts.items()
+              if "Enamel" in p.batches}
+    weather()
 
     def image(tree,name):
         n = size//2 if name=="Relief" else size
@@ -179,7 +274,8 @@ def finish_scene(folder,path,scenes,fast):
         m.diffuse_color = (1,1,1,1)
         bsdf.inputs["Base Color"].default_value = m.diffuse_color
         if finish=="Enamel":
-            bsdf.inputs["Roughness"].default_value = .57
+            bsdf.inputs["Roughness"].default_value = .84
+            bsdf.inputs["Metallic"].default_value = .02
         if lod.near and finish!="Chassis":
             albedo = image(tree,"Tinplate" if lod.full or finish=="Coal" else "Boards")
             albedo.location = (-1030,400)
@@ -201,7 +297,8 @@ def finish_scene(folder,path,scenes,fast):
             continue
         points = [(v.co.x,v.co.z,-v.co.y) for v in mesh.vertices]
         found.update(UV.keys() & set(points))
-        uv = [coordinates(p,finish) for p in points]
+        paint = colors[mesh.name.split("_")[0]] if finish=="Enamel" else [None]*len(points)
+        uv = [coordinates(p,finish,color) for p,color in zip(points,paint,strict=True)]
         layer = mesh.uv_layers.new(name="Sheet")
         for loop in mesh.loops:
             u,v = uv[loop.vertex_index]

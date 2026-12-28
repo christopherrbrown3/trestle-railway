@@ -1,5 +1,5 @@
 import { History } from '../library/history.ts'
-import { formatFor, validateLayout } from '../library/layout.ts'
+import { assertAdditions, formatFor, validateLayout } from '../library/layout.ts'
 import type { Layout } from '../world/types.ts'
 
 /** The live world the editor changes. `apply` must show the layout before resolving. */
@@ -46,7 +46,9 @@ export class Session {
       const draft = this.draft()
       const result = change(draft)
       // Checked as the format it would be saved in, so an edit that adds anything new reads as format 2.
-      await this.show(validateLayout({ ...draft, version: formatFor(draft) }), before)
+      const next = validateLayout({ ...draft, version: formatFor(draft) })
+      assertAdditions(before, next)
+      await this.show(next, before)
       // The previous layout object is no longer live, so it is still the exact prior state.
       this.history.push(before)
       return result

@@ -47,17 +47,24 @@ The kit combines geometry by finish in 128 m cells. All cells share materials. T
 
 ## Laurel Gap
 
-The three coal town buildings face +Z. [Field](../src/world/field.ts) grades a level site under each, including the porch and front steps. The company house stands on stone piers that reach 0.78 m below grade. At scale 1 the stairs end at z = 5.70 m for the deepest porch, 7.25 m for the store and 8.56 m for the chapel. To line up a street, set the wall centres back by those distances. The buildings remain in preview until the expansion opens.
+The depot, company house, store and chapel are [Blender models](../tools/scenery/town/README.md) that face +Z. They share one file, one painted sheet and one material, so each building is one draw. [Field](../src/world/field.ts) grades a level site under each, including the porch and front steps. Footings go at least 0.5 m below grade. At scale 1 the steps end 5.79 m in front of a house's centre, 7.23 m for the store and 8.59 m for the chapel. To line up a street, set the centres back by those distances. The buildings remain in preview until the expansion opens.
 
-The house seed picks a paint scheme, a narrow stoop or one of two full porches, tin colour and window curtains. Seeds 1–3 show all three porches. The store has a loading porch, a brick parapet and a roof that drains to the yard. The chapel has a white clapboard nave, board-and-batten gables and a louvred tower. Window glass uses painted reflections in daylight. After dusk the rooms atlas lights selected windows without adding lights.
+A building is a shell and parts, such as a window, a bracket or a bay of canopy. The file holds each part once and says where its copies stand. [Town](../src/village/appalachian/town.ts) puts them together when `town.glb` arrives. `town-detail.glb` holds the full level and loads when a camera comes near, by the same rules as the [trackside pieces](#trackside-pieces). Until then, or if a file fails, plain outlines of the same size hold the places.
 
-| Building | Vertices, including contact shadows | Station equivalents (54,000 vertices each) |
+A company house has three roofs with their own porches, and six paints. Its seed picks among them, but houses within 26 m of each other never share a paint, and houses within 17 m never share a roof. The seed also picks the colour of the woodwork on a depot and a store. After dusk some rooms are lit and lamps burn on porches and under the canopy. Their light falls on the ground and walls around them through the [lamplight pass](../src/view/lamplight.ts).
+
+| Building | Vertices, middle and far | Station equivalents (54,000 vertices each) |
 | --- | ---: | ---: |
-| Company house | 10,176 to 11,080 | 0.2052 with close-set balusters |
-| Company store | 18,767 | 0.3475 |
-| Clapboard chapel | 24,800 | 0.4593 |
+| Depot | 53,891 | 0.998 |
+| Company house | 9,804 to 11,790 | 0.218 for the one with a kitchen |
+| Company store | 22,873 | 0.424 |
+| Chapel | 17,864 | 0.331 |
 
-The editor charges the highest measured count for each kind. [Coal town tests](../test/coal-town.test.ts) check the weights against the actual buffers, including transparent faces. For review, run `node scripts/review-shots.mjs webkit --world bench --label k2` and repeat for `--world twin`. Keep the results in ignored `output/review/`.
+The editor charges the highest count for each kind. [Town tests](../test/town.test.ts) check footprints, budgets, clearances, costs, loading and light against the shipped files. One of them looks through every opening of the depot for daylight where a wall should be. [Coal town tests](../test/coal-town.test.ts) check the graded sites and the choice of paint and roof.
+
+### Townspeople
+
+On Appalachian land a `traveler` is one of six [Blender people](../tools/scenery/people/README.md) in the dress of the 1940s: a station agent, a miner, a lady, a child who waves, a trackman and a traveller. The seed picks the person, and small changes of height and tone keep two of the same apart. [People](../src/village/appalachian/people.ts) loads `people.glb` with the first board that has one of them and draws everyone who is the same person at the same level as instances. The full level shows from 40 device pixels per metre where close detail is allowed, the middle one from 10, the far one from 4 and a crowd level of 58 triangles from 1.6. Below that nobody is drawn, and only the two closer levels cast shadows. Somebody placed larger keeps each level from further off. Everybody in the picture shares one budget, shadows included: 120,000 triangles where close detail is allowed and 36,000 elsewhere. All of Laurel Gap fits at its best level. On a board packed with travellers half of the room goes to the nearest at full detail, and the rest get plainer from the back until they fit. The last step is a dot of 15 triangles, drawn only when the picture is full. The [render budget](library.md#render-budget) lets a layout hold 2,285 travellers, and all of them fit as dots, so nobody drops out. If a change to the models ever broke that, the furthest would go before the budget did. Alpine and winter layouts keep the plain figure and download nothing.
 
 ### Trackside pieces
 
@@ -76,26 +83,13 @@ A seed sets how light or warm the paint has weathered and whether a signal's upp
 
 The tank and the signal grade their own level site. Turn the tank's front to the line: its raised spout then stops at the edge of the footprint, 2.6 m from the centre line on either gauge and above every train. The cart rests on the depot's platform. [Trackside tests](../test/trackside.test.ts) check the outlines, clearances, costs, loading and light against the shipped files.
 
-### Appalachian finishes
-
-[Workshop](../src/village/workshop.ts) batches each finish per cell. Only placements using these finishes request their maps. Apply vertex tints to the neutral stock. Dimensions below are in metres at scale 1.
-
-| Finish | Use |
-| --- | --- |
-| `brick` | A 3.52 m square with 44 running-bond courses and 16 bricks across. Each brick and joint spans 22 × 8 cm. Keep V continuous across separate wall bands. The relief map loads with the colour map, into a channel of the [relief sheet](#relief-sheet). |
-| `timber` | 3.6 × 1.8 m. Grain runs along U. Boxes and applied trim vary the cut and orient the grain along their long dimension in the wall plane. `b.dressed('timber', tint, x, y, z, length, height, depth)` cuts a chamfer along X. Pass `false` as the last argument to omit buried ends. It also accepts `lime` and `tin`. |
-| `clapboard` | Use `b.clapboards(tint, width, base, eave)` on the +Z face of the wall. Sixteen courses per 4.8 × 2.56 m sample, with a 26 mm projection at each lap. Window glass and casing must clear the lap. |
-| `tin` | Zinc sheet and relief, 4 × 4 m. `b.tinRoof(tint, width, run, drop)` starts at the local ridge and falls towards +Z. The seams follow the slope and are about 50 cm apart. |
-| `panes` | `b.glass(x, y, z, w, h, slot, 'panes')` reflects wooded ridges. Slot 0 stays dark and 1–3 have different curtains. Pass `undefined` for a seeded choice. |
-| `signs` | Import `lettering` from the workshop and pass its UVs to `b.panel('signs', 0xffffff, x, y, z, w, h, lettering('depot'))`. The atlas has `depot` (Laurel Gap), `freight`, `tickets`, `road` (Ridge & Hollow R.R.), `railroad` and `crossing` for the two crossbuck arms. The buildings use `coal`, `store`, `open` and `chapel`. |
-
 ### Relief sheet
 
-A relief map is one grey height, so brick, granite, flags and tin each fill one channel of a single 768 px texture instead of holding one apiece. The `tiles` of the Swiss roofs have a second sheet. A map is drawn into its channel the first time a finish needs it, and `readRelief` in the workshop picks the channel in the shader. One program serves every finish with bumps. To add a relief, give it a free channel in `reliefs`.
+A relief map is one grey height, so granite and flags each fill one channel of a single 768 px texture instead of holding one apiece, with room for two more. The `tiles` of the Swiss roofs have a second sheet. A map is drawn into its channel the first time a finish needs it, and `readRelief` in the workshop picks the channel in the shader. One program serves every finish with bumps. To add a relief, give it a free channel in `reliefs`.
 
 ## Sources and local inspection
 
-Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned [Manrope](../public/notices/manrope.txt) and [Oswald](../public/notices/oswald.txt) fonts under the SIL OFL. Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twenty local WebP maps under `public/village`. Add `--appalachian` to write only the eight Laurel Gap maps (518,030 bytes together). Chromium revisions can change encoded bytes. The Alpine preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
+Geometry, surface patterns, original poster illustration and lettering layouts are authored in this repository. [The generator](../tools/village/surfaces.mjs) uses the pinned [Manrope](../public/notices/manrope.txt) font under the SIL OFL. Run `node tools/village/surfaces.mjs` from the root with Playwright Chromium installed. It writes twelve local WebP maps under `public/village`. Chromium revisions can change encoded bytes. The Alpine preview uses the existing [CC0 grass and Alps panorama](materials.md). Runtime materials load locally.
 
 The [WebKit capture](../tools/village/proof.jpg) shows the station, church, platform detail and evening lighting. It uses the layout positions and seeds on a flat fitting board. To reproduce the views after reserving the local preview port, run the following commands from the repository root.
 

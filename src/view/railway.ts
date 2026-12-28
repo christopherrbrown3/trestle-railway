@@ -369,7 +369,13 @@ export class Railway {
       this.sky.sun.shadow.camera.layers[layout.land === 'appalachian' ? 'enable' : 'disable'](SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
-        this.lamps.gather(candidate.village.root)
+        const { village } = candidate
+        this.lamps.gather(village.root)
+        // A model that lands after the table opened brings lamps of its own.
+        if (!village.whole)
+          village.arrived.then(() => {
+            if (this.table === candidate) this.lamps?.gather(village.root)
+          })
       }
       const state = reset
         ? opening(layout)
@@ -475,6 +481,8 @@ export class Railway {
     }
     this.seconds += dt
     const target = this.table.step(this.running ? dt : 0, this.seconds, this.sky, this.active)
+    this.rig.woods = this.table.woods
+    this.rig.ledges = this.table.dressing?.ledges
     this.rig.update(dt, this.field, this.graph, target)
     // After the poses and the camera, each car picks its detail level for this picture.
     const { fleet } = this.table

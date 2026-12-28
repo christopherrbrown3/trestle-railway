@@ -23,3 +23,15 @@ test('the build drops the notes and indentation inside shaders and nothing else'
   assert.equal(tidy(source.join('\n'), '/app/src/view/leaf.ts'), kept.join('\n'))
   assert.equal(tidy(source.join('\n'), '/app/node_modules/three/three.js'), undefined)
 })
+
+test('the build stands in for the Zstandard decoder that KTX2Loader would bring', () => {
+  const { plugins } = (config as unknown as () => { plugins: Plugin[] })()
+  const zstd = plugins.find(({ name }) => name === 'trestle-zstd')
+  assert.equal(zstd?.apply, 'build')
+  const swap = zstd?.transform as unknown as Transform
+  const loader = '/app/node_modules/three/examples/jsm/loaders/KTX2Loader.js'
+  const source = "import { ZSTDDecoder } from '../libs/zstddec.module.js';"
+  assert.match(swap(source, loader) ?? '', /^import \{ ZSTDDecoder \} from ".*no-zstd\.ts";$/)
+  assert.equal(swap(source, '/app/src/view/leaf.ts'), undefined)
+  assert.throws(() => swap('', loader), /no longer imports zstddec/)
+})

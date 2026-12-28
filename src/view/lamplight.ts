@@ -244,6 +244,20 @@ export class Lamplight {
             air: 0.35,
           }),
         )
+      // Buildings from the workshop bring a list: lit windows, and bulbs under tin shades.
+      for (const { at, area, aim, half } of (o.userData.glows ?? []) as Patch[]) {
+        const pane = area > 0
+        this.still.push(
+          lamp({
+            at,
+            along: half,
+            face: pane ? aim : v(0, -1, 0),
+            power: pane ? min(5, 1.5 * area) : 5.5,
+            reach: pane ? 10 : 9,
+            air: pane ? 0.25 : 0.8,
+          }),
+        )
+      }
       if (!(o instanceof Mesh)) return
       const { name } = o.material as Material
       const geometry = o.geometry as BufferGeometry

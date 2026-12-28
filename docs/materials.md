@@ -15,4 +15,6 @@ The environment source for `alps.jpg` is the tonemapped panorama [Alps Field, Po
 
 Use `bash tools/materials.sh` from a clean checkout to reproduce the packaging. A new upstream revision or OS JPEG encoder may change the resulting bytes. Compare the images before changing the shipped files.
 
+After regenerating, run [`tools/jpeg.py`](../tools/jpeg.py), whose header lists its two pinned Python packages. It recodes every JPEG in `public/` as progressive with the same coefficients and colour profile, and refuses a file whose decoded pixels would change. That took 777,621 bytes off the twelve shipped files; each decodes identically in Chromium and WebKit, though it takes about twice as long to decode, 35 ms more for the panorama.
+
 The [download checksums](../tools/materials.sha256) record the original archives and panorama. After regeneration, run `shasum -a 256 -c tools/materials.sha256` to check for upstream changes.

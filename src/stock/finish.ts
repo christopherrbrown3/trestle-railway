@@ -75,16 +75,27 @@ type Needs = {
   through?: Through
   /** Where the parts of a bundled car are. */
   pose?: Pose
+  /**
+   * Its colours are the dirt and lettering that lie on the livery, and their alpha is how much of
+   * the livery still shows. `map` reads that from the sheet too, `paint` from the vertices alone.
+   */
+  worn?: Through
 }
 
 const dressed = new WeakMap<
   Material,
-  Firelight & { gaugeWarp: Warp; through: { value: number }; pose: Pose }
+  Firelight & {
+    gaugeWarp: Warp
+    through: { value: number }
+    pose: Pose
+    worn: { value: number }
+  }
 >()
 
 /**
  * The one patch of the American finishes. It moves each part with its pivot, warps the running gear to the rails, glows a
- * cab's dials and lining through their own colours, and lights a steam engine from its fire:
+ * cab's dials and lining through their own colours, lays the dirt of a worn car over its livery,
+ * and lights a steam engine from its fire:
  * straight from the ashpan onto what faces it, and back up from the glowing ballast onto the
  * wheels, rods and skirts. The light is part of the finish, so it adds none to the scene
  * (plan 4.3) and works in Economy.
@@ -106,7 +117,16 @@ objectNormal = spin(pose[part], objectNormal);`,
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <common>',
-      '#include <common>\nuniform vec3 fireAt,firelight;\nuniform float through;',
+      '#include <common>\nuniform vec3 fireAt,firelight;\nuniform float through,worn;',
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+#if defined(USE_MAP)&&defined(USE_COLOR_ALPHA)
+ // Dirt adds to the paint it covers in part. Multiplied, rust on a black car would be black.
+ if(worn>0.)diffuseColor.rgb=sampledDiffuseColor.rgb*vColor.rgb
+  +diffuse*vColor.a*(worn>1.?sampledDiffuseColor.a:1.);
+#endif`,
     )
     .replace(
       '#include <emissivemap_fragment>',
@@ -128,15 +148,18 @@ objectNormal = spin(pose[part], objectNormal);`,
     )
 }
 
+const source = (from?: Through) => (from === 'map' ? 2 : from ? 1 : 0)
+
 /** Dress a finish of the American stock in the patch, once. */
 export function dress(material: Material, needs: Needs = {}) {
   if (dressed.has(material)) return
-  const { fire = UNLIT, gaugeWarp = STILL, through, pose = { value: AT_REST } } = needs
+  const { fire = UNLIT, gaugeWarp = STILL, through, pose = { value: AT_REST }, worn } = needs
   dressed.set(material, {
     ...fire,
     gaugeWarp,
     pose,
-    through: { value: through === 'map' ? 2 : through ? 1 : 0 },
+    through: { value: source(through) },
+    worn: { value: source(worn) },
   })
   material.onBeforeCompile = american
   material.needsUpdate = true

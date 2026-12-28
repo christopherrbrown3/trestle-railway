@@ -15,6 +15,7 @@ import { encodeToKTX2 } from 'ktx2-encoder'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import * as KTX from 'three/addons/libs/ktx-parse.module.js'
+import { squeeze } from '../squeeze.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const io = new NodeIO()
@@ -99,7 +100,13 @@ function quantize(attribute, signed) {
   attribute.setArray(bytes).setNormalized(true)
 }
 
-function prepareGeometry(doc) {
+/**
+ * Steps a metre for positions and across the sheet for UVs: half a millimetre and a quarter of a
+ * texel. The bits below them show nowhere, and without them the geometry packs a third smaller.
+ */
+const GRAIN = { hopper: { POSITION: 2048, TEXCOORD_0: 4096 } }
+
+function prepareGeometry(id, doc) {
   const converted = new Set()
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const primitive of mesh.listPrimitives()) {
@@ -125,6 +132,12 @@ function prepareGeometry(doc) {
           throw new Error(
             `${mesh.getName()}: missing UV${info.getTexCoord()} for ${material.getName()}`,
           )
+      }
+      for (const [semantic, steps] of Object.entries(GRAIN[id] ?? {})) {
+        const attribute = primitive.getAttribute(semantic)
+        if (!attribute || converted.has(attribute)) continue
+        attribute.setArray(attribute.getArray().map((x) => Math.round(x * steps) / steps))
+        converted.add(attribute)
       }
       for (const semantic of ['NORMAL', 'COLOR_0']) {
         const attribute = primitive.getAttribute(semantic)
@@ -307,11 +320,11 @@ async function partition(id, doc, detail, original, source) {
   bindAtlases(id, doc, detail)
   if (!detail) await shareBoards(id, doc, source)
   await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepSolidTextures: true }))
-  prepareGeometry(doc)
+  prepareGeometry(id, doc)
   await doc.transform(reorder({ encoder: MeshoptEncoder }))
   assert.deepEqual(rig(doc), original, `${id}: changed pivot, parent or transform`)
   await encodeMaps(id, doc, detail)
-  return io.writeBinary(doc)
+  return squeeze(await io.writeBinary(doc))
 }
 
 export async function pack(id, source, destination) {

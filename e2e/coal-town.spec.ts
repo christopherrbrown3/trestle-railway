@@ -1,3 +1,4 @@
+import type { InstancedMesh, Object3D } from 'three'
 import { encodeLayout } from '../src/library/index.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -47,17 +48,21 @@ test('place a house, company store and chapel on an Appalachian board', async ({
     await expect.poll(() => page.evaluate(() => window.trestle.editor.session.busy)).toBe(false)
   }
   await frames(page, 2)
-  expect([...maps]).toEqual(
-    expect.arrayContaining([
-      'brick.webp',
-      'brick-relief.webp',
-      'clapboard.webp',
-      'timber.webp',
-      'signs.webp',
-      'panes.webp',
-      'tin.webp',
-      'tin-relief.webp',
-    ]),
-  )
+  // The models stand on the board, and none of the outlines that held their places.
+  expect([...maps]).toEqual(expect.arrayContaining(['town.glb']))
+  const stands = await page.evaluate(() => {
+    const { scene } = window.trestle.game as unknown as { scene: Object3D }
+    const town = (scene.getObjectByName('Town')?.children ?? []) as InstancedMesh[]
+    return {
+      models: town.filter((m) => m.visible).map((m) => [m.name.split('_')[0], m.count]),
+      outline: !!scene.getObjectByName('village/lime'),
+    }
+  })
+  expect(stands.models.sort()).toEqual([
+    ['Chapel', 1],
+    [expect.stringMatching(/^House/), 1],
+    ['Store', 1],
+  ])
+  expect(stands.outline).toBe(false)
   expect(errors).toEqual([])
 })

@@ -2,9 +2,12 @@ import { PerspectiveCamera, type Vector3 } from 'three'
 import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
+import { Bedrock } from './bedrock.ts'
+import type { Ledges } from './crags.ts'
 import { asV, v, Y } from './parts.ts'
-import { Sight } from './sight.ts'
+import { type Growth, type Mark, Sight } from './sight.ts'
 import { EVENING } from './sky.ts'
+import { Ways } from './ways.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -16,12 +19,36 @@ export const viewNames = {
   macro: 'Close-up',
 }
 export type Target = { train: Train; pose: VehiclePose; eye: Vector3; tail?: VehiclePose }
-type Trackside = { position: Vector3; last: number; passed: boolean }
+/** The overview's field of view, in degrees. */
+const LENS = 46
+/** How the overview looks at Appalachian land on a wide screen: radians, a share of the
+ * board's width aside to centre its near corner, and metres up. */
+export const VISTA = { bearing: 0.4, elevation: 0.39, aside: -0.028, aim: 0 }
+type Trackside = {
+  position: Vector3
+  last: number
+  passed: boolean
+  /** Seconds this post has stood, and for how long of late it has not seen the engine. */
+  age: number
+  lost: number
+  /** Whether the post stands inside a tunnel. */
+  bored: boolean
+}
+/** Places to try for a lineside post: metres out from the line and metres higher. */
+const OUT = [10.3, 7.2, 14.5]
+const RAISE = [0, 3.5, 8]
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
   return v(along * sin(offset), distance * sin(tilt), along * cos(offset))
 }
+/**
+ * The Northern's driver leans to the side window: metres outboard of and above the model's `Eye`
+ * marker, and the turn of the head in radians (right is positive). At the marker the boiler and
+ * the front post leave only a slit of road, and two gauges fill a third of the picture. From here
+ * the line runs ahead past the boiler and the speedometer stays in view.
+ */
+const LEAN = { side: 0.34, up: 0.04, turn: -0.1 }
 /** Moves a single physical lens. No camera is attached to a fixed scene path. */
 export class Cameras {
   readonly camera = new PerspectiveCamera(34, 1, 0.22, 1550)
@@ -45,10 +72,13 @@ export class Cameras {
   private fromAim = v()
   private fromFov = 34
   private sight?: Sight
+  /** The woods of the table, so a lens can look round them. Without it they are worked out. */
+  woods?: Growth
+  /** The quarry that cuts the board's ledges. Without it one like it is made. */
+  ledges?: Ledges
   inCab = false
   /** Fraction of the picture reserved for the operating controls. */
   cabInset = 0
-  private slope = 0
   private priorTangent = v(1)
   private lastTarget = v()
   private distanceToTrain = 50
@@ -77,6 +107,32 @@ export class Cameras {
       along = vertical ? width : depth
     return max((span / max(0.26, this.camera.aspect)) * (vertical ? 1.47 : 1.4), along * 1.56)
   }
+  /**
+   * The distance at which the whole board just fits a lens looking the way `bearing` and
+   * `elevation` say: the lip of its fascia, and the land as it has been shaped, with a tree on it.
+   */
+  private whole({ layout: { width, depth }, heights, stride, floor }: Field) {
+    const back = look(this.bearing, this.elevation, 1)
+    const right = Y.clone().cross(back).normalize()
+    const up = back.clone().cross(right)
+    const high = Math.tan((LENS * PI) / 360) * 0.94
+    const wide = high * this.camera.aspect
+    const { x: cx, y: cy, z: cz } = this.focusAt
+    let far = 0
+    const hold = (px: number, py: number, pz: number) => {
+      const x = px - cx,
+        y = py - cy,
+        z = pz - cz
+      const aside = abs(x * right.x + y * right.y + z * right.z) / wide
+      const above = abs(x * up.x + y * up.y + z * up.z) / high
+      far = max(far, x * back.x + y * back.y + z * back.z + max(aside, above))
+    }
+    for (const x of [-width / 2, width / 2])
+      for (const z of [-depth / 2, depth / 2]) hold(x, min(-20, floor), z)
+    for (let i = 0; i < heights.length; i++)
+      hold((i % stride) - width / 2, heights[i] + 20, Math.floor(i / stride) - depth / 2)
+    return far
+  }
   private fitBoard(field: Field, build: boolean) {
     const { aspect } = this.camera
     this.fit = { aspect, build }
@@ -84,6 +140,14 @@ export class Cameras {
     this.elevation = build ? 1.46 : 1.02
     this.distance = this.frame(field) * (build ? 0.98 : 1)
     this.focusAt.set(0, field.layout.land === 'plain' ? 5 : 22, 0)
+    // Appalachian land is seen as its makers would photograph it: low enough for the sun to show
+    // the face of the viaduct, and for the ridges to stand behind the board.
+    if (!build && aspect >= 0.87 && field.layout.land === 'appalachian') {
+      this.bearing = VISTA.bearing
+      this.elevation = VISTA.elevation
+      this.focusAt.set(field.layout.width * VISTA.aside, VISTA.aim, 0)
+      this.distance = this.whole(field)
+    }
   }
   reset(field: Field, hasTrain: boolean) {
     this.initialized = false
@@ -99,7 +163,7 @@ export class Cameras {
     this.transition =
       instant || !this.initialized || next === 'cab' || this.lastView === 'cab' ? 0 : 0.88
     this.focusOverride = 0
-    this.slope = 0
+    this.sight?.rest()
     this.lookAhead = 0
     this.fit = undefined
     if (next === 'overview') {
@@ -168,31 +232,106 @@ export class Cameras {
       this.free ? 2400 : 170,
     )
   }
-  private lineside(target: Target, graph: RailGraph, field: Field, engine: Vector3) {
-    const { train } = target
-    const away = !!this.post?.passed && this.post.last > 38
-    if (!this.post || away) {
-      const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
-      const point = graph.offset(train.cursor, forecast)
-      const { position, tangent } = graph.sample(point)
-      const sign = this.bearing < 0 ? -1 : 1
-      const place = asV(position).addScaledVector(asV(tangent).cross(Y).normalize(), sign * 10.3)
-      const tunnel =
-        field.layout.network.tracks.find((t) => t.id === point.track)?.structure === 'tunnel'
-      if (tunnel) {
-        place.copy(asV(position)).addScaledVector(asV(tangent).cross(Y).normalize(), 2.52 * sign)
-        place.y += 1.37
-      } else {
-        const ground = field.at(place.x, place.z)
-        place.y = max(place.y + 1.38, ground + 2.1)
-        if (ground < position.y - 5) place.y = position.y - 2.3
-      }
-      this.post = { position: place, last: Infinity, passed: false }
+  private see(field: Field, graph: RailGraph) {
+    if (this.sight?.field !== field) {
+      const ledges =
+        this.ledges ??
+        (field.layout.land === 'appalachian' ? new Bedrock(field, new Ways(field, graph)) : undefined)
+      this.sight = new Sight(field, this.woods, ledges)
+      this.post = undefined
     }
-    const r = engine.distanceTo(this.post.position)
-    this.post.passed ||= r > this.post.last + 0.0001
-    this.post.last = r
-    this.wanted.copy(this.post.position)
+    return this.sight
+  }
+  /** Points of the line, metres ahead of the train the way it runs, that a lens should see. */
+  private marks(target: Target, graph: RailGraph, at: [number, number][]) {
+    const { train } = target
+    const way = train.speed < 0 ? -1 : 1
+    const marks: Mark[] = []
+    for (const [d, weight] of at) {
+      const cursor = graph.offset(train.cursor, d * way)
+      if (graph.span(cursor.track).track.structure === 'tunnel') continue
+      const point = asV(graph.sample(cursor).position).addScaledVector(Y, 2.2)
+      marks.push({ point, weight })
+    }
+    return marks
+  }
+  private lineside(dt: number, target: Target, graph: RailGraph, field: Field, engine: Vector3) {
+    const { train } = target
+    const sight = this.see(field, graph)
+    sight.warm(engine)
+    const away = !!this.post?.passed && this.post.last > 38
+    // Something has stood in the way for a while. Cut to a post that can see.
+    const blind = !!this.post && this.post.lost > 1.2 && this.post.age > 3
+    if (!this.post || away || blind) {
+      const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
+      let best = v(),
+        least = Infinity,
+        bored = false
+      for (const reach of [1, 0.6, 1.4]) {
+        const point = graph.offset(train.cursor, forecast * reach)
+        const { position, tangent } = graph.sample(point)
+        const sign = this.bearing < 0 ? -1 : 1
+        const side = asV(tangent).cross(Y).normalize()
+        const tunnel =
+          field.layout.network.tracks.find((t) => t.id === point.track)?.structure === 'tunnel'
+        if (tunnel) {
+          const place = asV(position).addScaledVector(side, 2.52 * sign)
+          place.y += 1.37
+          if (least === Infinity) {
+            best = place
+            bored = true
+          }
+          if (reach === 1) break
+          continue
+        }
+        const far = abs(forecast * reach)
+        const marks = this.marks(target, graph, [
+          [far * 0.35, 1],
+          [far * 0.7, 2],
+          [far, 3],
+          [far + 14, 2],
+          [far + 30, 1],
+        ])
+        // The wheels and rods too, where the engine comes by.
+        for (const { point, weight } of this.marks(target, graph, [
+          [far * 0.7, 1],
+          [far, 1.5],
+        ]))
+          marks.push({ point: point.addScaledVector(Y, -1.3), weight })
+        for (const [turn, flip] of [sign, -sign].entries())
+          for (const [n, out] of OUT.entries())
+            for (const [m, raise] of RAISE.entries()) {
+              const place = asV(position).addScaledVector(side, flip * out)
+              const ground = field.at(place.x, place.z)
+              place.y = max(place.y + 1.38, ground + 2.1) + raise
+              if (ground < position.y - 5) place.y = position.y - 2.3 + raise
+              const score =
+                sight.hidden(marks, place) * 12 +
+                (sight.crowds(place) ? 5 : 0) +
+                turn * 0.3 +
+                n * 0.15 +
+                m * 0.4 +
+                abs(reach - 1) * 0.5
+              if (score < least) {
+                least = score
+                best = place
+                bored = false
+              }
+            }
+        if (least < 0.05) break
+      }
+      this.post = { position: best, last: Infinity, passed: false, age: 0, lost: 0, bored }
+    }
+    const post = this.post as Trackside
+    const r = engine.distanceTo(post.position)
+    post.passed ||= r > post.last + 0.0001
+    post.last = r
+    post.age += dt
+    // The hill over a tunnel hides nothing from a post inside it, and what is inside the hill is
+    // not to be looked for from the open.
+    const under = post.bored || graph.span(train.cursor.track).track.structure === 'tunnel'
+    post.lost = !under && sight.hides(engine, post.position) ? post.lost + dt : 0
+    this.wanted.copy(post.position)
     this.aim.copy(engine)
     this.fov = clamp(24 + 310 / (8 + r) + this.lookAhead, 18, 79)
   }
@@ -216,7 +355,7 @@ export class Cameras {
     const cab = !!target && (view === 'cab' || !!under)
     if (cab !== this.inCab) {
       this.transition = 0
-      this.slope = 0
+      this.sight?.rest()
     }
     this.inCab = cab
     if (target && cab) {
@@ -225,17 +364,22 @@ export class Cameras {
       // between a wider lens and a slight downward tilt to keep the road ahead.
       const diesel = target.pose.vehicle === 'diesel'
       const inset = clamp(this.cabInset - (diesel ? 0.185 : 0.137) - 0.14 * portrait, 0, 0.17)
+      const lean = target.pose.vehicle === 'northern' && !under ? LEAN : undefined
       const axis = asV(target.pose.tangent)
         .normalize()
-        .applyAxisAngle(Y, under ? 0 : this.head)
+        .applyAxisAngle(Y, under ? 0 : this.head - (lean?.turn ?? 0))
       const side = axis.clone().cross(Y).normalize()
       axis.applyAxisAngle(side, (under ? -0.235 : this.pitch) - (diesel ? 0.045 : 0) - inset * 0.53)
       this.wanted.copy(target.eye)
+      if (lean) {
+        const outboard = asV(target.pose.tangent).cross(Y).normalize()
+        this.wanted.addScaledVector(outboard, lean.side).addScaledVector(Y, lean.up)
+      }
       this.aim.copy(this.wanted).addScaledVector(axis, 25)
       this.fov = (under ? 61 : this.cabFov) + portrait * 26 + inset * 72
       near = 0.042
     } else if (target && view === 'trackside') {
-      this.lineside(target, graph, field, now)
+      this.lineside(dt, target, graph, field, now)
     } else if (target && view === 'follow') {
       const along = asV(target.pose.tangent)
       if (!this.initialized || this.priorTangent.dot(along) < -0.5) this.priorTangent.copy(along)
@@ -253,18 +397,44 @@ export class Cameras {
         .addScaledVector(Y, -this.distance * 0.038)
       // Sweep to the valley side of the alpine circuit before the mountain wall.
       const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
-      const offset = look(
-        this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
-        this.elevation,
-        this.distance,
+      const appalachian = field.layout.land === 'appalachian'
+      this.see(field, graph).warm(now)
+      const reach = this.see(field, graph).chase(
+        {
+          anchor: now,
+          lead: this.aim.clone().sub(now),
+          tangent: dir,
+          side,
+          speed: target.train.speed,
+          // Two and four seconds on, the way the train runs.
+          ahead: [2, 4].map((seconds) => {
+            const metres = target.train.speed * seconds
+            const { position, tangent } = graph.sample(graph.offset(target.train.cursor, metres))
+            const way = asV(tangent).setY(0).normalize()
+            if (way.dot(dir) < 0) way.negate()
+            return {
+              anchor: asV(position).addScaledVector(Y, 1.85),
+              tangent: way,
+              side: way.clone().cross(Y),
+            }
+          }),
+          bearing: this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
+          elevation: this.elevation,
+          length: this.distance,
+          marks: this.marks(target, graph, [
+            [-22, 1],
+            [-6, 3],
+            [0, 3],
+            [6, 3],
+            [min(30, 8 + abs(target.train.speed) * 1.2), 2],
+          ]),
+          shaded: (x, z) => appalachian && x * EVENING.x + z * EVENING.z < 0,
+        },
+        this.initialized ? dt : 0,
+        this.wanted,
       )
-      this.wanted
-        .copy(this.aim)
-        .addScaledVector(dir, offset.x)
-        .addScaledVector(Y, offset.y)
-        .addScaledVector(side, offset.z)
-      if (this.sight?.field !== field) this.sight = new Sight(field)
-      this.slope = this.sight.aim(now, this.wanted, along, target.train.speed, this.slope, dt)
+      // A shorter arm frames the engine, not the ground behind it.
+      this.aim.lerp(now, clamp(1 - reach, 0, 1))
       this.fov = 34 + portrait * 15
       this.distanceToTrain = this.wanted.distanceTo(now)
       focalPlane = this.distanceToTrain
@@ -282,7 +452,7 @@ export class Cameras {
       this.aim.copy(center)
       this.wanted.copy(center).add(look(this.bearing, this.elevation, this.distance))
       this.wanted.y = max(this.wanted.y, field.at(this.wanted.x, this.wanted.z) + 0.92)
-      this.fov = view === 'macro' ? 32 + portrait * 21 : 46
+      this.fov = view === 'macro' ? 32 + portrait * 21 : LENS
       near = clamp(this.distance * 0.0027, 0.065, 2)
     }
     if (this.transition > 0) {

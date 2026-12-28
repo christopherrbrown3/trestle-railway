@@ -12,6 +12,7 @@ import {
 import { MeshoptDecoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import { STOCK } from '../../src/rail/types.ts'
+import { legible } from '../squeeze.mjs'
 
 const io = new NodeIO()
   .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu])
@@ -101,7 +102,7 @@ async function checkHopper(pack, scratch) {
   assert.deepEqual(await run(), await run())
   for (const detail of [true, false]) {
     const file = join(scratch, detail ? 'hopper-detail.glb' : 'hopper.glb')
-    const root = (await io.readBinary(await readFile(file))).getRoot()
+    const root = (await io.readBinary(legible(await readFile(file)))).getRoot()
     const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
     assert.equal(nodes.get('Load').getParentNode(), nodes.get('Body'))
     assert.equal(root.listTextures().length, 2)
@@ -158,7 +159,9 @@ async function checkFinishException(pack, scratch) {
 }
 
 async function check(path, detail) {
-  const doc = await io.readBinary(await readFile(path))
+  const bytes = await readFile(path)
+  assert.ok(bytes.includes('"KHR_meshopt_compression"') && !bytes.includes('EXT_meshopt'))
+  const doc = await io.readBinary(legible(bytes))
   const root = doc.getRoot()
   const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]))
   const names = ['Enamel', 'Satin', 'Interior', 'Instruments']

@@ -28,6 +28,10 @@ POSTS = [-1.23-.96*i for i in reversed(range(6))]+[0]+[1.23+.96*i for i in range
 SHELL = "Enamel"
 RUST, OXIDE, SOOT = "995737", "704331", "232225"
 WHITE, SAFETY = "eee9d9", "efb448"
+# Livery paint. The sheet lays dust and rust over it, and the ribs catch more of both.
+# The end frame reads the same dirt across the car instead of along it.
+RIB, CAGE = "fefefe", "fdfdfd"
+PAINTED = (PAINT, RIB, CAGE)
 UV = {}
 # One registered row on both sheets. Advancing the four "01" quads by
 # 55/512 in U selects the next running number without moving the road mark.
@@ -201,7 +205,7 @@ def hoppers():
         with place((x,0,0),X,-Z,Y):
             rim = section((0,0,THROAT),PITCH,2*SIDE)
             gate = section((0,0,.344),1.056,2.102)
-            loft([gate,rim],"ada797" if lod.near else "413a35",SHELL,False)
+            loft([gate,rim],"f4eee4" if lod.near else "413a35",SHELL,False)
             loft([rim,gate],"e2dbce" if lod.near else "5a4639",SHELL,False)
             if not lod.near:
                 box((0,0,.311),(1.146,2.14,.103),"443932",SHELL)
@@ -252,16 +256,15 @@ def hoppers():
 def side():
     # Each side has its own registered wash of rust around the riveted seams.
     # The back faces carry a separate, scoured finish in the empty car.
-    box((0,2.482,SIDE-.016),(2*END,2.566,.032),PAINT if lod.near else "3c3330",SHELL)
+    box((0,2.482,SIDE-.016),(2*END,2.566,.032),PAINT,SHELL)
     lettering()
-    box((0,1.144,1.46),(2*END+.234,.246,.194),"353236",SHELL,bevel=.013 if lod.near else 0)
-    box((0,TOP-.059,1.494),(2*END+.174,.118,.176),"3d3734",SHELL,bevel=.014 if lod.near else 0)
+    box((0,1.144,1.46),(2*END+.234,.246,.194),RIB,SHELL,bevel=.013 if lod.near else 0)
+    box((0,TOP-.059,1.494),(2*END+.174,.118,.176),RIB,SHELL,bevel=.014 if lod.near else 0)
     if lod.near:
         for h in (1.032,1.247):
             box((0,h,1.555),(14.432,.028,.044),"664b39",SHELL)
         box((0,3.819,1.58),(14.392,.018,.021),"83604a",SHELL)
-    for i,x in enumerate(POSTS):
-        stain = ("4a3b35","393334","514038","453835","3e3736")[i%5]
+    for x in POSTS:
         if lod.near:
             # Pressed hat channel with rolled edges and a flat foot to each side.
             with place((x,1.25,0),X,-Z,Y):
@@ -270,7 +273,7 @@ def side():
                         (.047,1.57),(.064,1.491),(.107,1.491),(.107,SIDE-.003)]
                 if not lod.full:
                     path = [path[j] for j in (0,4,5,9)]
-                slab([(a,-z) for a,z in path],0,2.482,stain,SHELL)
+                slab([(a,-z) for a,z in path],0,2.482,RIB,SHELL)
             if lod.full:
                 for d in (-1,1):
                     for j in range(13):
@@ -278,7 +281,7 @@ def side():
                 box((x,1.34,1.58),(.145,.17,.023),OXIDE,SHELL,bevel=.008)
                 bolt(x,1.34,1.592,.012,TRIM,SHELL)
         else:
-            panel((x,2.49,1.561),(.11,2.48),stain,SHELL)
+            panel((x,2.49,1.561),(.11,2.48),RIB,SHELL)
     # Reflectors on the webs, set in from the moving ladders and stirrups.
     for x in (-5.55,-2.674,0,2.674,5.55):
         panel((x,1.14,1.561),(.312,.065),SAFETY,SHELL)
@@ -286,7 +289,7 @@ def side():
         x = 6.781*d
         if lod.near:
             for u in (x-.236,x+.236):
-                box((u,2.488,1.514),(.041,2.48,.083),"4c413b",SHELL)
+                box((u,2.488,1.514),(.041,2.48,.083),RIB,SHELL)
             for i in range(9 if d==1 else 2):
                 h = 1.213+i*.294
                 rod((x-.255,h,1.568),(x+.255,h,1.568),.018,"8c735b",SHELL,lod(7,4,3))
@@ -325,9 +328,9 @@ def knuckle(s):
 
 def end(brake):
     """View looking along the centre sill, through the open end cage."""
-    box((0,3.592,END-.031),(2.888,.414,.054),IRON,SHELL)
-    box((0,TOP-.058,END+.033),(2.825,.116,.108),"453830",SHELL,bevel=.013 if lod.near else 0)
-    box((0,1.14,END+.037),(2.913,.223,.177),JET,SHELL)
+    box((0,3.592,END-.031),(2.888,.414,.054),CAGE,SHELL)
+    box((0,TOP-.058,END+.033),(2.825,.116,.108),CAGE,SHELL,bevel=.013 if lod.near else 0)
+    box((0,1.14,END+.037),(2.913,.223,.177),CAGE,SHELL)
     box((0,1.128,CENTRES/2),(2.864,.187,.364),"373134",SHELL)
     if lod.near:
         mark(.531,3.615,END+.004,.168,.127,"RH")
@@ -335,11 +338,11 @@ def end(brake):
         mark(.531,3.477,END+.004,.168,.121,"30")
         mark(.703,3.477,END+.004,.168,.121,"01")
     for d in (-1,1):
-        box((d*1.433,2.479,END+.029),(.105,2.514,.113),IRON,SHELL)
-        box((d*.389,2.44,END+.028),(.082,2.478,.084),"544238",SHELL)
+        box((d*1.433,2.479,END+.029),(.105,2.514,.113),CAGE,SHELL)
+        box((d*.389,2.44,END+.028),(.082,2.478,.084),CAGE,SHELL)
         if lod.near:
             rod((d*.374,3.328,END+.021),(d*1.38,1.218,END+.021),.039,"62493c",SHELL,5)
-            box((d*.847,2.488,END+.068),(.041,2.485,.061),IRON,SHELL)
+            box((d*.847,2.488,END+.068),(.041,2.485,.061),CAGE,SHELL)
             for i in range(9 if d==-1 else 2):
                 y = 1.213+i*.294
                 rod((d*.838,y,END+.113),(d*1.448,y,END+.113),.019,"90765e",SHELL,lod(6,4,3))
@@ -397,7 +400,7 @@ def coal():
     # The loading chute leaves three uneven humps. Keep the crest of the bed
     # at every level and vary the fracture planes down each slope.
     rng = Random(3001)
-    palette = ("1f2022","191a1d","303137","18181b","232329","26282d","35363a")
+    palette = ("303134","27282c","494a52","25262a","36363d","3b3e45","55575d")
     xs = [(-7.078,3.624),(-6.41,3.826),(-5.52,4.01),(-4.467,4.111),
           (-3.382,4.069),(-2.246,3.977),(-1.25,4.067),(-.146,4.137),
           (1.104,4.059),(2.121,3.961),(3.557,4.078),(4.398,4.122),
