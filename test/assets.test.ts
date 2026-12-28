@@ -466,6 +466,25 @@ test('one transparent model plate per scenery tool ships in the compact PNG', as
   }
 })
 
+test('the shared Traveller plate keeps the Alpine figure', async () => {
+  // At knee height the Alpine suitcase sticks out on the right of the picture.
+  // The Appalachian traveller carries his on the left. Count a patch on each
+  // side so a change in edge filtering or lighting can keep the same pose.
+  const width = 160
+  const alpha = await sharp(read('public/scenery.png'))
+    .extract({ left: objects.indexOf('traveler') * width, top: 0, width, height: 120 })
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer()
+  const solid = (left: number) => {
+    let count = 0
+    for (let y = 70; y < 86; y++)
+      for (let x = left; x < left + 10; x++) if (alpha[y * width + x] >= 128) count++
+    return count
+  }
+  assert.ok(solid(94) > 80 && solid(56) < 40, 'expected the Alpine suitcase on the right')
+})
+
 test('the wordmark is a real local SVG inside the cap', () => {
   assert.match(text('index.html'), /trestle\.svg/, 'index.html no longer shows the wordmark')
   const svg = read('public/trestle.svg').toString('utf8')

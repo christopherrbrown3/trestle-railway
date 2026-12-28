@@ -27,7 +27,6 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       const { loadMaps } = await import('/src/view/materials.ts')
       const { ridgePanorama } = await import('/src/view/sky.ts')
       const { createVillage } = await import('/src/village/index.ts')
-      const { seedFor } = await import('/src/village/appalachian/folk.ts')
       const { isTown } = await import('/src/village/appalachian/town.ts')
       const { isTrackside } = await import('/src/village/appalachian/trackside.ts')
       const { emptyLayout } = await import('/src/world/lichtensee.ts')
@@ -48,7 +47,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
         inn: [29, 18, 1],
         shed: [-32, 22, 4],
         bench: [-33, 23, 1],
-        traveler: [-15, 6, seedFor('traveller', 8), 1.45],
+        traveler: [19, 8, 8],
         luggage: [-20, 21, 1],
         lamp: [-86, 14, 1],
         fence: [42, 18, 1],
@@ -200,13 +199,11 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           })
           return { root }
         }
-        // The shared Traveller slot shows the traveller with a case from the Appalachian cast.
-        const person = kind === 'traveler'
-        const village = createVillage([piece], false, gltf, undefined, person)
+        // Shared slots, including Traveller, keep the Alpine models.
+        const village = createVillage([piece], false, gltf)
         await Promise.all([village.ready, village.arrived])
         village.setNight(kind === 'lamp' ? 1 : 0.22, false)
-        const kit = isTown(piece) || isTrackside(piece)
-        const detail = person ? 'Traveller_Full' : kit ? '_Satin_full' : undefined
+        const detail = isTown(piece) || isTrackside(piece) ? '_Satin_full' : undefined
         return { ...village, detail }
       }
 
@@ -226,7 +223,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           root.traverse((node) => {
             if (node.material?.transparent) node.visible = false
           })
-          const autumn = SCENERY[kind].theme === 'appalachian' || kind === 'traveler'
+          const autumn = SCENERY[kind].theme === 'appalachian'
           scene.environment = autumn ? ridges : maps.alps
           renderer.toneMappingExposure = exposure
           // The tipple's origin is at rail top, the depot's on its paving.

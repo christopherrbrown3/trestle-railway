@@ -12,7 +12,9 @@ The strip follows [`objects`](../src/world/types.ts) from left to right, indepen
 
 The script uses the railway's WebGL materials, a warm key and rim, and cool sky fill. It keeps the Alpine summer views. The Appalachian models reflect the same ridges as the layout. A level patch in a red maple grove gives the maple, bronze oak and yellow poplar their distinct autumn colours. The Blender woodland kit supplies those trees, laurel, sandstone and the coal heap, even though the tray groups coal with Details.
 
-The depot, company house, store and chapel come from the same Blender town kit as the layout. The shared Traveller cell shows the Appalachian traveller carrying a case. The tipple comes directly from its full-detail Blender file. The town, traveller, trackside pieces and woods choose levels through a perspective lens. The script waits for the model files and checks that the renderer selected close detail. The remaining views use an orthographic lens. The [asset ledger](assets.md) lists the models, materials and licenses.
+The depot, company house, store and chapel come from the same Blender town kit as the layout. The tipple comes directly from its full-detail Blender file. The town, trackside pieces and woods choose levels through a perspective lens. The script waits for the model files and checks that the renderer selected close detail. The remaining views use an orthographic lens. The [asset ledger](assets.md) lists the models, materials and licenses.
+
+Both trays share one Traveller cell. It keeps the Alpine figure, with the suitcase on the right of the picture. On Appalachian layouts the placement seed still picks one of the six local townspeople.
 
 Ground clipping hides buried roots and footings. The script omits shadow decals and light pools, then fits each visible silhouette inside its cell with four pixels to spare on each side. An optional fourth value in `sittings` sets exposure to bring out details in dark paint and timber.
 
