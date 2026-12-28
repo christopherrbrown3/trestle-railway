@@ -237,6 +237,11 @@ const GRADIENT = /* glsl */ `
     const vec3 LIGHT=vec3(.2126,.7152,.0722);
     return tone*min(1.,share*dot(rim,LIGHT)/max(1e-4,dot(tone,LIGHT)));
   }
+  // The backs of old, worn hills: a few broad swells round the horizon, from -1 to 1.
+  float knolls(float u,float k){
+    float a=u*6.28318531;
+    return .4*sin(a*9.+k)+.33*sin(a*21.+2.3*k+.9*sin(a*8.+k))+.19*sin(a*47.-1.7*k+.8*sin(a*13.))+.08*sin(a*113.+k);
+  }
   vec3 heavens(vec3 d,float u,float aa,vec4 crest){
     vec2 flat2=normalize(d.xz+vec2(1e-5));
     float toward=.5+.5*dot(flat2,normalize(sun.xz+vec2(1e-5)));
@@ -257,14 +262,14 @@ const GRADIENT = /* glsl */ `
     c=layer(c,d.y,crest.z,.058,below(ridgeC,rim,.76)*mix(1.,wood,.35),rim,aa);
     c=layer(c,d.y,crest.y,.047,below(ridgeB,rim,.6)*mix(1.,wood,.6),rim,aa);
     c=layer(c,d.y,crest.x,.036,below(ridgeA,rim,.44)*wood,rim*.9,aa);
-    // Below the horizon the hills come nearer, each with mist lying behind it, and take on a little
-    // of the bronze of the board's own woods. The last of them sink into the haze of the valley,
-    // which goes on down to the foot of the picture.
-    vec4 knob=skyline(u*2.+.31);
-    vec3 near=mix(ridgeA,vec3(.36,.2,.12),.3),valley=mix(rim,away,.8)*vec3(.34,.37,.42);
-    c=layer(c,d.y,knob.x*.8-.04,-.012,below(ridgeA,rim,.34)*wood,mix(rim,away,.5)*.56,aa*2.);
-    c=layer(c,d.y,knob.y*1.1-.115,-.066,below(near,rim,.25)*wood,mix(rim,away,.7)*.46,aa*2.);
-    c=layer(c,d.y,knob.z*1.4-.235,-.155,below(near,rim,.19)*wood,valley,aa*2.);
+    // Below the horizon the hills come nearer: long rounded backs under forest, blue with the air
+    // before them, each darker than the one behind and with mist lying between. The last of them
+    // sink into the haze of the valley, which goes on down to the foot of the picture.
+    vec3 blue=mix(rim,away,.8)*vec3(.92,.98,1.09),slate=ridgeA*vec3(.86,.98,1.1),valley=blue*.3;
+    float soft=aa*2.+.0011;
+    c=layer(c,d.y,knolls(u,1.3)*.011-.03,-.022,below(slate,rim,.37)*wood,blue*.56,soft);
+    c=layer(c,d.y,knolls(u,4.1)*.015-.082,-.068,below(slate,rim,.29)*wood,blue*.45,soft);
+    c=layer(c,d.y,knolls(u,8.6)*.02-.15,-.132,below(slate,rim,.21)*wood,valley,soft);
     c=mix(c,valley*(.8+.2*wood),.8*smoothstep(.17,.42,-d.y));
     return c;
   }`
@@ -405,15 +410,15 @@ function ridgedSky(panorama: Texture) {
      float indoors=max(room,smoothstep(0.,30.,max(off.x,off.y)));
      c*=mix(1.,.55,smoothstep(.3,.8,-d.y));
      float dim=mix(1.,mix(.24,1.,smoothstep(table.w-40.,table.w+280.,back.y)),indoors);
-     indoors*=1.-smoothstep(-blur,blur,back.y-table.w);
-     star*=dim*(1.-indoors);
-     c=c*dim*(1.-indoors)+${STARLIGHT}*star;
-     if(indoors>0.){
-       // The lit painting throws a little of its haze on the boards at its foot, so the floor
-       // meets it in half-light and not in a black gap.
+     float floored=indoors*(1.-smoothstep(-blur,blur,back.y-table.w));
+     star*=dim*(1.-floored);
+     // The foot of the wall and the floor before it are lost in the same blue dusk, so no edge
+     // shows where they meet and the board does not seem to stand on a disc.
+     vec3 dusk=mix(away,horizon,.12)*vec3(.07,.078,.092);
+     c=mix(c*dim,dusk,indoors*(1.-smoothstep(0.,250.,back.y-table.w)))*(1.-floored)+${STARLIGHT}*star;
+     if(floored>0.){
        float foot=(cameraPosition.y-table.w)/max(-d.y,.001)*length(d.xz);
-       float spill=1.-smoothstep(0.,900.,back.x-foot);
-       c+=(gallery(d,pixel)*hall+mix(away,horizon,.3)*.075*spill)*indoors;
+       c+=mix(gallery(d,pixel)*hall,dusk,1.-smoothstep(0.,820.,back.x-foot))*floored;
      }
      // The lens spreads everything out of focus but a star, so tell it how bright the star is.
      gl_FragColor=vec4(c,1.-star);
@@ -735,12 +740,14 @@ export class Sky {
     // After dark it closes in, so the woods behind the subject fall back into the night.
     const wide = smooth(90, 420, radius)
     this.mist.near = radius * 0.64
-    this.mist.far = this.mist.near + mix(mix(720, 1350, wide), mix(230, 900, wide), this.night)
+    this.mist.far = this.mist.near + mix(mix(720, 2600, wide), mix(230, 900, wide), this.night)
     // Seen whole, the board stands in a dim hall. There the air takes on the value of the forest
     // itself: distance cools and mutes the colours but never lays a pale veil over the shadows.
     this.mist.color.copy(this.haze.color).multiplyScalar(mix(1, 0.4, wide * (1 - this.night)))
     const muted = max(120, radius * 0.9)
-    this.air.set(muted, muted + max(340, radius * 0.35), 0.62 * (1 - this.night))
+    // The board seen whole is the subject, so its far hills keep nearly all of their autumn.
+    const taken = mix(0.62, 0.1, wide)
+    this.air.set(muted, muted + max(340, radius * 0.35), taken * (1 - this.night))
     // The whole board by night is a longer exposure: its lamps are only points from up there.
     if (this.land === 'appalachian')
       this.renderer.toneMappingExposure = this.exposure * mix(1, mix(1.22, 1.6, this.night), wide)

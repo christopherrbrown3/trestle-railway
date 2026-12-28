@@ -1,5 +1,6 @@
 import { PerspectiveCamera, type Vector3 } from 'three'
 import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
+import { STOCK } from '../rail/types.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
 import { Bedrock } from './bedrock.ts'
@@ -37,6 +38,8 @@ type Trackside = {
 /** Places to try for a lineside post: metres out from the line and metres higher. */
 const OUT = [10.3, 7.2, 14.5]
 const RAISE = [0, 3.5, 8]
+/** How far above the rail the wheels of an engine have to show in Follow, in metres. */
+const RAIL = 0.4
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
@@ -242,15 +245,18 @@ export class Cameras {
     }
     return this.sight
   }
-  /** Points of the line, metres ahead of the train the way it runs, that a lens should see. */
-  private marks(target: Target, graph: RailGraph, at: [number, number][]) {
+  /**
+   * Points over the line that a lens should see: metres ahead of the train the way it runs, how
+   * much each matters, and metres above the rail.
+   */
+  private marks(target: Target, graph: RailGraph, at: [number, number][], up = 2.2) {
     const { train } = target
     const way = train.speed < 0 ? -1 : 1
     const marks: Mark[] = []
     for (const [d, weight] of at) {
       const cursor = graph.offset(train.cursor, d * way)
       if (graph.span(cursor.track).track.structure === 'tunnel') continue
-      const point = asV(graph.sample(cursor).position).addScaledVector(Y, 2.2)
+      const point = asV(graph.sample(cursor).position).addScaledVector(Y, up)
       marks.push({ point, weight })
     }
     return marks
@@ -293,11 +299,17 @@ export class Cameras {
           [far + 30, 1],
         ])
         // The wheels and rods too, where the engine comes by.
-        for (const { point, weight } of this.marks(target, graph, [
-          [far * 0.7, 1],
-          [far, 1.5],
-        ]))
-          marks.push({ point: point.addScaledVector(Y, -1.3), weight })
+        marks.push(
+          ...this.marks(
+            target,
+            graph,
+            [
+              [far * 0.7, 1],
+              [far, 1.5],
+            ],
+            0.9,
+          ),
+        )
         for (const [turn, flip] of [sign, -sign].entries())
           for (const [n, out] of OUT.entries())
             for (const [m, raise] of RAISE.entries()) {
@@ -390,6 +402,7 @@ export class Cameras {
       if (this.choosing && side.x * EVENING.x + side.z * EVENING.z < 0)
         this.bearing = PI - this.bearing
       this.choosing = false
+      const half = STOCK[target.pose.vehicle].length / 2 - 1.5
       const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
       this.aim
         .copy(now)
@@ -421,13 +434,27 @@ export class Cameras {
           bearing: this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
           elevation: this.elevation,
           length: this.distance,
-          marks: this.marks(target, graph, [
-            [-22, 1],
-            [-6, 3],
-            [0, 3],
-            [6, 3],
-            [min(30, 8 + abs(target.train.speed) * 1.2), 2],
-          ]),
+          marks: [
+            ...this.marks(target, graph, [
+              [-22, 1],
+              [-6, 3],
+              [0, 3],
+              [6, 3],
+              [min(30, 8 + abs(target.train.speed) * 1.2), 2],
+            ]),
+            // The engine counts from nose to tail and down to the rail. The brow of a cut that
+            // leaves its roof in sight may still take the wheels and half the picture.
+            ...this.marks(
+              target,
+              graph,
+              [
+                [-half, 1.5],
+                [0, 1.5],
+                [half, 1.5],
+              ],
+              RAIL,
+            ),
+          ],
           shaded: (x, z) => appalachian && x * EVENING.x + z * EVENING.z < 0,
         },
         this.initialized ? dt : 0,

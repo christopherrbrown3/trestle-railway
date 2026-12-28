@@ -252,8 +252,9 @@ export class Field {
           // The next step of a wing is lower, and the grid is a metre wide.
           const top = p.y + topAt(side + 0.7) - 0.05
           if (beyond > -0.45) {
-            // The foot of the wall shows for three metres or more before the bank covers it.
-            const foot = top - 3.2 - 1.1 * max(0, beyond)
+            // The foot of the wall shows for four metres or more before the bank covers it, and
+            // from there the ground drops away steeply enough to be rock and not a heap of soil.
+            const foot = top - 4.2 - 1.7 * clamp(beyond, 0, 3.4)
             const reach = across * smooth(7, 3, beyond)
             this.heights[i] = mix(height, min(height, foot), reach)
           } else if (side > 3.4) {

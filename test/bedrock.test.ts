@@ -96,7 +96,7 @@ test('no rock reaches into the way of a train, a street, a building site or a tu
     }
   }
   assert.ok(beside > 300, 'the cuts are faced with rock right beside the track')
-  // Nor does a ledge stick through the concrete a steel bridge ends on.
+  // Nor does a ledge stick through the masonry a steel bridge ends on. It may stand in front of it.
   const steel = layout.network.tracks.find((t) => t.id === 'viaduct')
   assert.ok(steel?.style === 'steel')
   const length = graph.length('viaduct')
@@ -105,7 +105,7 @@ test('no rock reaches into the way of a train, a street, a building site or a tu
     assert.ok(ways.built(x, y - 3, z) < 0.5, 'the ways know the abutment')
     for (const b of blocks)
       for (const p of footprint(b))
-        assert.ok(b.y > y || Math.hypot(p.x - x, p.z - z) > 2.2, `a ledge in the abutment at ${p.x}`)
+        assert.ok(ways.built(p.x, b.y, p.z) > 0.1, `a ledge in the abutment at ${p.x}`)
   }
 })
 
