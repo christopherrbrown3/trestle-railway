@@ -27,6 +27,11 @@ export function versionLabel(info: BuildInfo) {
   return `${info.version} (${shortCommit(info.commit)}${info.modified ? ', modified' : ''})`
 }
 
+/** `2026-12-28 16:17 UTC`, the same instant version.json records, to the minute. */
+export function builtLabel(builtAt: string) {
+  return builtAt ? builtAt.replace('T', ' ').replace(/:\d\dZ$/, ' UTC') : 'Unknown'
+}
+
 /** Browser and version from a user agent string, most specific engine first. */
 export function browserName(ua: string) {
   const found = (name: string, pattern: RegExp) => {

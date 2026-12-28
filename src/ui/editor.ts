@@ -290,8 +290,6 @@ export class Editor {
   readonly overlay: Overlay
   tool: Tool = 'select'
   selection?: Target
-  /** The last scene change; the library can listen to mark layouts unsaved. */
-  onEdit: () => void = () => {}
   private root = el('#workshop')
   private tray: HTMLElement
   private curve = false
@@ -1042,7 +1040,6 @@ export class Editor {
     this.dirty = true
     this.render()
     this.desk.sync()
-    this.onEdit()
   }
 
   // Geometry helpers

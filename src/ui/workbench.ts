@@ -2,7 +2,7 @@ import { Aperture, Camera, CircleHelp, ClipboardCopy, EyeOff, Info, Save, Settin
 import { Vector3 } from 'three'
 import { trainAt } from '../editor/pick.ts'
 import type { Point } from '../rail/index.ts'
-import { build, reportText, shortCommit, versionLabel } from '../version.ts'
+import { build, builtLabel, reportText, shortCommit, versionLabel } from '../version.ts'
 import { type Quality, qualityLevels } from '../view/camera-film.ts'
 import { gestures, type View, viewNames, views } from '../view/cameras.ts'
 import type { Railway } from '../view/railway.ts'
@@ -92,11 +92,10 @@ export class Workbench {
     this.panels = new Panels()
     this.desk = new Desk(game, this.panels)
     this.editor = new Editor(game, this.panels, this.desk)
-    this.collection = new Collection(game, this.panels, (build) => {
+    this.collection = new Collection(game, this.panels, this.editor.session, (build) => {
       this.editor.loaded(build)
       this.desk.sync()
     })
-    this.editor.onEdit = () => this.collection.edited()
     el('#app').addEventListener('click', (e) => {
       const target =
         e.target instanceof Element ? e.target.closest<HTMLElement>('[data-action]') : undefined
@@ -216,9 +215,7 @@ export class Workbench {
   /** The build line, the details a bug report needs and a button that copies them. */
   private about() {
     const report = this.report()
-    const built = build.builtAt
-      ? build.builtAt.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')
-      : 'Unknown'
+    const built = builtLabel(build.builtAt)
     this.panels.open(
       'About Trestle',
       `<p class="build" data-version>Trestle ${safe(versionLabel(build))}</p>

@@ -21,6 +21,8 @@ export class Session {
   private waiting = 0
   /** Bumped by clear(), when another layout opens. Older queued work is dropped. */
   private epoch = 0
+  private current = 0
+  private latest = 0
   /** Called after every change to the layout or to the undo stacks. */
   onChange: () => void = () => {}
   constructor(host: Host, history = new History()) {
@@ -36,6 +38,13 @@ export class Session {
   get canRedo() {
     return this.history.canRedo
   }
+  /**
+   * Names the state on the table. Every edit makes a new one, and undo and redo bring an
+   * earlier one back, so a board returned to how it was saved compares equal.
+   */
+  get revision() {
+    return this.current
+  }
   /** A detached copy of the live layout for previews. Changing it changes nothing. */
   draft(): Layout {
     return structuredClone(this.host.layout)
@@ -50,7 +59,8 @@ export class Session {
       assertAdditions(before, next)
       await this.show(next, before)
       // The previous layout object is no longer live, so it is still the exact prior state.
-      this.history.push(before)
+      this.history.push(before, this.current)
+      this.current = ++this.latest
       return result
     })
   }
@@ -68,15 +78,17 @@ export class Session {
   private step(way: 'undo' | 'redo') {
     return this.run(async () => {
       const current = this.host.layout
-      const target = this.history[way](current)
+      const target = this.history[way](current, this.current)
       if (!target) return false
+      const revision = this.history.restored
       try {
         await this.show(target, current)
       } catch (error) {
         // Restore the stacks so the step can be tried again.
-        this.history[way === 'undo' ? 'redo' : 'undo'](target)
+        this.history[way === 'undo' ? 'redo' : 'undo'](target, revision)
         throw error
       }
+      this.current = revision
       return true
     })
   }

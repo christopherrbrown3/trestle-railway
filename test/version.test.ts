@@ -9,6 +9,7 @@ import { compareTags, decide, previousTag } from '../scripts/release-tag.mjs'
 import {
   type BuildInfo,
   browserName,
+  builtLabel,
   reportText,
   shortCommit,
   systemName,
@@ -282,4 +283,12 @@ test('the tag check refuses to publish when the version is already tagged elsewh
   assert.equal(check(next).stdout, 'tag=v1.1.0\naction=exists\nprevious=v1.0.0\n')
   assert.equal(check(unbumped).status, 1)
   assert.equal(check('main').status, 1)
+})
+
+test('About shows the instant version.json records, in UTC and with nothing added', () => {
+  const info = readBuildInfo({ env: { SOURCE_DATE_EPOCH: '1798474638' } })
+  const { builtAt } = JSON.parse(versionFile(info)) as BuildInfo
+  assert.equal(builtAt, '2026-12-28T16:17:18Z')
+  assert.equal(builtLabel(builtAt), '2026-12-28 16:17 UTC')
+  assert.equal(builtLabel(''), 'Unknown')
 })
