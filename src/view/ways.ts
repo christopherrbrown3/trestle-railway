@@ -20,8 +20,11 @@ const keyOf = (i: number, j: number) => (i + 4096) * 8192 + j + 4096
 
 export class Ways {
   private readonly cells = new Map<number, Way[]>()
-  /** Where the masonry stands under each end of a steel bridge: its middle, sides and wings. */
-  private readonly abutments: Vector3[] = []
+  /**
+   * Where the masonry stands under each end of a steel bridge: its middle, and its parapets and
+   * wings, which are thinner. So `less` counts them that much further off.
+   */
+  private readonly abutments: { p: Vector3; less: number }[] = []
   private readonly tall: number
   constructor(field: Field, graph: Alignment) {
     this.tall = field.profile.clearHeight + 1
@@ -30,14 +33,14 @@ export class Ways {
       if (track.structure === 'bridge' && track.style === 'steel') {
         const inset = min(2.45, length * 0.18)
         for (const t of [sample(inset), sample(length - inset, -1)])
-          for (const [side, out] of [
-            [0, 0],
-            [-2, -2],
-            [2, -2],
-            [-5.4, 0.3],
-            [5.4, 0.3],
+          for (const [side, out, less] of [
+            [0, 0, 0],
+            [-2.6, -2, 1.6],
+            [2.6, -2, 1.6],
+            [-4.8, 0.3, 1.6],
+            [4.8, 0.3, 1.6],
           ])
-            this.abutments.push(at(t, side, 0, out))
+            this.abutments.push({ p: at(t, side, 0, out), less })
       }
       const n = Math.ceil(length)
       for (let i = 0; i <= n; i++) {
@@ -70,7 +73,8 @@ export class Ways {
   /** Metres across from the middle of the nearest abutment that stands as low as `y`. */
   built(x: number, y: number, z: number) {
     let least = 1000
-    for (const p of this.abutments) if (y < p.y) least = min(least, hypot(p.x - x, p.z - z))
+    for (const { p, less } of this.abutments)
+      if (y < p.y) least = min(least, hypot(p.x - x, p.z - z) + less)
     return least
   }
   /**

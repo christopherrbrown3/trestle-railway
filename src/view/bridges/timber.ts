@@ -26,7 +26,7 @@ const seat = -1.25
 const post = 0.34
 const plank = 0.076
 const creosote = new Color(0x5a4b3d)
-const bleached = new Color(0x9d9181)
+const bleached = new Color(0x81745f)
 const offset = (p: Vector3, axis: Vector3, d: number) => p.clone().addScaledVector(axis, d)
 const along = (t: Frame) => v().crossVectors(Y, t.side)
 
@@ -184,7 +184,7 @@ function finish(maps: Maps) {
         float check = abs(d.x + .4*d.y + grain*.026);
         value *= (1. + .22*rings) * (.45 + .55*smoothstep(.001,.006,check));
       }
-      diffuseColor.rgb *= value * vec3(1.16,1.46,1.75);`,
+      diffuseColor.rgb *= value * vec3(1.3,1.4,1.5);`,
       )
   }
   return wood

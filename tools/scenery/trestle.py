@@ -206,7 +206,7 @@ def barrel(y):
     bulge = lambda t: .268+.052*(1-(2*t-1)**2)
     tall = .78
     r = y.r
-    staves = [(r.uniform(.72, 1), r.uniform(.3, .75)) for _ in range(n)]
+    staves = [(r.uniform(.8, 1), r.uniform(.8, 1)) for _ in range(n)]
     up = Matrix.Identity(4)
     rows = y.lod((0, .06, .2, .36, .5, .64, .8, .94, 1), (0, .25, .5, .75, 1), (0, .5, 1))
 
