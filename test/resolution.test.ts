@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AutoResolution } from '../src/view/camera-film.ts'
+import { random } from '../src/world/math.ts'
 
 function frames(budget: AutoResolution, n: number, dt: number) {
   let changes = 0
@@ -54,29 +55,71 @@ function mixed(auto: AutoResolution, n: number, every: number, jitter = 0) {
   return changes
 }
 
-test('Auto lowers the picture when frames keep missing the beat under a healthy mean', () => {
+/** Long enough at 60 Hz for a layout to have warmed up. */
+const WARM = 700
+
+test('Auto takes one small step when frames keep missing the beat under a healthy mean', () => {
   // One frame in five takes 33 ms: 50 fps on average, which the mean alone never acts on.
   const auto = new AutoResolution()
-  frames(auto, 200, 1 / 60)
-  // Within three seconds.
-  assert.equal(mixed(auto, 190, 5), 1)
+  frames(auto, WARM, 1 / 60)
+  // Within five seconds.
+  assert.equal(mixed(auto, 300, 5), 1)
   assert.equal(auto.scale, 0.93)
-  // Now the smaller picture holds the beat, so it stays there and does not go on falling.
+  // Now the smaller picture holds the beat, so it stays there for a while.
   assert.equal(frames(auto, 200, 1 / 60), 0)
-  assert.equal(auto.scale, 0.93)
 })
 
-test('Auto answers heavy misses with one larger step instead of two waits', () => {
-  // A hot GPU that misses one frame in three until the picture is two sizes smaller.
+test('a stutter never costs more than the first step, so multisampling stays', () => {
+  // However many frames miss, for ten minutes, whether the smaller picture helps or not.
+  for (const every of [2, 3, 4, 5, 6])
+    for (const cured of [false, true]) {
+      const auto = new AutoResolution()
+      frames(auto, WARM, 1 / 60)
+      for (let i = 0; i < 30000; i++) {
+        const missed = i % every === 0 && !(cured && auto.scale < 1)
+        auto.sample((missed ? 2 : 1) / 60)
+        assert.ok(auto.scale >= 0.93, `${auto.scale} at one late frame in ${every}`)
+      }
+    }
+})
+
+test('Auto climbs back after a hot spell though the odd frame is still late', () => {
+  // The same late frames would never have lowered a full picture.
+  const roll = random(7)
+  for (const share of [0, 0.02, 0.03, 0.04, 0.05])
+    for (let run = 0; run < 10; run++) {
+      const auto = new AutoResolution()
+      frames(auto, WARM, 1 / 60)
+      frames(auto, 1500, 0.045)
+      assert.equal(auto.scale, 0.65)
+      // Within two minutes, and for good.
+      for (let i = 0; i < 7200; i++) auto.sample((roll() < share ? 2 : 1) / 60)
+      assert.equal(auto.scale, 1, `${share} late`)
+      for (let i = 0; i < 30000; i++) auto.sample((roll() < share ? 2 : 1) / 60)
+      assert.equal(auto.scale, 1, `${share} late, later`)
+    }
+})
+
+test('a layout that loads and warms up does not pull a cool machine down', () => {
   const auto = new AutoResolution()
-  frames(auto, 200, 1 / 60)
-  assert.equal(mixed(auto, 190, 3), 1)
-  assert.equal(auto.scale, 0.85)
-  // A finer picture that fails at once goes back to the size that held, and no further.
-  assert.equal(frames(auto, 1300, 1 / 60), 1)
-  assert.equal(auto.scale, 0.93)
-  assert.equal(mixed(auto, 190, 3), 1)
-  assert.equal(auto.scale, 0.85)
+  frames(auto, 5000, 1 / 60)
+  for (let table = 0; table < 10; table++) {
+    auto.renew()
+    // A second and a half of long frames, then eight seconds in which one frame in four is late.
+    assert.equal(frames(auto, 45, 0.034) + mixed(auto, 400, 4) + frames(auto, 1000, 1 / 60), 0)
+    assert.equal(auto.scale, 1)
+  }
+})
+
+test('a new layout forgets how often the last one failed at a finer size', () => {
+  const auto = new AutoResolution()
+  frames(auto, WARM, 1 / 60)
+  // Every try at full size fails, so the waits grow to a minute.
+  for (let i = 0; i < 30000; i++) auto.sample((auto.scale === 1 && i % 4 === 0 ? 2 : 1) / 60)
+  while (auto.scale === 1) auto.sample(0.024)
+  auto.renew()
+  assert.equal(frames(auto, 90 + 18 + 32 * 9, 1 / 60), 1)
+  assert.equal(auto.scale, 1)
 })
 
 test('Auto leaves a machine that holds 60 alone', () => {
@@ -104,7 +147,7 @@ test('Auto leaves a machine that holds 60 alone', () => {
 
 test('Auto waits longer each time a finer picture does not last', () => {
   const auto = new AutoResolution()
-  frames(auto, 200, 1 / 60)
+  frames(auto, WARM, 1 / 60)
   // A machine that holds the beat at 0.93 and never at full size.
   const changes: number[] = []
   for (let i = 0; i < 40000; i++) {
@@ -119,7 +162,7 @@ test('Auto waits longer each time a finer picture does not last', () => {
 
 test('Auto gives the detail back when a smaller picture cures nothing', () => {
   const auto = new AutoResolution()
-  frames(auto, 200, 1 / 60)
+  frames(auto, WARM, 1 / 60)
   // The page is held up by something else: the same misses at every size.
   let full = 0
   let changes = 0
@@ -127,31 +170,21 @@ test('Auto gives the detail back when a smaller picture cures nothing', () => {
     if (auto.sample((i % 5 ? 1 : 2) / 60)) changes++
     if (auto.scale === 1) full++
   }
-  // It looks again after one minute, four and sixteen, and spends the time between at full size.
+  // It looks again every five minutes and spends the time between at full size.
   assert.ok(full > 54000, `${full} of 60000 frames at full size`)
   assert.ok(changes <= 15, `${changes} changes`)
 })
 
-test('a machine that slows to a steady 30 tries a smaller picture and keeps it only if it helps', () => {
-  const hot = new AutoResolution()
-  frames(hot, 200, 1 / 60)
-  // The heat halves the pace until the picture is at its smallest but one.
-  let held = 0
-  for (let i = 0; i < 20000; i++) {
-    hot.sample(hot.scale > 0.8 ? 1 / 30 : 1 / 60)
-    if (hot.scale === 0.75) held++
-  }
-  assert.ok(held > 16000, `${held} of 20000 frames at 0.75`)
-  // A browser saving power caps every size alike, and the usable detail comes back.
-  const capped = new AutoResolution()
-  frames(capped, 200, 1 / 60)
-  frames(capped, 3000, 1 / 30)
-  assert.equal(capped.scale, 0.85)
+test('a machine that slows to a steady 30 keeps its usable detail', () => {
+  const auto = new AutoResolution()
+  frames(auto, WARM, 1 / 60)
+  frames(auto, 3000, 1 / 30)
+  assert.equal(auto.scale, 0.85)
 })
 
-test('a new layout or a hidden tab wipes the record of missed frames', () => {
+test('a hidden tab or a long load wipes the record of missed frames', () => {
   const auto = new AutoResolution()
-  frames(auto, 200, 1 / 60)
+  frames(auto, WARM, 1 / 60)
   for (let i = 0; i < 10; i++) {
     assert.equal(mixed(auto, 110, 5), 0)
     auto.sample(0)

@@ -28,63 +28,72 @@ export type Quality = (typeof qualityLevels)[number]
 // Cross the multisampling threshold in one step on a heavily loaded GPU. Going
 // back costs a large allocation, so wait for sustained headroom before trying.
 const scales = [1, 0.93, 0.85, 0.75, 0.65]
-/** How many frames one look at the mean takes in, and how many of the last looks tell of misses. */
+/** How many frames one look takes in. */
 const LOOK = 32
+/** Misses are judged over this many looks, about four seconds, and must show in so many of them. */
 const LONG = 8
+const SPREAD = 6
+/** One late frame in six shows as stutter. Fewer than that are not worth any of the picture. */
+const STUTTER = (LOOK * LONG) / 6
+/** How many looks a layout has to load and warm up in before its misses count, about ten seconds. */
+const WARM = 20
+/** The longest wait before a finer picture is tried again, in looks. This is about a minute. */
+const WAIT = 112
+/** How many looks misses are left alone for once a smaller picture has not helped: five minutes. */
+const DEAF = 560
 /**
- * More late frames than this in those looks, one in twenty, show as stutter, if they are spread over
- * so many of them. Those of a file loading come all together.
- */
-const STUTTER = 12
-const SPREAD = 5
-/** The longest wait before a finer picture is tried again, as a multiple of the first. */
-const PATIENCE = 16
-/**
- * Auto's picture size. A slow mean lowers it at once. Frames that keep missing their beat lower it
- * too, since a hot GPU that alternates between 17 and 33 ms stutters under a mean that looks fine.
+ * Auto's picture size. A slow mean lowers it, step by step, as far as it takes. Frames that keep
+ * missing their beat under a mean that looks fine lower it too, but only by the first step, which
+ * hardly shows and keeps multisampling. A picture is never made softer than that to cure a stutter.
  */
 export class AutoResolution {
   private level = 0
   private settling = 18
   private times: number[] = []
+  /** Looks that had time to spare, less two for each that did not. */
   private fast = 0
   /** The screen's own beat: the pace this device has shown it can keep. */
   private beat = Number.POSITIVE_INFINITY
   /** Late frames in each of the last looks. */
   private late: number[] = []
-  /** Where the picture was when the misses began, and how many there were in a look. */
-  private before?: { level: number; late: number }
-  /** Looks for which misses are left alone, because a smaller picture did not cure them. */
-  private deaf = 0
-  private grace = 120
+  /** How many were late in those looks when misses last lowered the picture. */
+  private before = 0
+  /** Looks for which misses are left alone. */
+  private deaf = WARM
   private patience = 1
   /** Looks since the last step up. */
   private climbed = Number.POSITIVE_INFINITY
   get scale() {
     return scales[this.level]
   }
-  private forget() {
+  /** Another layout is on the table. What the last one cost says nothing about it. */
+  renew() {
+    this.settling = 90
+    this.times = []
     this.late = []
+    this.before = 0
+    this.patience = 1
+    this.climbed = Number.POSITIVE_INFINITY
+    this.deaf = WARM
   }
   private move(level: number) {
     if (level === this.level) return false
     // A finer picture that lasted under a minute is tried again only after twice the wait.
     if (level < this.level) this.climbed = 0
     else if (this.climbed < Number.POSITIVE_INFINITY) {
-      this.patience =
-        this.climbed < 120 ? Math.min(PATIENCE, this.patience * 2) : Math.max(1, this.patience / 2)
+      this.patience = this.climbed < WAIT ? this.patience * 2 : 1
       this.climbed = Number.POSITIVE_INFINITY
     }
     this.level = level
     this.fast = 0
     this.settling = 18
-    this.forget()
+    this.late = []
     return true
   }
   sample(dt: number) {
     if (!(dt > 0 && dt <= 0.36)) {
-      // A new layout or another tab: whatever was missed before says nothing about what follows.
-      this.forget()
+      // Another tab, or something loading: whatever was missed before says nothing about the rest.
+      this.late = []
       return false
     }
     if (this.settling > 0) {
@@ -97,56 +106,49 @@ export class AutoResolution {
     this.times = []
     // A long frame due to a modal or a save should have little influence.
     const mean = times.reduce((sum, t) => sum + Math.min(0.08, t), 0) / LOOK
-    this.beat = Math.min(this.beat, times[LOOK / 4])
-    // A screen that never went faster is not late, and a frame under 22 ms is soon enough on any.
-    const due = Math.max(0.022, this.beat * 1.4)
-    const late = times.filter((t) => t > due).length
     this.climbed++
-    this.fast = mean < 0.0185 && late < 2 ? this.fast + 1 : 0
     // A device capped at 30 Hz should keep usable detail once MSAA is off.
     if (mean > (this.level >= 2 ? 0.037 : 0.028)) {
       const step = mean > 0.033 && this.level === 0 ? 2 : 1
+      this.before = 0
       return this.move(Math.min(scales.length - 1, this.level + step))
     }
-    const wait = (this.level === 2 ? 36 : 8) * this.patience
+    // The odd late frame does not hold the detail back: one in ten still leaves this mean.
+    this.fast = mean < 0.0185 ? this.fast + 1 : Math.max(0, this.fast - 2)
+    const wait = Math.min(WAIT, (this.level === 2 ? 36 : 8) * this.patience)
     if (this.level > 0 && this.fast >= wait) {
-      this.before = undefined
+      this.before = 0
       return this.move(this.level - 1)
     }
-    this.late.push(late)
-    if (this.late.length > LONG) this.late.shift()
-    return this.steady()
+    return this.stutters(times)
   }
   /** Whether the misses in the last looks changed the picture's size. */
-  private steady() {
+  private stutters(times: number[]) {
+    this.beat = Math.min(this.beat, times[LOOK / 4])
     if (this.deaf > 0) {
       this.deaf--
       return false
     }
-    const { length } = this.late
+    // A screen that never went faster is not late, and a frame under 22 ms is soon enough on any.
+    const due = Math.max(0.022, this.beat * 1.4)
+    this.late.push(times.filter((t) => t > due).length)
+    if (this.late.length > LONG) this.late.shift()
+    if (this.late.length < LONG) return false
     const sum = this.late.reduce((a, b) => a + b, 0)
-    const missed = this.late.filter(Boolean).length
-    if (sum <= STUTTER || missed < SPREAD) {
-      if (length === LONG) this.before = undefined
-      return false
+    const stutter = sum > STUTTER && this.late.filter(Boolean).length >= SPREAD
+    if (this.level === 0) {
+      if (!stutter) return false
+      this.before = sum
+      return this.move(1)
     }
-    // The misses may show before the looks are all in, so they count by the look.
-    const late = sum / length
-    this.before ??= { level: this.level, late }
-    const { level, late: first } = this.before
-    const heavy = sum / missed > LOOK / 4
-    // A page held up by something other than its pixels gets its detail back, for a minute at first
-    // and four times as long each time after.
-    if (this.level === scales.length - 1 && late > first * 0.75) {
-      this.before = undefined
-      this.deaf = this.grace
-      this.grace *= 4
-      return this.move(level)
+    // A page held up by something other than its pixels gets its detail back.
+    if (this.before && stutter && sum > this.before * 0.75) {
+      this.before = 0
+      this.deaf = DEAF
+      return this.move(0)
     }
-    this.forget()
-    // One late frame in four is more than the next size cures, unless that size held a moment ago.
-    const step = heavy && this.climbed > 36 ? 2 : 1
-    return this.move(Math.min(scales.length - 1, this.level + step))
+    this.before = 0
+    return false
   }
 }
 
@@ -445,6 +447,10 @@ export class Film {
   /** Rate-limit resolution changes and disregard shader warm-up and background tabs. */
   adapt(dt: number) {
     if (this.quality === 'auto' && this.auto.sample(dt)) this.resize(true)
+  }
+  /** A new layout has been set out, and its first frames are spent on loading it. */
+  renew() {
+    this.auto.renew()
   }
   /** Whether the next picture has the light of its lamps laid over it. */
   get lamplit() {
