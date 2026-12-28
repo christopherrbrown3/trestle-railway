@@ -10,6 +10,7 @@ import {
   type Object3D,
   Quaternion,
   RGBA_ASTC_4x4_Format,
+  ShaderLib,
   Vector3,
 } from 'three'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
@@ -243,6 +244,50 @@ test('the Appalachian shadow pass leaves packed cars on their own rigged caster'
   silhouettes.dispose()
   packed.dispose()
   legacy.dispose()
+})
+
+test('dirt and lettering lie on a hopper and never take its colour', async () => {
+  const source = await bundledFile('hopper.glb')
+  const car = new VehicleModel('hopper', source)
+  car.setColor('#1d1e20')
+  for (const suffix of ['_Mid', '_Far']) {
+    const body = bundlesOf(car).find((mesh) => mesh.name === `Body_Enamel${suffix}`)
+    assert.ok(body, suffix)
+    const { material, geometry } = body
+    const shader = {
+      uniforms: {} as Record<string, { value: number }>,
+      vertexShader: ShaderLib.standard.vertexShader,
+      fragmentShader: ShaderLib.standard.fragmentShader,
+    }
+    material.onBeforeCompile(shader as never, undefined as never)
+    // The sheet says how much livery shows where there is one, and the vertices where not.
+    assert.equal(shader.uniforms.worn.value, suffix === '_Mid' ? 2 : 1)
+    assert.match(shader.fragmentShader, /if\(worn>0\.\)diffuseColor\.rgb=/)
+    // White lettering, brackets and grab irons show no livery. The sheets and ribs do.
+    const { color } = geometry.attributes
+    const { start, count } = geometry.drawRange
+    let bare = 0
+    let painted = 0
+    for (let i = start; i < start + count; i++) {
+      const vertex = geometry.index?.getX(i) ?? 0
+      if (color.getW(vertex) === 0) bare++
+      else painted++
+    }
+    assert.ok(bare > count * 0.1 && painted > count * 0.05, `${suffix}: ${bare} and ${painted}`)
+  }
+  // Every other car still multiplies its paint as before.
+  const engine = new VehicleModel('widecab', await bundledFile('widecab.glb'))
+  for (const mesh of bundlesOf(engine)) {
+    const shader = {
+      uniforms: {} as Record<string, { value: number }>,
+      vertexShader: '',
+      fragmentShader: '',
+    }
+    mesh.material.onBeforeCompile(shader as never, undefined as never)
+    assert.equal(shader.uniforms.worn?.value ?? 0, 0, mesh.name)
+  }
+  car.dispose()
+  engine.dispose()
 })
 
 test('two cars of one model share their geometry and pose their parts apart', async () => {

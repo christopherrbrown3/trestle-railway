@@ -5,6 +5,7 @@ import { chapel } from './appalachian/chapel.ts'
 import { crossbuck } from './appalachian/crossbuck.ts'
 import { depot } from './appalachian/depot.ts'
 import { mailcart } from './appalachian/mailcart.ts'
+import { mountPeople } from './appalachian/people.ts'
 import { signal } from './appalachian/signal.ts'
 import { store } from './appalachian/store.ts'
 import { tank } from './appalachian/tank.ts'
@@ -149,6 +150,7 @@ export function createVillage(
   const blocks = new Map<string, VillagePlacement[]>()
   const tipples: VillagePlacement[] = []
   const trackside: TracksidePlacement[] = []
+  const people: VillagePlacement[] = []
   for (const p of placements) {
     // With the shared decoder-ready loader, tipples show B6's model; without one, as in the
     // Node tests, they batch the procedural stand-in like every other piece.
@@ -158,6 +160,11 @@ export function createVillage(
     }
     if (loader && isTrackside(p)) {
       trackside.push(p)
+      continue
+    }
+    // The people of the Appalachian layouts are Blender models too.
+    if (loader && batchShadows && p.kind === 'traveler') {
+      people.push(p)
       continue
     }
     const key = `${Math.round(p.x / 128)},${Math.round(p.z / 128)}`
@@ -204,6 +211,8 @@ export function createVillage(
   const yard =
     loader && trackside.length ? mountTrackside(root, trackside, loader, paints) : undefined
   if (yard) paints.pending.push(within(yard.ready, grace))
+  const crowd = loader && people.length ? mountPeople(root, people, loader, paints) : undefined
+  if (crowd) paints.pending.push(within(crowd.ready, grace))
   return {
     root,
     ready: Promise.all(paints.pending).then(() => {}),
@@ -217,6 +226,7 @@ export function createVillage(
     /** Once a picture: the drawing buffer's height, and whether this device may show close detail. */
     setDetail(height: number, full: boolean) {
       yard?.setDetail(height, full)
+      crowd?.setDetail(height, full)
     },
     /** Resolves once no close detail is on its way. */
     settled: () => yard?.settled() ?? Promise.resolve(),
@@ -224,6 +234,7 @@ export function createVillage(
       root.removeFromParent()
       plant?.dispose()
       yard?.dispose()
+      crowd?.dispose()
       for (const [key, entry] of occupied) {
         if (--entry.users === 0) {
           built.delete(key)
