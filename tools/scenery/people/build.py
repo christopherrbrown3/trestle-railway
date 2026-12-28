@@ -29,6 +29,9 @@ DRAFT = "--draft" in ARGS
 OUT = HERE.parents[2]/"output/scenery/people"
 SIZE = 1024
 LEVELS = ("Full", "Mid", "Far")
+# Heights a figure in a crowd is cut at, as parts of its own: soles, ankles, knees, waist, chest,
+# neck, brow and crown.
+CUTS = (0, .07, .30, .58, .77, .865, .93, .985)
 # How deep inside another garment a face lies before it is thrown away.
 BURIED = .007
 # Of the triangles each piece asks for at Full, what the site's asset budget leaves room for.
@@ -429,6 +432,52 @@ def joined(name, parts, material):
     return linked(data)
 
 
+def simplest(figure, full, material):
+    """A figure cut across at eight heights and joined up by flat faces, each in the colour it covers."""
+    step = .02
+    low = np.min([p.low for p in figure.pieces], axis=0)-2*step
+    high = np.max([p.high for p in figure.pieces], axis=0)+2*step
+    P, shape = lattice(low, high, step)
+    solid = np.zeros(len(P), dtype=bool)
+    for piece in figure.pieces:
+        near = np.flatnonzero(np.all((P > v(*piece.low)) & (P < v(*piece.high)), axis=1))
+        solid[near] |= evaluate(piece.solid, P[near]) < 0
+    P, solid = P.reshape(*shape, 3), solid.reshape(shape)
+    ys = P[0, :, 0, 1]
+    # A feather or a raised hand is not the top of the head.
+    top = ys[(solid.sum(axis=(0, 2))*step**2 > .008) & (ys > 0)].max()
+    rings = []
+    for share in CUTS:
+        on = solid & (np.abs(P[..., 1]-share*top) < 1.6*step)
+        x, z = P[on][:, 0], P[on][:, 2]
+        # Most of what is there, so thin things in a hand do not swell it.
+        (cx, dx), (cz, dz) = ((q.mean(), 1.75*q.std()) for q in (x, z))
+        y = share*top if share else 0
+        rings.append([(cx+a*dx, y, cz+b*dz) for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
+    faces = []
+    for i in range(len(rings)-1):
+        for k in range(4):
+            a, b = i*4+k, i*4+(k+1) % 4
+            faces += [(a, b, b+4), (a, b+4, a+4)]
+    last = 4*(len(rings)-1)
+    faces += [(last, last+1, last+2), (last, last+2, last+3)]
+    data = mesh("Crowd", np.array(rings, dtype=F).reshape(-1, 3), np.array(faces))
+    data.name = f"{figure.name}_Crowd"
+    layer = data.uv_layers.new(name="Sheet").data
+    source = full.data.uv_layers["Sheet"].data
+    for face in data.polygons:
+        _, at, _, index = full.closest_point_on_mesh(face.center)
+        under = full.data.polygons[index]
+        corner = np.array([full.data.vertices[i].co for i in under.vertices])
+        share = np.linalg.lstsq(np.vstack((corner.T, np.ones(3))), np.append(np.array(at), 1), rcond=None)[0]
+        spot = np.clip(share, 0, 1)@np.array([source[i].uv for i in under.loop_indices])/max(np.clip(share, 0, 1).sum(), 1e-6)
+        for i in face.loop_indices:
+            layer[i].uv = spot
+    data.shade_smooth()
+    data.materials.append(material)
+    return linked(data)
+
+
 def view(objects):
     """A look at the figures in a row, before any of it goes into the game."""
     scene = bpy.context.scene
@@ -491,6 +540,10 @@ def run():
             obj = joined(f"{figure.name}_{level}", parts, material)
             levels[level].append(obj)
             print(f"{obj.name:16} {len(obj.data.polygons):6} triangles")
+            if level == "Far":
+                least = simplest(figure, levels["Full"][-1], material)
+                levels.setdefault("Crowd", []).append(least)
+                print(f"{least.name:16} {len(least.data.polygons):6} triangles")
     for _, obj in pieces:
         bpy.data.objects.remove(obj)
     bpy.ops.export_scene.gltf(filepath=str(OUT/"people.glb"), export_format="GLB", export_yup=True,
@@ -498,7 +551,7 @@ def run():
                               export_extras=False, export_vertex_color="NONE")
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"people.blend"))
     if "--view" in ARGS:
-        for level in ("Mid", "Far"):
+        for level in ("Mid", "Far", "Crowd"):
             for obj in levels[level]:
                 obj.hide_render = True
         view(levels["Full"])

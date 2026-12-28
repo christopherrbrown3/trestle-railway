@@ -122,6 +122,8 @@ test('every shipped stock file carries the rig it belongs to', async () => {
     if (base) {
       const { scene, bytes } = await readModel(base)
       assert.ok(bytes <= 6 * 1024 * 1024, `${base} weighs over the 6 MiB single-file cap`)
+      if (rig.bytes)
+        assert.ok(bytes <= rig.bytes.base * 1024 * 1024, `${base} weighs ${bytes}, over its cap`)
       assert.deepEqual(
         rigNames(scene).sort(),
         [...rigNodes(rig)].sort(),
@@ -143,6 +145,8 @@ test('every shipped stock file carries the rig it belongs to', async () => {
       assert.ok(base, `${detail} has no base file to repeat`)
       const { scene, bytes } = await readModel(detail)
       assert.ok(bytes <= 6 * 1024 * 1024, `${detail} weighs over the 6 MiB single-file cap`)
+      if (rig.bytes)
+        assert.ok(bytes <= rig.bytes.detail * 1024 * 1024, `${detail} weighs ${bytes}, over its cap`)
       const baseScene = (await readModel(base)).scene
       for (const use of meshUses(scene)) {
         assert.equal(use.level, 'full', `${detail} carries a ${use.level} mesh`)

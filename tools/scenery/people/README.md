@@ -16,7 +16,7 @@ Six townspeople in the dress of the 1940s, modelled in Blender by the scripts in
 [figures.py](figures.py) describes every garment, head and hand as a solid: a distance field built from the shapes in [clay.py](clay.py), with folds where a sleeve or trouser leg bends. [build.py](build.py) does the rest in Blender:
 
 1. OpenVDB turns each solid into a mesh, and what lies hidden under other clothes is removed.
-2. Blender's decimation makes the Full, Mid and Far levels. Normals come from the solid itself, so folds stay smooth on few triangles.
+2. Blender's decimation makes the Full, Mid and Far levels. The Crowd level is the figure cut across at eight heights and joined by 58 flat faces, each in the colour of what it covers. Normals come from the solid itself, so folds stay smooth on few triangles.
 3. The pieces are cut at their fronts, backs, sides, tops and undersides, unwrapped, and packed on one 1024 px sheet. Faces get the most room.
 4. The sheet is painted from the solids: cloth, skin, wear and dust, with the shade of each fold, arm and hat brim.
 
@@ -26,7 +26,7 @@ Units are prototype metres. Y is up, the feet stand on the origin and the person
 
 ## In the game
 
-[folk.ts](../../../src/village/appalachian/folk.ts) names the six, and a placement's `seed` picks one. [people.ts](../../../src/village/appalachian/people.ts) draws them in place of the `traveler` kind on Appalachian land. All share one material, and everyone drawn as the same person at the same level is one draw. The level follows the size of a person on screen, and Full is kept for the Full detail setting. The plain figures of the Alpine layouts stand in until the file arrives.
+[folk.ts](../../../src/village/appalachian/folk.ts) names the six, and a placement's `seed` picks one. [people.ts](../../../src/village/appalachian/people.ts) draws them in place of the `traveler` kind on Appalachian land. All share one material, and everyone drawn as the same person at the same level is one draw. The level follows the size of a person on screen and a [budget](../../../docs/village.md#townspeople) that everybody shares, and Full is drawn only where the device and quality setting allow close detail. The plain figures of the Alpine layouts stand in until the file arrives.
 
 ## Build from the repository root
 
