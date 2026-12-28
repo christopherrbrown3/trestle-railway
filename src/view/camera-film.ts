@@ -28,12 +28,12 @@ export type Quality = (typeof qualityLevels)[number]
 // Cross the multisampling threshold in one step on a heavily loaded GPU. Going
 // back costs a large allocation, so wait for sustained headroom before trying.
 const scales = [1, 0.93, 0.85, 0.75, 0.65]
-/** How many frames one look at the mean takes in, and how many of those make a look for misses. */
+/** How many frames one look at the mean takes in, and how many of the last looks tell of misses. */
 const LOOK = 32
 const LONG = 8
 /**
- * More late frames than this in a long look, about one in twenty, show as stutter, if they fall in
- * most of its parts. Those of a file loading come all together.
+ * More late frames than this in those looks, one in twenty, show as stutter, if they are spread over
+ * so many of them. Those of a file loading come all together.
  */
 const STUTTER = 12
 const SPREAD = 5
@@ -50,14 +50,13 @@ export class AutoResolution {
   private fast = 0
   /** The screen's own beat: the pace this device has shown it can keep. */
   private beat = Number.POSITIVE_INFINITY
-  private looks = 0
-  private late = 0
-  private rough = 0
-  /** Where the picture was when the misses began, and how many there were. */
+  /** Late frames in each of the last looks. */
+  private late: number[] = []
+  /** Where the picture was when the misses began, and how many there were in a look. */
   private before?: { level: number; late: number }
-  /** Long looks for which misses are left alone, because a smaller picture did not cure them. */
+  /** Looks for which misses are left alone, because a smaller picture did not cure them. */
   private deaf = 0
-  private grace = 15
+  private grace = 120
   private patience = 1
   /** Looks since the last step up. */
   private climbed = Number.POSITIVE_INFINITY
@@ -65,7 +64,7 @@ export class AutoResolution {
     return scales[this.level]
   }
   private forget() {
-    this.looks = this.late = this.rough = 0
+    this.late = []
   }
   private move(level: number) {
     if (level === this.level) return false
@@ -114,22 +113,24 @@ export class AutoResolution {
       this.before = undefined
       return this.move(this.level - 1)
     }
-    this.late += late
-    if (late) this.rough++
-    return ++this.looks === LONG && this.steady()
+    this.late.push(late)
+    if (this.late.length > LONG) this.late.shift()
+    return this.steady()
   }
-  /** Whether a long look at the misses changed the picture's size. */
+  /** Whether the misses in the last looks changed the picture's size. */
   private steady() {
-    const { late, rough } = this
-    this.forget()
     if (this.deaf > 0) {
       this.deaf--
       return false
     }
-    if (late <= STUTTER || rough < SPREAD) {
-      this.before = undefined
+    const { length } = this.late
+    const sum = this.late.reduce((a, b) => a + b, 0)
+    if (sum <= STUTTER || this.late.filter(Boolean).length < SPREAD) {
+      if (length === LONG) this.before = undefined
       return false
     }
+    // The misses may show before the looks are all in, so they count by the look.
+    const late = sum / length
     this.before ??= { level: this.level, late }
     const { level, late: first } = this.before
     // A page held up by something other than its pixels gets its detail back, for a minute at first
@@ -140,6 +141,7 @@ export class AutoResolution {
       this.grace *= 4
       return this.move(level)
     }
+    this.forget()
     return this.move(Math.min(scales.length - 1, this.level + 1))
   }
 }

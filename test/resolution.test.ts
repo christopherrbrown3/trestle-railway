@@ -58,7 +58,8 @@ test('Auto lowers the picture when frames keep missing the beat under a healthy 
   // One frame in five takes 33 ms: 50 fps on average, which the mean alone never acts on.
   const auto = new AutoResolution()
   frames(auto, 200, 1 / 60)
-  assert.equal(mixed(auto, 400, 5), 1)
+  // Within three seconds.
+  assert.equal(mixed(auto, 190, 5), 1)
   assert.equal(auto.scale, 0.93)
   // Now the smaller picture holds the beat, so it stays there and does not go on falling.
   assert.equal(frames(auto, 200, 1 / 60), 0)
@@ -139,7 +140,7 @@ test('a new layout or a hidden tab wipes the record of missed frames', () => {
   const auto = new AutoResolution()
   frames(auto, 200, 1 / 60)
   for (let i = 0; i < 10; i++) {
-    assert.equal(mixed(auto, 180, 5), 0)
+    assert.equal(mixed(auto, 110, 5), 0)
     auto.sample(0)
   }
   assert.equal(auto.scale, 1)
