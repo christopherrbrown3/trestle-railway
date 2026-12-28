@@ -4,7 +4,7 @@ Keep editable generators in source and compact optimized assets in the browser d
 
 ## Runtime notices
 
-The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package. `vite.txt` is the Vite core section of `vite/LICENSE.md`, up to the licenses of dependencies that only the Vite tool itself bundles. `meshoptimizer.txt` and `ktx-parse.txt` copy the installed packages of the decoders that three vendors. `zstddec.txt` is zstddec's own [LICENSE](https://github.com/donmccurdy/zstddec/blob/a27805d09297d0d9ee70211f25a35c8d3c02f64f/LICENSE), downloaded unchanged on 21 December 2026, because zstddec is installed only inside three. It includes the Zstandard BSD licence of the WebAssembly it embeds. `test/package.test.ts` compares the installed copies with `node_modules` and checks the zstddec text.
+The version lock is in `package-lock.json`. Third-party license texts are in [notices](../public/notices/). Each notice is a byte-for-byte copy of the `LICENSE` file in the installed package. `vite.txt` is the Vite core section of `vite/LICENSE.md`, up to the licenses of dependencies that only the Vite tool itself bundles. `meshoptimizer.txt` and `ktx-parse.txt` copy the installed packages of the decoders that three vendors. `zstddec.txt` is zstddec's own [LICENSE](https://github.com/donmccurdy/zstddec/blob/a27805d09297d0d9ee70211f25a35c8d3c02f64f/LICENSE), downloaded unchanged on 21 December 2026. It carries the Zstandard BSD licence, which covers the Zstandard inside the Basis transcoder. The build leaves zstddec's own script out (`src/stock/no-zstd.ts`), because every shipped map is a Basis map that the transcoder unpacks. `test/package.test.ts` compares the installed copies with `node_modules` and checks the zstddec text.
 
 | Source | Version | Use | License |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ The version lock is in `package-lock.json`. Third-party license texts are in [no
 | [Manrope](https://fontsource.org/fonts/manrope) via Fontsource | 5.3.2 | Interface type, Latin variable subset only | SIL OFL 1.1 |
 | [Oswald](https://fontsource.org/fonts/oswald) via Fontsource | 5.3.1 | Condensed wordmark and plates, Latin variable subset only | SIL OFL 1.1 |
 | [Vite](https://vite.dev/) | 8.4.2 | The small module preload helper that the build adds to the script bundle | MIT |
-| Decoders vendored in Three.js 0.187.0: the [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.1 decoder, KTX2Loader with [ktx-parse](https://github.com/donmccurdy/KTX-Parse) and [zstddec](https://github.com/donmccurdy/zstddec) | 0.187.0 | `assets/decoders-*.js`, loaded only when a layout shows packed stock | MIT. zstddec embeds Zstandard, BSD |
+| Decoders vendored in Three.js 0.187.0: the [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.1 decoder, KTX2Loader with [ktx-parse](https://github.com/donmccurdy/KTX-Parse) | 0.187.0 | `assets/decoders-*.js`, loaded only when a layout shows packed stock | MIT |
 | [Basis Universal](https://github.com/BinomialLLC/basis_universal) transcoder, as built into Three.js 0.187.0 | 0.187.0 | `basis/basis_transcoder.js` and `.wasm`, run by `basis/basis_worker.js` | Apache-2.0, with its own notice in `basis/` |
 
 The fonts are bundled from the npm packages and served with the build. No font is fetched from a font service.
