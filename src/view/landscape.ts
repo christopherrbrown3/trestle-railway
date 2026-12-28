@@ -8,6 +8,7 @@ import {
   Float32BufferAttribute,
   Frustum,
   Group,
+  InstancedBufferGeometry,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -830,12 +831,16 @@ export function topography(field: Field, maps: Maps) {
   }
   /** Counts the times the litter was laid, so what grows in it knows when to look again. */
   const painted = () => paint
+  /** Something came to the table inside what already stood there, such as a late wood. */
+  function look() {
+    table = undefined
+  }
   /** Tell the river which boulders stand in it. The meshes only show where, and are not drawn. */
   function strew(stones: InstancedMesh[]) {
     stream?.strew(stones, field)
-    table = undefined
+    look()
   }
-  return { group, waterMat, surface, shade, follow, painted, strew, laid: hollow?.laid }
+  return { group, waterMat, surface, shade, follow, look, painted, strew, laid: hollow?.laid }
 }
 
 /** Running gear, cab fittings, loads and track, which decks, girders and car sides hide from below. */
@@ -1195,7 +1200,8 @@ function river(maps: Maps) {
 }
 
 /** `size` scales the white water a small stone raises. */
-type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number }[]
+/** `wets`: its own material darkens it where it is wet, so it needs no skin for that. */
+type Waterline = { a: Vector3; b: Vector3; normal: Vector3; size?: number; wets?: boolean }[]
 /**
  * White water reaches this far beside and upstream of an obstacle, its wake stretches this
  * many times longer downstream, scour darkens the pool this close to the base, and the mask
@@ -1411,7 +1417,8 @@ function currents(field: Field, box: Vector4, w: number, h: number) {
 
 /**
  * Every segment where a solid face crosses the water table above the river bed. Leaf cards,
- * points and the ground's own meshes are left out.
+ * points and the ground's own meshes are left out. So are meshes whose instances the camera
+ * chooses or a shader places: what they hold now says nothing about where things stand.
  */
 function waterline(objects: Object3D[], field: Field, level = 0) {
   const found: Waterline = []
@@ -1421,26 +1428,27 @@ function waterline(objects: Object3D[], field: Field, level = 0) {
   for (const object of objects) {
     object.updateWorldMatrix(true, true)
     object.traverse((o) => {
-      if (!(o instanceof Mesh) || foliage(o.material)) return
+      if (!(o instanceof Mesh) || foliage(o.material) || o.userData.chosen) return
       const geometry = o.geometry as BufferGeometry
+      if (geometry instanceof InstancedBufferGeometry) return
       const position = geometry.getAttribute('position')
       if (!position) return
       geometry.boundingBox ?? geometry.computeBoundingBox()
       const bounds = geometry.boundingBox as Box3
       const index = geometry.index
-      const faces = (index ? index.count : position.count) / 3
+      // Models that share a buffer each draw a part of it.
+      const { start, count: drawn } = geometry.drawRange
+      const end = min(start + drawn, index ? index.count : position.count)
       const count = o instanceof InstancedMesh ? o.count : 1
       for (let k = 0; k < count; k++) {
         if (o instanceof InstancedMesh) o.getMatrixAt(k, m).premultiply(o.matrixWorld)
         else m.copy(o.matrixWorld)
         box.copy(bounds).applyMatrix4(m)
         if (box.min.y > level || box.max.y < level) continue
-        for (let f = 0; f < faces; f++) {
+        for (let f = start; f + 2 < end; f += 3) {
           let below = 0
           for (let c = 0; c < 3; c++) {
-            tri[c]
-              .fromBufferAttribute(position, index ? index.getX(f * 3 + c) : f * 3 + c)
-              .applyMatrix4(m)
+            tri[c].fromBufferAttribute(position, index ? index.getX(f + c) : f + c).applyMatrix4(m)
             if (tri[c].y < level) below++
           }
           if (below === 0 || below === 3) continue
@@ -1457,7 +1465,7 @@ function waterline(objects: Object3D[], field: Field, level = 0) {
           const normal = v()
             .crossVectors(tri[1].clone().sub(tri[0]), tri[2].clone().sub(tri[0]))
             .normalize()
-          found.push({ a: ends[0], b: ends[1], normal })
+          found.push({ a: ends[0], b: ends[1], normal, wets: o.userData.wets })
         }
       }
     })
@@ -1473,8 +1481,8 @@ function waterline(objects: Object3D[], field: Field, level = 0) {
 function wetBand(lines: Waterline) {
   const xyz: number[] = []
   const indices: number[] = []
-  for (const { a, b, normal } of lines) {
-    if (abs(normal.y) > 0.75) continue
+  for (const { a, b, normal, wets } of lines) {
+    if (wets || abs(normal.y) > 0.75) continue
     const up = v(0, 1, 0).addScaledVector(normal, -normal.y).normalize()
     for (const side of [1, -1]) {
       const base = xyz.length / 3
