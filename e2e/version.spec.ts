@@ -44,7 +44,12 @@ plain(
 )
 
 test.describe('on a phone held upright', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  // A zone away from UTC, so a time shown in the device's own zone would fail here.
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    timezoneId: 'America/New_York',
+  })
 
   test('the menu names the build and the About dialog copies the bug report details', {
     tag: '@smoke',
@@ -61,6 +66,10 @@ test.describe('on a phone held upright', () => {
     const dialog = page.locator('#modal')
     await expect(dialog.locator('h2')).toHaveText('About Trestle')
     await expect(dialog.locator('[data-version]')).toHaveText(`Trestle ${line}`)
+    // The same instant as version.json, to the minute, in UTC, whatever zone the device is in.
+    await expect(dialog.locator('dt:text-is("Built") + dd')).toHaveText(
+      `${json.builtAt.slice(0, 10)} ${json.builtAt.slice(11, 16)} UTC`,
+    )
 
     const details = dialog.getByRole('textbox', { name: 'Bug report details' })
     const text = await details.inputValue()

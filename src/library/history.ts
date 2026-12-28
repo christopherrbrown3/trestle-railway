@@ -19,6 +19,8 @@ function snapshot(layout: Layout): string {
   )
 }
 
+type Entry = { json: string; mark: number }
+
 /**
  * Bounded undo and redo of whole layouts. Every entry is a private JSON copy,
  * so later changes to a pushed or returned layout never alter history.
@@ -27,9 +29,11 @@ function snapshot(layout: Layout): string {
 export class History {
   readonly limit: number
   readonly maxChars: number
-  private past: string[] = []
-  private future: string[] = []
+  private past: Entry[] = []
+  private future: Entry[] = []
   private chars = 0
+  /** The mark recorded with the layout that undo or redo last returned. */
+  restored = 0
 
   constructor({ limit = 100, maxChars = 32 * 2 ** 20 }: HistoryOptions = {}) {
     if (!Number.isInteger(limit) || limit < 1)
@@ -47,22 +51,25 @@ export class History {
     return this.future.length > 0
   }
 
-  /** Record the layout as it was before an edit. Clears redo. */
-  push(previous: Layout): void {
-    const entry = snapshot(previous)
-    for (const old of this.future) this.chars -= old.length
+  /**
+   * Record the layout as it was before an edit. Clears redo. `mark` is any number the caller
+   * wants back, in `restored`, when this layout is returned.
+   */
+  push(previous: Layout, mark = 0): void {
+    const json = snapshot(previous)
+    for (const old of this.future) this.chars -= old.json.length
     this.future = []
-    this.past.push(entry)
-    this.chars += entry.length
+    this.past.push({ json, mark })
+    this.chars += json.length
     this.trim()
   }
 
-  undo(current: Layout): Layout | undefined {
-    return this.move(this.past, this.future, current)
+  undo(current: Layout, mark = 0): Layout | undefined {
+    return this.move(this.past, this.future, current, mark)
   }
 
-  redo(current: Layout): Layout | undefined {
-    return this.move(this.future, this.past, current)
+  redo(current: Layout, mark = 0): Layout | undefined {
+    return this.move(this.future, this.past, current, mark)
   }
 
   clear(): void {
@@ -71,23 +78,24 @@ export class History {
     this.chars = 0
   }
 
-  private move(from: string[], to: string[], current: Layout): Layout | undefined {
+  private move(from: Entry[], to: Entry[], current: Layout, mark: number): Layout | undefined {
     if (!from.length) return
-    const entry = snapshot(current)
-    const target = from.pop() as string
-    this.chars -= target.length
-    to.push(entry)
-    this.chars += entry.length
+    const json = snapshot(current)
+    const target = from.pop() as Entry
+    this.chars -= target.json.length
+    to.push({ json, mark })
+    this.chars += json.length
     this.trim()
-    return JSON.parse(target) as Layout
+    this.restored = target.mark
+    return JSON.parse(target.json) as Layout
   }
 
   // Forget the oldest undo steps first, then the furthest redo steps.
   private trim() {
-    while (this.past.length > this.limit) this.chars -= (this.past.shift() as string).length
+    while (this.past.length > this.limit) this.chars -= (this.past.shift() as Entry).json.length
     while (this.chars > this.maxChars && this.past.length + this.future.length > 1) {
       const dropped = this.past.length ? this.past.shift() : this.future.shift()
-      this.chars -= (dropped as string).length
+      this.chars -= (dropped as Entry).json.length
     }
   }
 }
