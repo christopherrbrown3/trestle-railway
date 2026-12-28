@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { type Material, Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
@@ -88,6 +89,71 @@ test('only packed files bring in the decoders', () => {
   assert.equal(packed('{"asset":{"version":"2.0"},"extensionsUsed":["KHR_texture_basisu"]}'), true)
   assert.equal(packed('{"asset":{"version":"2.0"}}'), false)
   assert.equal(packed(new ArrayBuffer(8)), false)
+})
+
+/** Every KTX2 map the app ships, alone or inside a GLB, by the two header words that matter. */
+function shippedMaps() {
+  const magic = Buffer.from('ab4b5458203230bb0d0a1a0a', 'hex')
+  const found: { file: string; bytes: Buffer; vkFormat: number; scheme: number }[] = []
+  const root = join(repo, 'public')
+  for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.(glb|ktx2)$/.test(file)) continue
+    const data = readFileSync(join(root, file))
+    for (let at = data.indexOf(magic); at >= 0; at = data.indexOf(magic, at + 1)) {
+      // The level index follows the 80-byte header; the maps end at the furthest level.
+      const levels = Math.max(1, data.readUInt32LE(at + 40))
+      let end = 0
+      for (let level = 0; level < levels; level++) {
+        const entry = at + 80 + level * 24
+        const offset = Number(data.readBigUInt64LE(entry))
+        end = Math.max(end, offset + Number(data.readBigUInt64LE(entry + 8)))
+      }
+      found.push({
+        file,
+        bytes: data.subarray(at, at + end),
+        vkFormat: data.readUInt32LE(at + 12),
+        scheme: data.readUInt32LE(at + 44),
+      })
+    }
+  }
+  return found
+}
+
+test('every shipped map is a Basis map, so the build can leave three’s zstddec out', () => {
+  const maps = shippedMaps()
+  assert.ok(maps.length > 0)
+  // VK_FORMAT_UNDEFINED sends a map to the transcoder worker; anything else would need zstddec.
+  for (const map of maps) assert.equal(map.vkFormat, 0, map.file)
+})
+
+test('the transcoder unpacks Zstandard maps by itself', async () => {
+  const code = readFileSync(join(basis, 'basis_transcoder.js'), 'utf8')
+  // Emscripten asks for Node's modules when it runs outside a browser.
+  const load = new Function('require', '__dirname', `${code}\nreturn BASIS`)
+  const factory = load(createRequire(import.meta.url), basis) as (module: object) => Promise<{
+    initializeBasis(): void
+    KTX2File: new (
+      bytes: Uint8Array,
+    ) => {
+      startTranscoding(): boolean
+      getImageTranscodedSizeInBytes(...args: number[]): number
+      transcodeImage(out: Uint8Array, ...args: number[]): boolean
+      close(): void
+      delete(): void
+    }
+  }>
+  const module = await factory({ wasmBinary: readFileSync(join(basis, 'basis_transcoder.wasm')) })
+  module.initializeBasis()
+  const map = shippedMaps().find(({ scheme }) => scheme === 2)
+  assert.ok(map, 'a shipped map is Zstandard supercompressed')
+  const file = new module.KTX2File(new Uint8Array(map.bytes))
+  assert.ok(file.startTranscoding())
+  const RGBA32 = 13
+  const out = new Uint8Array(file.getImageTranscodedSizeInBytes(0, 0, 0, RGBA32))
+  assert.ok(file.transcodeImage(out, 0, 0, 0, RGBA32, 0, -1, -1), map.file)
+  assert.ok(out.some((value) => value !== 0))
+  file.close()
+  file.delete()
 })
 
 const meshes = (root: Object3D) => {

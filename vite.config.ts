@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { readBuildInfo, versionFile } from './scripts/build-info.mjs'
 import { type BuildInfo, versionLabel } from './src/version.ts'
@@ -55,6 +56,26 @@ function sameOriginBasis(): Plugin {
 }
 
 /**
+ * KTX2Loader imports a Zstandard decoder, 17 KiB of gzipped script, for raw textures that the
+ * app never ships (src/stock/no-zstd.ts). The build gives it a stand-in.
+ */
+function withoutZstd(): Plugin {
+  const loader = /three[\\/]examples[\\/]jsm[\\/]loaders[\\/]KTX2Loader\.js$/
+  const own = "'../libs/zstddec.module.js'"
+  const stand = fileURLToPath(new URL('./src/stock/no-zstd.ts', import.meta.url))
+  return {
+    name: 'trestle-zstd',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!loader.test(id)) return
+      if (!code.includes(own)) throw new Error('KTX2Loader no longer imports zstddec as expected')
+      return code.replace(own, JSON.stringify(stand))
+    },
+  }
+}
+
+/**
  * A shader is a string, so the minifier leaves the notes and the indentation inside it in the
  * download: about 6 KiB of gzipped script. They go before the build sees them.
  */
@@ -78,7 +99,7 @@ export default defineConfig(() => {
   return {
     base: './',
     define: { __TRESTLE_BUILD__: JSON.stringify(info) },
-    plugins: [stamp(info), sameOriginBasis(), withoutNotes()],
+    plugins: [stamp(info), sameOriginBasis(), withoutZstd(), withoutNotes()],
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: 800,
