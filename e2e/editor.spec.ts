@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test'
+import sharp from 'sharp'
+import { objects } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
 type Counts = { tracks: number; pieces: number; trains: number; strokes: number; switches: number }
@@ -161,7 +163,59 @@ async function lay(page: Page, from: [number, number, number], to: [number, numb
   await idle(page)
 }
 
+test('both scenery trays show the matching plate for every kind', { tag: '@smoke' }, async ({
+  page,
+  errors,
+}) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await expect(page.locator('#workshop')).toHaveAttribute('data-plates', 'ready')
+  const seen = new Set<string>()
+  for (const name of ['Alpine', 'Appalachian']) {
+    const theme = themes(page).getByRole('button', { name })
+    await theme.click()
+    await expect(theme).toHaveAttribute('aria-pressed', 'true')
+    const cells = await page.locator('.ed-palette button').evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const plate = getComputedStyle(button, '::before')
+        const mark = button.querySelector('.ed-mark')
+        return {
+          kind: button.getAttribute('data-action')?.slice('ed-kind-'.length),
+          index: Number.parseInt(plate.getPropertyValue('--plate'), 10),
+          image: plate.backgroundImage,
+          display: plate.display,
+          mark: mark && getComputedStyle(mark).display,
+          size: plate.backgroundSize,
+          position: plate.backgroundPositionX,
+        }
+      }),
+    )
+    for (const cell of cells) {
+      expect(cell.image, cell.kind).toContain('/scenery.png')
+      expect(cell.display, cell.kind).not.toBe('none')
+      expect(cell.mark, cell.kind).toBe('none')
+      expect(cell.size, cell.kind).toBe(`${100 * objects.length}% 100%`)
+      expect(objects[cell.index]).toBe(cell.kind)
+      expect(cell.position, cell.kind).toMatch(/%$/)
+      expect(Number.parseFloat(cell.position), cell.kind).toBeCloseTo(
+        (100 * cell.index) / (objects.length - 1),
+      )
+      seen.add(objects[cell.index])
+    }
+  }
+  expect(seen).toEqual(new Set(objects))
+  expect(errors).toEqual([])
+})
+
 test('the scenery tray switches theme without changing the chosen kind', async ({ page, errors }) => {
+  // A cached 1.1.2 strip has only the first seventeen plates. Keep testing the mixed shelf.
+  const short = await sharp('public/scenery.png')
+    .extract({ left: 0, top: 0, width: 2720, height: 120 })
+    .toBuffer()
+  await page.route('**/scenery.png', (route) =>
+    route.fulfill({ contentType: 'image/png', body: short }),
+  )
   await page.getByRole('button', { name: 'Layouts' }).click()
   await page.locator('[data-choice=blank]').click()
   await page.getByRole('button', { name: /^Scenery/ }).click()
@@ -195,7 +249,7 @@ test('the scenery tray switches theme without changing the chosen kind', async (
   await expect(shelf.locator('[aria-pressed=true]')).toHaveCount(0)
   expect(await kind(page)).toBe('chalet')
 
-  // The sheet has plates only for the first seventeen kinds, so the new ones keep their marks.
+  // Only the kinds beyond the short strip keep their marks.
   await expect(page.locator('#workshop')).toHaveAttribute('data-plates', 'ready')
   await expect(shelf.locator('[data-action=ed-kind-oak] .ed-mark')).toBeVisible()
   await expect(shelf.locator('[data-action=ed-kind-fence] .ed-mark')).toBeHidden()
