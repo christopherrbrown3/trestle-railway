@@ -1,9 +1,10 @@
 import { PerspectiveCamera, type Vector3 } from 'three'
-import type { RailGraph, Train, VehiclePose } from '../rail/index.ts'
+import type { Cursor, RailGraph, Train, VehiclePose } from '../rail/index.ts'
 import { STOCK } from '../rail/types.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, mix, PI, sin, smooth } from '../world/math.ts'
 import { Bedrock } from './bedrock.ts'
+import { Bores, CROSSING, lagOf, shows, type Watch, watch } from './bores.ts'
 import type { Ledges } from './crags.ts'
 import { asV, v, Y } from './parts.ts'
 import { type Growth, type Mark, Sight } from './sight.ts'
@@ -40,6 +41,12 @@ const OUT = [10.3, 7.2, 14.5]
 const RAISE = [0, 3.5, 8]
 /** How far above the rail the wheels of an engine have to show in Follow, in metres. */
 const RAIL = 0.4
+/** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
+const CHANGE = 0.88
+const OVER = 15
+/** On the way it looks this far below its own height, in metres, and focuses this far off. */
+const VIEW = 8
+const AFAR = 70
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
@@ -71,6 +78,12 @@ export class Cameras {
   private post?: Trackside
   private lastView: View = 'follow'
   private transition = 0
+  /** How long the transition under way takes, and how high it arches. */
+  private span = CHANGE
+  private arch = 0
+  private bores?: { graph: RailGraph; tunnels: Bores }
+  /** The end of a tunnel that Follow watches from outside, or the cab. */
+  private watch?: Watch
   private from = v()
   private fromAim = v()
   private fromFov = 34
@@ -164,7 +177,10 @@ export class Cameras {
     this.fromAim.copy(this.subject)
     this.fromFov = this.camera.fov
     this.transition =
-      instant || !this.initialized || next === 'cab' || this.lastView === 'cab' ? 0 : 0.88
+      instant || !this.initialized || next === 'cab' || this.lastView === 'cab' ? 0 : CHANGE
+    this.span = CHANGE
+    this.arch = 0
+    this.watch = undefined
     this.focusOverride = 0
     this.sight?.rest()
     this.lookAhead = 0
@@ -249,12 +265,17 @@ export class Cameras {
    * Points over the line that a lens should see: metres ahead of the train the way it runs, how
    * much each matters, and metres above the rail.
    */
-  private marks(target: Target, graph: RailGraph, at: [number, number][], up = 2.2) {
-    const { train } = target
+  private marks(
+    { train }: Target,
+    graph: RailGraph,
+    at: [number, number][],
+    up = 2.2,
+    from = train.cursor,
+  ) {
     const way = train.speed < 0 ? -1 : 1
     const marks: Mark[] = []
     for (const [d, weight] of at) {
-      const cursor = graph.offset(train.cursor, d * way)
+      const cursor = graph.offset(from, d * way)
       if (graph.span(cursor.track).track.structure === 'tunnel') continue
       const point = asV(graph.sample(cursor).position).addScaledVector(Y, up)
       marks.push({ point, weight })
@@ -347,19 +368,62 @@ export class Cameras {
     this.aim.copy(engine)
     this.fov = clamp(24 + 310 / (8 + r) + this.lookAhead, 18, 79)
   }
+  /**
+   * How far from the engine Follow looks. Nothing in the open. Round a tunnel that the train fills
+   * it looks at the mouth where the train shows, and crosses the hill when that changes.
+   */
+  private lag({ train }: Target, graph: RailGraph) {
+    if (this.bores?.graph !== graph) this.bores = { graph, tunnels: new Bores(graph) }
+    const bored = this.bores.tunnels.near(train.cursor)
+    if (!bored || !shows(train, bored)) {
+      this.watch = undefined
+      return
+    }
+    const prior = this.watch?.place
+    this.watch = watch(train, bored, this.watch)
+    const { place } = this.watch
+    if (place === 'cab') return
+    if (prior === 'cab') this.arch = -1
+    else if (prior && prior !== place) {
+      this.from.copy(this.camera.position)
+      this.fromAim.copy(this.subject)
+      this.fromFov = this.camera.fov
+      this.sight?.rest()
+      this.transition = this.span = CROSSING
+      this.arch = -1
+    }
+    return (metres: number) => lagOf({ ...bored, at: bored.at + metres }, place) + metres
+  }
+  /** How far a straight flight has to arch to clear the hill and its woods. */
+  private rise(field: Field) {
+    let most = 0
+    for (let t = 0.1; t < 0.95; t += 0.05) {
+      const { x, y, z } = v().lerpVectors(this.from, this.wanted, t)
+      most = max(most, (field.at(x, z) + OVER - y) / sin(PI * t))
+    }
+    return most
+  }
   update(dt: number, field: Field, graph: RailGraph, target?: Target) {
     const { camera, view } = this
     // Reframe an untouched table when the screen turns. Preserve an intentional
     // close framing if its owner has already panned, zoomed or rotated it.
     if (this.fit && this.fit.aspect !== camera.aspect) this.fitBoard(field, this.fit.build)
     const portrait = smooth(1.2, 0.43, camera.aspect)
-    const now = target ? asV(target.pose.position).addScaledVector(Y, 1.85) : this.focusAt
+    const past = target && view === 'follow' ? this.lag(target, graph) : undefined
+    /** Where Follow looks when the engine has gone some metres farther. */
+    const spot = (metres: number): Cursor | undefined =>
+      target && graph.offset(target.train.cursor, past ? past(metres) : metres)
+    const lag = past?.(0) ?? 0
+    const held = lag ? spot(0) : undefined
+    const watched = held ? graph.sample(held) : target?.pose
+    const now = watched ? asV(watched.position).addScaledVector(Y, 1.85) : this.focusAt
     this.lastTarget.copy(now)
     let near = 0.24
     let focalPlane = 0
     const under =
       target &&
       view === 'follow' &&
+      !past &&
       [-5, 0, 7].some((d) => {
         const cur = graph.offset(target.train.cursor, d)
         return graph.span(cur.track).track.structure === 'tunnel'
@@ -393,8 +457,9 @@ export class Cameras {
     } else if (target && view === 'trackside') {
       this.lineside(dt, target, graph, field, now)
     } else if (target && view === 'follow') {
-      const along = asV(target.pose.tangent)
-      if (!this.initialized || this.priorTangent.dot(along) < -0.5) this.priorTangent.copy(along)
+      const along = asV((watched ?? target.pose).tangent)
+      if (!this.initialized || this.arch < 0 || this.priorTangent.dot(along) < -0.5)
+        this.priorTangent.copy(along)
       this.priorTangent.lerp(along, smoothStep(3.6, dt)).normalize()
       const dir = this.priorTangent
       const side = dir.clone().cross(Y).normalize()
@@ -422,7 +487,7 @@ export class Cameras {
           // Two and four seconds on, the way the train runs.
           ahead: [2, 4].map((seconds) => {
             const metres = target.train.speed * seconds
-            const { position, tangent } = graph.sample(graph.offset(target.train.cursor, metres))
+            const { position, tangent } = graph.sample(spot(metres) ?? target.train.cursor)
             const way = asV(tangent).setY(0).normalize()
             if (way.dot(dir) < 0) way.negate()
             return {
@@ -435,13 +500,19 @@ export class Cameras {
           elevation: this.elevation,
           length: this.distance,
           marks: [
-            ...this.marks(target, graph, [
-              [-22, 1],
-              [-6, 3],
-              [0, 3],
-              [6, 3],
-              [min(30, 8 + abs(target.train.speed) * 1.2), 2],
-            ]),
+            ...this.marks(
+              target,
+              graph,
+              [
+                [-22, 1],
+                [-6, 3],
+                [0, 3],
+                [6, 3],
+                [min(30, 8 + abs(target.train.speed) * 1.2), 2],
+              ],
+              undefined,
+              held,
+            ),
             // The engine counts from nose to tail and down to the rail. The brow of a cut that
             // leaves its roof in sight may still take the wheels and half the picture.
             ...this.marks(
@@ -453,11 +524,12 @@ export class Cameras {
                 [half, 1.5],
               ],
               RAIL,
+              held,
             ),
           ],
           shaded: (x, z) => appalachian && x * EVENING.x + z * EVENING.z < 0,
         },
-        this.initialized ? dt : 0,
+        this.initialized && this.arch >= 0 ? dt : 0,
         this.wanted,
       )
       // A shorter arm frames the engine, not the ground behind it.
@@ -482,14 +554,23 @@ export class Cameras {
       this.fov = view === 'macro' ? 32 + portrait * 21 : LENS
       near = clamp(this.distance * 0.0027, 0.065, 2)
     }
+    let vista = 0
     if (this.transition > 0) {
+      if (this.arch < 0) this.arch = this.rise(field)
       this.transition = max(0, this.transition - dt)
-      const u = 1 - smooth(0, 0.88, this.transition)
+      const u = 1 - smooth(0, this.span, this.transition)
       this.position.lerpVectors(this.from, this.wanted, u)
       this.subject.lerpVectors(this.fromAim, this.aim, u)
-      this.position.y += sin(PI * u) * min(30, this.from.distanceTo(this.wanted) * 0.12)
+      this.position.y +=
+        sin(PI * u) * max(this.arch, min(30, this.from.distanceTo(this.wanted) * 0.12))
+      // Over a hill the lens looks up from the track, across the woods and out to the ridges.
+      if (this.span === CROSSING) {
+        vista = sin(PI * u)
+        this.subject.y += vista * max(0, this.position.y - VIEW - this.subject.y)
+      }
       camera.fov = mix(this.fromFov, this.fov, u)
     } else {
+      this.arch = 0
       this.position.copy(this.wanted)
       this.subject.copy(this.aim)
       camera.fov = this.fov
@@ -502,7 +583,8 @@ export class Cameras {
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     this.focus =
-      this.focusOverride || (this.transition === 0 && focalPlane > 0 ? focalPlane : this.radius)
+      this.focusOverride ||
+      (this.transition === 0 && focalPlane > 0 ? focalPlane : mix(this.radius, AFAR, vista))
     this.blur = cab
       ? 0
       : view === 'overview'
