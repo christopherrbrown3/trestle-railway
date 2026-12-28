@@ -32,6 +32,8 @@ LEVELS = ("Full", "Mid", "Far")
 # Heights a figure in a crowd is cut at, as parts of its own: soles, ankles, knees, waist, chest,
 # neck, brow and crown.
 CUTS = (0, .07, .30, .58, .77, .865, .93, .985)
+# In the largest crowd a layout may hold everybody is three-sided: legs, body and a pointed head.
+FEW = (0, .56, .82)
 # How deep inside another garment a face lies before it is thrown away.
 BURIED = .007
 # Of the triangles each piece asks for at Full, what the site's asset budget leaves room for.
@@ -433,7 +435,7 @@ def joined(name, parts, material):
 
 
 def simplest(figure, full, material):
-    """A figure cut across at eight heights and joined up by flat faces, each in the colour it covers."""
+    """Two last levels: a figure cut across at a few heights and joined up by flat faces."""
     step = .02
     low = np.min([p.low for p in figure.pieces], axis=0)-2*step
     high = np.max([p.high for p in figure.pieces], axis=0)+2*step
@@ -446,14 +448,15 @@ def simplest(figure, full, material):
     ys = P[0, :, 0, 1]
     # A feather or a raised hand is not the top of the head.
     top = ys[(solid.sum(axis=(0, 2))*step**2 > .008) & (ys > 0)].max()
-    rings = []
-    for share in CUTS:
+
+    def ring(share, corners):
         on = solid & (np.abs(P[..., 1]-share*top) < 1.6*step)
         x, z = P[on][:, 0], P[on][:, 2]
         # Most of what is there, so thin things in a hand do not swell it.
         (cx, dx), (cz, dz) = ((q.mean(), 1.75*q.std()) for q in (x, z))
         y = share*top if share else 0
-        rings.append([(cx+a*dx, y, cz+b*dz) for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
+        return [(cx+a*dx, y, cz+b*dz) for a, b in corners]
+    rings = [ring(share, ((-1, 1), (1, 1), (1, -1), (-1, -1))) for share in CUTS]
     faces = []
     for i in range(len(rings)-1):
         for k in range(4):
@@ -461,8 +464,19 @@ def simplest(figure, full, material):
             faces += [(a, b, b+4), (a, b+4, a+4)]
     last = 4*(len(rings)-1)
     faces += [(last, last+1, last+2), (last, last+2, last+3)]
-    data = mesh("Crowd", np.array(rings, dtype=F).reshape(-1, 3), np.array(faces))
-    data.name = f"{figure.name}_Crowd"
+    crowd = colored(f"{figure.name}_Crowd", np.array(rings, dtype=F).reshape(-1, 3), faces, full, material)
+    points = [p for share in FEW for p in ring(share, ((-1, 1), (1, 1), (0, -1)))]
+    faces = [(i+k, i+(k+1) % 3, i+(k+1) % 3+3) for i in (0, 3) for k in range(3)]
+    faces += [(i+k, i+(k+1) % 3+3, i+k+3) for i in (0, 3) for k in range(3)]
+    faces += [(6+k, 6+(k+1) % 3, 9) for k in range(3)]
+    x, _, z = np.mean(points[6:], axis=0)
+    dot = colored(f"{figure.name}_Dot", np.array([*points, (x, top, z)], dtype=F), faces, full, material)
+    return crowd, dot
+
+
+def colored(name, points, faces, full, material):
+    """A plain shape whose every face takes the one colour of what it covers."""
+    data = mesh(name, points, np.array(faces))
     layer = data.uv_layers.new(name="Sheet").data
     source = full.data.uv_layers["Sheet"].data
     for face in data.polygons:
@@ -541,9 +555,9 @@ def run():
             levels[level].append(obj)
             print(f"{obj.name:16} {len(obj.data.polygons):6} triangles")
             if level == "Far":
-                least = simplest(figure, levels["Full"][-1], material)
-                levels.setdefault("Crowd", []).append(least)
-                print(f"{least.name:16} {len(least.data.polygons):6} triangles")
+                for name, least in zip(("Crowd", "Dot"), simplest(figure, levels["Full"][-1], material), strict=True):
+                    levels.setdefault(name, []).append(least)
+                    print(f"{least.name:16} {len(least.data.polygons):6} triangles")
     for _, obj in pieces:
         bpy.data.objects.remove(obj)
     bpy.ops.export_scene.gltf(filepath=str(OUT/"people.glb"), export_format="GLB", export_yup=True,
@@ -551,7 +565,7 @@ def run():
                               export_extras=False, export_vertex_color="NONE")
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"people.blend"))
     if "--view" in ARGS:
-        for level in ("Mid", "Far", "Crowd"):
+        for level in ("Mid", "Far", "Crowd", "Dot"):
             for obj in levels[level]:
                 obj.hide_render = True
         view(levels["Full"])
