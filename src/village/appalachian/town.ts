@@ -196,7 +196,11 @@ export function townFinish(source: MeshStandardMaterial, night: Clock) {
           material.specularColor = mix(vec3(.12, .088, .055), vec3(.24), sky);
           material.specularF90 = mix(.3, 1., sky);
           material.specularColorBlended = material.specularColor;
-        } else material.specularF90 = .4; // Old paint and brick do not flash at a low sun.
+        } else {
+          // Old paint and brick do not flash at a low sun, so signs stay legible against it.
+          material.roughness = max(material.roughness, .74);
+          material.specularF90 = .15;
+        }
         `,
       )
   }
