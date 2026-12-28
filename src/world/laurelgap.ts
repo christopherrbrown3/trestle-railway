@@ -10,6 +10,7 @@ import {
   type Track,
   type Train,
 } from '../rail/types.ts'
+import { type Folk, seedFor } from '../village/appalachian/folk.ts'
 import { fbm, noise, random, smooth } from './math.ts'
 import type { Kind, Layout, Placement } from './types.ts'
 
@@ -1231,7 +1232,8 @@ function graded(x: number, z: number, h: number) {
 
 function town(layout: Layout) {
   const rng = random(layout.seed)
-  const place = (kind: Kind, x: number, z: number, yaw = 0, scale = 1, lift = 0) => {
+  const place = (kind: Kind, x: number, z: number, yaw = 0, scale = 1, lift = 0, who?: Folk) => {
+    const seed = Math.floor(1e6 * rng())
     layout.pieces.push({
       id: `town-${layout.pieces.length}`,
       kind,
@@ -1240,9 +1242,11 @@ function town(layout: Layout) {
       yaw: Math.round(yaw * 1000) / 1000,
       scale,
       lift,
-      seed: Math.floor(1e6 * rng()),
+      seed: who ? seedFor(who, seed) : seed,
     })
   }
+  const person = (who: Folk, x: number, z: number, yaw: number, lift = 0) =>
+    place('traveler', x, z, yaw, 1, lift, who)
   const flatten = (x: number, z: number, radius: number, target: number) =>
     layout.strokes.push({ x, z, radius, target: Math.round(target * 100) / 100, delta: 0 })
 
@@ -1253,8 +1257,8 @@ function town(layout: Layout) {
   place('depot', 41, -150 - 8.9 - 1.75, 0, 1, 0.91)
   place('tank', 8, -157.4)
   place('mailcart', 38.5, -154.6, Math.PI / 2, 1, 0.91)
-  place('traveler', 30, -154.3, 2.4, 1, 0.91)
-  place('traveler', 52.5, -153.9, -0.6, 1, 0.91)
+  person('lady', 30, -154.3, -0.35, 0.91)
+  person('traveller', 52.5, -153.9, -0.6, 0.91)
   place('bench', 69, -154.2)
   for (const [x, yaw] of [
     [76, 0.04],
@@ -1291,7 +1295,7 @@ function town(layout: Layout) {
   flatten(store.x, store.z, 11, 20.2)
   place('store', store.x, store.z, FACING + Math.PI / 2)
   place('bench', seat.x, seat.z, FACING + Math.PI / 2)
-  place('traveler', gossip.x, gossip.z, FACING - Math.PI / 2 + 0.5)
+  person('miner', gossip.x, gossip.z, FACING - Math.PI / 2 + 0.5)
 
   // The tipple straddles the siding, black with dust, with heaps of coal about the yard.
   const plant = onHill(27.5, 0)
@@ -1316,8 +1320,23 @@ function town(layout: Layout) {
   const watchman = { x: -14, z: 127 }
   flatten(watchman.x, watchman.z, 11, 6.3)
   place('camphouse', watchman.x, watchman.z, 0.2)
-  place('traveler', -18.2, 135.6, -2.6)
+  person('trackman', -18.2, 135.6, -2.6)
   place('bench', -8.4, 136.4, 0.2)
+
+  // The agent checks the time and a girl waves the train in. A section hand stands clear of it by
+  // the crossing. Up the hill the shift is walking home.
+  person('agent', 35.4, -153.2, 0.3, 0.91)
+  person('child', 31.1, -153.4, 0.15, 0.91)
+  person('trackman', 103.6, -154.6, -0.35)
+  for (const [who, u, v, turn] of [
+    ['miner', 16.5, 13, -1.9],
+    ['miner', 18.1, 12.2, -1.5],
+    ['lady', -20.6, 8.9, 1.2],
+    ['child', 27.4, 13.6, 0.4],
+  ] as const) {
+    const { x, z } = onHill(u, v)
+    person(who, x, z, FACING + turn)
+  }
 
   layout.lanes = [
     ...WAYS.map(({ width, points }) => ({
