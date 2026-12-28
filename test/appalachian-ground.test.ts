@@ -143,6 +143,10 @@ test('Appalachian ground has its own soil with litter under the drawn crowns and
   }
   surface.onBeforeCompile(program as never, undefined as never)
   assert.ok(program.fragmentShader.includes('textureLod(beds'))
+  // It covers most of the picture, so only the blades and the gravel get the costly slanted filter.
+  // The rest name their level, and the stone is read only on the ways the ground faces.
+  assert.equal(program.fragmentShader.match(/texture2D\(/g)?.length, 2)
+  assert.ok(!program.fragmentShader.includes('textureGrad('))
   assert.ok(program.uniforms.beds && program.uniforms.seam)
   // A closed stand of eight crowns and one tree alone in a clearing.
   const stand: [number, number][] = []

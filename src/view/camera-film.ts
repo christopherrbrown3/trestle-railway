@@ -28,40 +28,119 @@ export type Quality = (typeof qualityLevels)[number]
 // Cross the multisampling threshold in one step on a heavily loaded GPU. Going
 // back costs a large allocation, so wait for sustained headroom before trying.
 const scales = [1, 0.93, 0.85, 0.75, 0.65]
+/** How many frames one look at the mean takes in, and how many of those make a look for misses. */
+const LOOK = 32
+const LONG = 8
+/**
+ * More late frames than this in a long look, about one in twenty, show as stutter, if they fall in
+ * most of its parts. Those of a file loading come all together.
+ */
+const STUTTER = 12
+const SPREAD = 5
+/** The longest wait before a finer picture is tried again, as a multiple of the first. */
+const PATIENCE = 16
+/**
+ * Auto's picture size. A slow mean lowers it at once. Frames that keep missing their beat lower it
+ * too, since a hot GPU that alternates between 17 and 33 ms stutters under a mean that looks fine.
+ */
 export class AutoResolution {
   private level = 0
   private settling = 18
-  private count = 0
-  private elapsed = 0
+  private times: number[] = []
   private fast = 0
+  /** The screen's own beat: the pace this device has shown it can keep. */
+  private beat = Number.POSITIVE_INFINITY
+  private looks = 0
+  private late = 0
+  private rough = 0
+  /** Where the picture was when the misses began, and how many there were. */
+  private before?: { level: number; late: number }
+  /** Long looks for which misses are left alone, because a smaller picture did not cure them. */
+  private deaf = 0
+  private grace = 15
+  private patience = 1
+  /** Looks since the last step up. */
+  private climbed = Number.POSITIVE_INFINITY
   get scale() {
     return scales[this.level]
   }
+  private forget() {
+    this.looks = this.late = this.rough = 0
+  }
+  private move(level: number) {
+    if (level === this.level) return false
+    // A finer picture that lasted under a minute is tried again only after twice the wait.
+    if (level < this.level) this.climbed = 0
+    else if (this.climbed < Number.POSITIVE_INFINITY) {
+      this.patience =
+        this.climbed < 120 ? Math.min(PATIENCE, this.patience * 2) : Math.max(1, this.patience / 2)
+      this.climbed = Number.POSITIVE_INFINITY
+    }
+    this.level = level
+    this.fast = 0
+    this.settling = 18
+    this.forget()
+    return true
+  }
   sample(dt: number) {
-    if (!(dt > 0 && dt <= 0.36)) return false
+    if (!(dt > 0 && dt <= 0.36)) {
+      // A new layout or another tab: whatever was missed before says nothing about what follows.
+      this.forget()
+      return false
+    }
     if (this.settling > 0) {
       this.settling--
       return false
     }
+    this.times.push(dt)
+    if (this.times.length < LOOK) return false
+    const times = this.times.sort((a, b) => a - b)
+    this.times = []
     // A long frame due to a modal or a save should have little influence.
-    this.elapsed += Math.min(0.08, dt)
-    if (++this.count < 32) return false
-    const mean = this.elapsed / this.count
-    this.count = 0
-    this.elapsed = 0
-    this.fast = mean < 0.0185 ? this.fast + 1 : 0
-    const previous = this.level
+    const mean = times.reduce((sum, t) => sum + Math.min(0.08, t), 0) / LOOK
+    this.beat = Math.min(this.beat, times[LOOK / 4])
+    // A screen that never went faster is not late, and a frame under 22 ms is soon enough on any.
+    const due = Math.max(0.022, this.beat * 1.4)
+    const late = times.filter((t) => t > due).length
+    this.climbed++
+    this.fast = mean < 0.0185 && late < 2 ? this.fast + 1 : 0
     // A device capped at 30 Hz should keep usable detail once MSAA is off.
     if (mean > (this.level >= 2 ? 0.037 : 0.028)) {
       const step = mean > 0.033 && this.level === 0 ? 2 : 1
-      this.level = Math.min(scales.length - 1, this.level + step)
-    } else if (this.level > 0 && this.fast >= (this.level === 2 ? 36 : 8)) {
-      this.level--
+      return this.move(Math.min(scales.length - 1, this.level + step))
     }
-    if (this.level === previous) return false
-    this.fast = 0
-    this.settling = 18
-    return true
+    const wait = (this.level === 2 ? 36 : 8) * this.patience
+    if (this.level > 0 && this.fast >= wait) {
+      this.before = undefined
+      return this.move(this.level - 1)
+    }
+    this.late += late
+    if (late) this.rough++
+    return ++this.looks === LONG && this.steady()
+  }
+  /** Whether a long look at the misses changed the picture's size. */
+  private steady() {
+    const { late, rough } = this
+    this.forget()
+    if (this.deaf > 0) {
+      this.deaf--
+      return false
+    }
+    if (late <= STUTTER || rough < SPREAD) {
+      this.before = undefined
+      return false
+    }
+    this.before ??= { level: this.level, late }
+    const { level, late: first } = this.before
+    // A page held up by something other than its pixels gets its detail back, for a minute at first
+    // and four times as long each time after.
+    if (this.level === scales.length - 1 && late > first * 0.75) {
+      this.before = undefined
+      this.deaf = this.grace
+      this.grace *= 4
+      return this.move(level)
+    }
+    return this.move(Math.min(scales.length - 1, this.level + 1))
   }
 }
 
@@ -83,8 +162,14 @@ const DEPTH = `
         return clip.x*clip.y/(clip.y - d*(clip.y-clip.x));
       }`
 
+/**
+ * The distance in focus and the widest disc in pixels, as the picture being drawn has them. A costly
+ * surface need not work out what the lens is about to melt.
+ */
+export const lens = { value: new Vector2(40, 0) }
+
 /** How far apart the looks into a disc lie, as a share of its radius. */
-const GAP = 0.45
+const GAP = 0.55
 
 /**
  * What lies out of focus, at half the size of the picture. A lens spreads each point into a disc.
@@ -106,7 +191,8 @@ const MELT = `
         const mat2 turn=mat2(-.7374,.6755,-.6755,-.7374);
         float z=distanceFromEye(st), own=spread(z), reach=own;
         vec2 way=vec2(1.,0.);
-        for(int i=0;i<8;i++){
+        // A point that is as soft as the lens makes anything has no wider disc to look for.
+        for(int i=0;i<8 && own<blur;i++){
           way=turn*way;
           float d=blur*(i<4 ? .4:.85);
           float r=spread(distanceFromEye(st+way*pixel*d));
@@ -122,13 +208,14 @@ const MELT = `
           gl_FragColor=vec4(c,0.);
           return;
         }
+        way=vec2(.9393,.343);
         // Each look takes in as much of the picture as lies between it and the next.
         float level=log2(max(1.,reach*${GAP}));
         vec3 sum=vec3(0.);
         float all=.0001, over=0.;
-        for(int i=0;i<24;i++){
+        for(int i=0;i<16;i++){
           way=turn*way;
-          float d=reach*sqrt((float(i)+.5)/24.);
+          float d=reach*sqrt((float(i)+.5)/16.);
           vec2 xy=st+way*pixel*d;
           float zz=distanceFromEye(xy), r=spread(zz);
           // What stands farther off is hidden behind this point, unless this point is soft too.
@@ -142,7 +229,7 @@ const MELT = `
           sum+=c*w;
           all+=w;
         }
-        gl_FragColor=vec4(sum/all,over/24.);
+        gl_FragColor=vec4(sum/all,over/16.);
       }`
 
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
@@ -369,6 +456,7 @@ export class Film {
       this.target.texture.generateMipmaps = this.fresh || blur * GAP > 1
       this.fresh = false
     }
+    lens.value.set(focus, blur)
     r.setRenderTarget(this.target ?? null)
     r.render(scene, camera)
     if (this.target) {
