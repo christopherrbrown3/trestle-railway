@@ -27,6 +27,8 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       const { loadMaps } = await import('/src/view/materials.ts')
       const { ridgePanorama } = await import('/src/view/sky.ts')
       const { createVillage } = await import('/src/village/index.ts')
+      const { seedFor } = await import('/src/village/appalachian/folk.ts')
+      const { isTown } = await import('/src/village/appalachian/town.ts')
       const { isTrackside } = await import('/src/village/appalachian/trackside.ts')
       const { emptyLayout } = await import('/src/world/lichtensee.ts')
       const { Field } = await import('/src/world/field.ts')
@@ -46,7 +48,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
         inn: [29, 18, 1],
         shed: [-32, 22, 4],
         bench: [-33, 23, 1],
-        traveler: [19, 8, 8],
+        traveler: [-15, 6, seedFor('traveller', 8), 1.45],
         luggage: [-20, 21, 1],
         lamp: [-86, 14, 1],
         fence: [42, 18, 1],
@@ -57,11 +59,11 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
         laurel: [-42, 5, 4],
         outcrop: [28, 17, 4],
         coalpile: [94, 13, 3],
-        depot: [-56, 13, 1],
+        depot: [-47, 6, 1, 1.5],
         tipple: [26, 9, 1, 1.85],
-        camphouse: [-32, 18, 4],
-        store: [28, 14, 1],
-        chapel: [-33, 14, 1],
+        camphouse: [-26, 11, 4, 1.35],
+        store: [24, 10, 1, 1.55],
+        chapel: [29, 12, 1],
         tank: [55, 10, 2, 1.85],
         signal: [62, 5, 3],
         mailcart: [-24, 16, 1, 1.35],
@@ -69,11 +71,9 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       }
       const canvas = document.querySelector('canvas')
       const copy = document.createElement('canvas')
-      copy.width = copy.height = size
       const pixels = copy.getContext('2d', { willReadFrequently: true })
       const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
       useRenderer(renderer)
-      renderer.setSize(size, size)
       renderer.toneMapping = THREE.ACESFilmicToneMapping
       renderer.shadowMap.enabled = true
       renderer.shadowMap.type = THREE.PCFShadowMap
@@ -96,11 +96,10 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       const bank = new Field(bench, new RailGraph(bench.network))
       bank.heights.fill(0)
       const kit = fetchKit(gltf)
-      fetchDetail(gltf, kit, await kit.base)
-      await kit.detail
+      await fetchDetail(gltf, kit, await kit.base)
 
       function pose(root, piece, bearing, elevation, perspective) {
-        // The woods and trackside kit choose detail through a perspective lens and share
+        // The woods and village kits choose detail through a perspective lens and share
         // geometry across models. Frame the editor footprint until we have a silhouette to fit.
         const { half, height } = SCENERY[piece.kind]
         const bounds = perspective
@@ -142,7 +141,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
 
       // Fit the visible silhouette. Empty tree instances, station footings and
       // the contact shadow plane should never determine the thumbnail scale.
-      function frame(kind) {
+      function frame(kind, size) {
         pixels.clearRect(0, 0, size, size)
         pixels.drawImage(canvas, 0, 0)
         const data = pixels.getImageData(0, 0, size, size).data
@@ -201,15 +200,25 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           })
           return { root }
         }
-        const village = createVillage([piece], false, gltf)
-        await village.ready
-        village.setNight(kind === 'lamp' ? 1 : 0.22)
-        return { ...village, detail: isTrackside(piece) ? '_Satin_full' : undefined }
+        // The shared Traveller slot shows the traveller with a case from the Appalachian cast.
+        const person = kind === 'traveler'
+        const village = createVillage([piece], false, gltf, undefined, person)
+        await Promise.all([village.ready, village.arrived])
+        village.setNight(kind === 'lamp' ? 1 : 0.22, false)
+        const kit = isTown(piece) || isTrackside(piece)
+        const detail = person ? 'Traveller_Full' : kit ? '_Satin_full' : undefined
+        return { ...village, detail }
       }
 
       try {
         const frames = []
         for (const kind of objects) {
+          // The 36 m depot needs twice the pixels to show close detail from end to end.
+          const resolution = kind === 'depot' ? 2 * size : size
+          if (copy.width !== resolution) {
+            renderer.setSize(resolution, resolution)
+            copy.width = copy.height = resolution
+          }
           const [bearing, elevation, seed, exposure = 1.15] = sittings[kind]
           const piece = { kind, seed, id: kind, x: 0, y: 0, z: 0, lift: 0, yaw: 0, scale: 1 }
           const subject = await model(piece)
@@ -217,7 +226,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           root.traverse((node) => {
             if (node.material?.transparent) node.visible = false
           })
-          const autumn = SCENERY[kind].theme === 'appalachian'
+          const autumn = SCENERY[kind].theme === 'appalachian' || kind === 'traveler'
           scene.environment = autumn ? ridges : maps.alps
           renderer.toneMappingExposure = exposure
           // The tipple's origin is at rail top, the depot's on its paving.
@@ -226,10 +235,10 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           renderer.clippingPlanes = isTree(kind) || autumn ? [floor] : []
           scene.add(root)
           const camera = pose(root, piece, bearing, elevation, !!detail)
-          if (isTrackside(piece)) {
+          if (detail && subject.setDetail) {
             // The village requests the close file on the second picture, as on the board.
             for (let i = 0; i < 2; i++) {
-              subject.setDetail(size, true)
+              subject.setDetail(resolution, true)
               renderer.render(scene, camera)
             }
             await subject.settled()
@@ -240,7 +249,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
             !root.getObjectsByProperty('visible', true).some((m) => m.name.endsWith(detail))
           )
             throw Error(`Missing close detail: ${kind}`)
-          frames.push(frame(kind))
+          frames.push(frame(kind, resolution))
           subject.dispose?.()
           if (root.parent) release(root)
         }
