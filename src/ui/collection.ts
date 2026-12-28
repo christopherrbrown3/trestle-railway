@@ -9,6 +9,7 @@ import {
   TriangleAlert,
   Upload,
 } from 'lucide'
+import type { Session } from '../editor/session.ts'
 import { encodeLayout, LIMITS, parseLayout, Shelf, type ShelfEntry } from '../library/index.ts'
 import { preview } from '../preview.ts'
 import { GAUGES, type Gauge } from '../rail/types.ts'
@@ -99,7 +100,9 @@ export class Collection {
   private readonly previews = new Previews()
   private readonly plans = new Map<string, string>()
   private current: Current = { id: undefined, name: '' }
-  private dirty = false
+  /** The revision this browser holds, or undefined when it holds none of what is on the table. */
+  private saved: number | undefined
+  private readonly session: Pick<Session, 'revision' | 'busy'>
   private busy = false
   /** Which of this module's dialogs is showing, if any. */
   private view?: {
@@ -110,8 +113,15 @@ export class Collection {
   private snapshot?: { blob: Blob; url: string }
   private readonly input: HTMLInputElement
 
-  constructor(game: Railway, panels: Panels, loaded: (build: boolean) => void) {
+  constructor(
+    game: Railway,
+    panels: Panels,
+    session: Pick<Session, 'revision' | 'busy'>,
+    loaded: (build: boolean) => void,
+  ) {
     this.game = game
+    this.session = session
+    this.saved = session.revision
     this.panels = panels
     this.loaded = loaded
     this.current.name = game.layout.name
@@ -162,9 +172,8 @@ export class Collection {
     })
   }
 
-  /** Mark the open layout as changed since it was last saved or opened. */
-  edited() {
-    this.dirty = true
+  private get dirty() {
+    return this.saved !== this.session.revision
   }
 
   /** Whether the open layout has changes that are not saved in this browser. */
@@ -439,7 +448,8 @@ export class Collection {
     const { id, freed } = saveMakingRoom(this.shelf, this.previews, layout, target)
     this.game.layout.name = title
     this.current = { id, name: title }
-    this.dirty = false
+    // An edit still being drawn may or may not be in what was written, so ask again later.
+    this.saved = this.session.busy ? undefined : this.session.revision
     // Never leave the previous photograph on a layout that has changed.
     this.previews.remove(id)
     const shot = await this.thumbnail()
@@ -514,7 +524,7 @@ export class Collection {
           this.previews.remove(id)
           if (here) {
             this.current = { id: undefined, name: this.game.layout.name }
-            this.dirty = true
+            this.saved = undefined
           }
           this.browse()
           this.panels.toast(`Removed ${entry.name}`)
@@ -543,11 +553,12 @@ export class Collection {
       async (choice) => {
         if (choice === 'back') return back()
         if (choice === 'discard') {
-          this.dirty = false
+          const saved = this.saved
+          this.saved = this.session.revision
           try {
             return await next()
           } catch (err) {
-            this.dirty = true
+            this.saved = saved
             throw err
           }
         }
@@ -579,7 +590,7 @@ export class Collection {
     }
     if (!ok) return
     this.current = { id, name: layout.name }
-    this.dirty = false
+    this.saved = this.session.revision
     if (this.panels.dialog.open) this.panels.close()
     this.loaded(build)
     const { audio } = this.game

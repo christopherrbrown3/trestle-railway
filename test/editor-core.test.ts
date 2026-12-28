@@ -48,6 +48,28 @@ function line(layout: Layout, from: [number, number], to: [number, number]) {
   )
 }
 
+test('undo and redo bring an earlier revision back, and a new edit never reuses one', async () => {
+  const h = host(emptyLayout())
+  const session = new Session(h)
+  const opened = session.revision
+  await session.edit((draft) => line(draft, [-60, 0], [60, 0]))
+  const laid = session.revision
+  assert.notEqual(laid, opened)
+  await session.undo()
+  assert.equal(session.revision, opened, 'undoing every edit is the layout as it was opened')
+  h.fail = true
+  await assert.rejects(session.redo())
+  assert.equal(session.revision, opened, 'a redo that was never drawn changes nothing')
+  h.fail = false
+  await session.redo()
+  assert.equal(session.revision, laid)
+  await session.undo()
+  await session.edit((draft) => line(draft, [-60, 20], [60, 20]))
+  assert.ok(![opened, laid].includes(session.revision), 'a different edit is a different state')
+  await session.undo()
+  assert.equal(session.revision, opened)
+})
+
 test('a session edits copies, validates them, and undoes and redoes whole layouts', async () => {
   const h = host(emptyLayout())
   const session = new Session(h)
