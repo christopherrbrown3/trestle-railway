@@ -243,7 +243,7 @@ test('the woods of Laurel Gap leave both trains in sight all the way round, in e
         let marks = 0,
           lost = 0,
           far = 0
-        for (let step = 0; far < 1200 && step < 1200; step++) {
+        for (let step = 0; far < 1500 && step < 1500; step++) {
           if (step) stepTrains(graph, [train], 0.25)
           far += Math.abs(train.speed) * 0.25
           const poses = trainPoses(graph, train)
@@ -269,6 +269,7 @@ test('the woods of Laurel Gap leave both trains in sight all the way round, in e
           const where = `${start.name}, ${view} at ${Math.round(far)} m towards ${along.x.toFixed(1)}`
           assert.ok(blocked <= Math.max(1, shown.length / 2), `${where}: ${blocked}/${shown.length}`)
         }
+        assert.ok(far >= 1500, `${start.name}, ${view}: only ${far} m`)
         assert.ok(marks > 60, `${start.name}, ${view}: only ${marks} marks`)
         assert.ok(lost / marks < 0.03, `${start.name}, ${view}: ${lost} of ${marks} hidden`)
       }

@@ -370,6 +370,8 @@ export function woodland(
     plants,
     stones,
     ready: Promise.resolve(),
+    /** Settles when the woods stand, however late, for what lies under them to look again. */
+    mounted: Promise.resolve(),
     /** The detail budget and whether this frame reads stars from the film. */
     allow(row: Allowance, lamplit = false) {
       frame.row = row
@@ -384,7 +386,7 @@ export function woodland(
   }
   if (!plants.length && !stones.length) return woods
   const source = fetchKit(loader)
-  const mounted = source.base.then(
+  woods.mounted = source.base.then(
     (kit) => {
       if (gone) return
       whole = mount(root, plants, stones, kit, grain, frame, () => fetchDetail(loader, source, kit))
@@ -396,7 +398,7 @@ export function woodland(
   const patience = new Promise<void>((done) => {
     timer = setTimeout(done, grace)
   })
-  woods.ready = Promise.race([mounted, patience]).finally(() => clearTimeout(timer))
+  woods.ready = Promise.race([woods.mounted, patience]).finally(() => clearTimeout(timer))
   return woods
 }
 

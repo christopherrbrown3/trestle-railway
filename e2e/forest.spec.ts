@@ -1,9 +1,11 @@
 import type {
+  BufferGeometry,
   CanvasTexture,
   InstancedBufferGeometry,
   InstancedMesh,
   Mesh,
   Scene,
+  ShaderMaterial,
   WebGLRenderer,
 } from 'three'
 import { encodeLayout } from '../src/library/index.ts'
@@ -96,5 +98,73 @@ test('plant the autumn forest and place both stone kinds on Appalachian land', a
   expect(await resident()).toBe(0)
   await alpine.dispose()
   expect(shaders).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('woods that arrive after the board has opened lay their litter and break the current', async ({
+  page,
+  errors,
+}) => {
+  test.setTimeout(180000)
+  const board: Layout = {
+    ...emptyLayout('Late woods'),
+    version: 2,
+    land: 'appalachian',
+    gauge: 'standard',
+  }
+  const spot = { yaw: 0, scale: 1, lift: 0 }
+  board.pieces.push(
+    { ...spot, id: 'late-ledge', kind: 'outcrop', x: 0, z: 40, seed: 7 },
+    { ...spot, id: 'late-oak', kind: 'oak', x: 20, z: 70, seed: 3 },
+  )
+  for (let x = -40; x <= 40; x += 5)
+    board.strokes.push({ x, z: 40, radius: 12, target: -0.6, delta: 0 })
+  let arrive = () => {}
+  const held = new Promise<void>((done) => {
+    arrive = done
+  })
+  await page.route('**/woodland/woodland.glb', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import file', exact: true }).click()
+  await (await chooser).setFiles({
+    name: 'late.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(encodeLayout(board)),
+  })
+  // The board waits twenty seconds for its woods and then opens without them.
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 90000 })
+  await frames(page, 2)
+  const ground = () =>
+    page.evaluate(() => {
+      const { scene } = window.trestle.game as unknown as { scene: Scene }
+      let litter = 0
+      let foam = 0
+      scene.traverse((object) => {
+        const { geometry, material } = object as Mesh<BufferGeometry, ShaderMaterial>
+        const duff = geometry?.getAttribute('duff')
+        for (let i = 0; i < (duff?.count ?? 0); i++) litter = Math.max(litter, duff.getX(i))
+        const mask = material?.uniforms?.churn?.value.image.data as Uint8Array | undefined
+        for (let i = 0; i < (mask?.length ?? 0); i += 4) foam += mask?.[i] ?? 0
+      })
+      const woods = scene.getObjectByName('Woods')?.children.length ?? 0
+      return { woods: woods > 0, litter: litter > 0.3, foam }
+    })
+  // Loose boulders in the bed foam already. The ledge adds to them.
+  const before = await ground()
+  expect(before).toMatchObject({ woods: false, litter: false })
+  arrive()
+  await expect
+    .poll(
+      async () => {
+        const { foam, ...rest } = await ground()
+        return { ...rest, more: foam > before.foam }
+      },
+      { timeout: 45000 },
+    )
+    .toEqual({ woods: true, litter: true, more: true })
   expect(errors).toEqual([])
 })
