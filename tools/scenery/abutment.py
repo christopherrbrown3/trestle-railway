@@ -31,7 +31,7 @@ TOP = -.34
 CORNER, TIP = Vector((OUTER-.1, FRONT+.1)), Vector((7.3, 1.5))
 THICK = .85
 STEPS = 4
-BUDGET = {"Abutment": (8000, 1700, 400), "Lift": (3000, 640, 110), "Footing": (520, 110, 28)}
+BUDGET = {"Abutment": (11000, 2600, 400), "Lift": (4600, 1100, 110), "Footing": (520, 110, 28)}
 
 
 class Walls(Masonry):

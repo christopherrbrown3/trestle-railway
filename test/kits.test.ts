@@ -21,8 +21,8 @@ const KITS = {
   abutment: {
     limit: 330 * KiB,
     models: {
-      Abutment: [1, 8000, 1700, 400],
-      Lift: [2, 3000, 640, 110],
+      Abutment: [1, 11000, 2600, 400],
+      Lift: [2, 4600, 1100, 110],
       Footing: [1, 520, 110, 28],
     },
   },
