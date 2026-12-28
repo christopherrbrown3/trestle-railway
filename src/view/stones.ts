@@ -197,6 +197,7 @@ class Heap {
     }
     // The stones stand all over the table and are chosen one by one.
     this.mesh.frustumCulled = false
+    this.mesh.userData.chosen = true
     this.mesh.count = 0
   }
   put(matrix: Matrix4, { bank }: Rock) {
@@ -215,6 +216,7 @@ export function rockery(root: Object3D, stock: readonly Rock[], quarry: Quarry, 
   const material = rockface(quarry.sheet, grain)
   const known = stock.filter((rock) => quarry.near.cuts.has(rock.model))
   const heaps = new Map<string, Record<'near' | 'far', Heap>>()
+  const placed = new Map<string, InstancedMesh>()
   const shared = { near: buffers(quarry.near), far: buffers(quarry.far) }
   for (const name of quarry.near.cuts.keys()) {
     const count = known.filter((rock) => rock.model === name).length
@@ -225,7 +227,16 @@ export function rockery(root: Object3D, stock: readonly Rock[], quarry: Quarry, 
       root.add(made.mesh)
       return made
     }
-    heaps.set(name, { near: heap('near'), far: heap('far') })
+    const near = heap('near')
+    heaps.set(name, { near, far: heap('far') })
+    // The river looks for the stones that stand in it. This holds each one once, wherever the
+    // camera is, and is itself never drawn.
+    const census = new InstancedMesh(near.mesh.geometry, material, count)
+    census.name = `${name}-placed`
+    census.visible = false
+    census.count = 0
+    near.mesh.add(census)
+    placed.set(name, census)
   }
   const up = new Vector3(0, 1, 0)
   const places = known.map((rock) =>
@@ -235,6 +246,10 @@ export function rockery(root: Object3D, stock: readonly Rock[], quarry: Quarry, 
       new Vector3(...rock.scale),
     ),
   )
+  for (const [i, { model }] of known.entries()) {
+    const census = placed.get(model) as InstancedMesh
+    census.setMatrixAt(census.count++, places[i])
+  }
   const near = new Uint8Array(known.length)
   const bounds = new Sphere()
   function choose(eye?: Vector3, frustum?: Frustum, reach = 0) {
