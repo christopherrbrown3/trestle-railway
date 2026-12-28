@@ -291,17 +291,20 @@ const build = async ({ world: which, kind, bridge: style }) => {
   // The simulation is paused in the layout's opening state, so trains stand where they open.
   game.paused = true
   // Keep drawing until every car that picks detail levels has grafted its full level, so no shot
-  // catches packed stock still loading (T13). Cars without levels are ready as they stand.
+  // catches packed stock still loading (T13). Cars without levels are ready as they stand. The
+  // near trees of the woods come in a detail file of their own.
   const cars = () => (game.table?.fleet ?? []).flatMap((stock) => stock.cars)
   const waiting = () => cars().filter((car) => car.levelled && !car.levels().includes('full'))
+  const wooded = () => game.table?.woods?.whole() ?? true
   for (let i = 0; i < 2000; i++) {
-    if (waiting().length === 0) break
+    if (waiting().length === 0 && wooded()) break
     game.draw(1 / 60)
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
   // A detail file that failed or timed out leaves its car on the middle level: report its kind,
   // so the shots say so instead of passing for full detail.
   const partial = [...new Set(waiting().map((car) => car.kind))].sort()
+  if (!wooded()) partial.push('woods')
   return { name: layout.name, pieces: layout.pieces.length, trains: layout.trains.length, partial }
 }
 

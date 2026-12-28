@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { Vector3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
-import { Cameras } from '../src/view/cameras.ts'
+import { Cameras, type View } from '../src/view/cameras.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
+import { planting, SHRUBS } from '../src/view/planting.ts'
 import { EVENING } from '../src/view/sky.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
@@ -193,4 +195,82 @@ test('following an Appalachian train starts on the side the low sun lights, and 
       else assert.notEqual(sides[0], sides[1], 'elsewhere the lens keeps to one side of the train')
     }
   }
+})
+
+test('the woods of Laurel Gap leave both trains in sight all the way round, in every view', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const plants = planting(field, layout.pieces)
+  assert.ok(plants.length < 4000, `${plants.length} plants`)
+  /** Whether a crown or a trunk stands between a mark and the lens. */
+  const hidden = (from: Vector3, to: Vector3) => {
+    const ray = to.clone().sub(from)
+    const flat = ray.x * ray.x + ray.z * ray.z
+    return plants.some(({ x, y, z, radius, height, species }) => {
+      const dx = x - from.x,
+        dz = z - from.z
+      const u = Math.min(1, Math.max(0, (dx * ray.x + dz * ray.z) / flat))
+      const off = Math.hypot(dx - u * ray.x, dz - u * ray.z)
+      if (off > radius) return false
+      const shrub = SHRUBS.has(species)
+      const middle = y + height * (shrub ? 0.4 : 0.6)
+      const at = from.y + u * ray.y
+      if (off < 0.35 && at > y && at < middle) return true
+      // The crown as an egg, flattened to a unit ball round its middle.
+      const tall = height * (shrub ? 0.6 : 0.42)
+      const a = v(-dx / radius, (from.y - middle) / tall, -dz / radius)
+      const way = v(ray.x / radius, ray.y / tall, ray.z / radius)
+      const near = Math.min(1, Math.max(0, -a.dot(way) / way.lengthSq()))
+      return a.addScaledVector(way, near).length() < 1
+    })
+  }
+  const covered = (from: Vector3, to: Vector3) => {
+    const steps = Math.floor(from.distanceTo(to) / 2)
+    return Array.from({ length: steps }, (_, i) => from.clone().lerp(to, (i + 0.7) / steps)).some(
+      ({ x, y, z }) => Math.abs(x) < 300 && Math.abs(z) < 210 && field.at(x, z) > y + 0.1,
+    )
+  }
+  for (const aspect of [1680 / 871, 390 / 844])
+    for (const start of layout.trains)
+      for (const view of ['follow', 'trackside', 'overview', 'cab'] as const satisfies View[]) {
+        const train = structuredClone(start)
+        train.throttle = 0.5
+        const rig = new Cameras()
+        rig.camera.aspect = aspect
+        rig.reset(field, true)
+        rig.set(view, field, true)
+        let marks = 0,
+          lost = 0,
+          far = 0
+        for (let step = 0; far < 1500 && step < 1500; step++) {
+          if (step) stepTrains(graph, [train], 0.25)
+          far += Math.abs(train.speed) * 0.25
+          const poses = trainPoses(graph, train)
+          const along = asV(poses[0].tangent)
+          const eye = asV(poses[0].position).addScaledVector(Y, 3.3)
+          rig.update(step ? 0.25 : 0, field, graph, { train, pose: poses[0], eye })
+          if (step % 6) continue
+          const lens = rig.camera.position
+          // From the cab, what counts is the line ahead.
+          const found =
+            view === 'cab'
+              ? [20, 40, 60].map((d) =>
+                  asV(graph.sample(graph.offset(train.cursor, d)).position).addScaledVector(Y, 0.3),
+                )
+              : poses.map((p) => asV(p.position).addScaledVector(Y, 2.6))
+          const shown = found.filter((mark) => {
+            const { x, y, z } = mark.clone().project(rig.camera)
+            return Math.max(Math.abs(x), Math.abs(y), z) < 1 && !covered(mark, lens)
+          })
+          const blocked = shown.filter((mark) => hidden(mark, lens)).length
+          marks += shown.length
+          lost += blocked
+          const where = `${start.name}, ${view} at ${Math.round(far)} m towards ${along.x.toFixed(1)}`
+          assert.ok(blocked <= Math.max(1, shown.length / 2), `${where}: ${blocked}/${shown.length}`)
+        }
+        assert.ok(far >= 1500, `${start.name}, ${view}: only ${far} m`)
+        assert.ok(marks > 60, `${start.name}, ${view}: only ${marks} marks`)
+        assert.ok(lost / marks < 0.03, `${start.name}, ${view}: ${lost} of ${marks} hidden`)
+      }
 })

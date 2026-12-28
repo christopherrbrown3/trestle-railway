@@ -18,6 +18,7 @@ import {
   type Train,
   trainPoses,
 } from '../src/rail/index.ts'
+import { planting } from '../src/view/planting.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -456,12 +457,32 @@ test('a cart can climb every street and lane, and the street crosses the line on
   assert.ok(crossed > 2, 'the street crosses the double track')
 })
 
-test('about 2,500 trees close the slopes in ecological drifts, clear of the line and the water', () => {
+test('low cover runs out from the woods in drifts, below the knee and never beside the line', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const cover = layout.pieces.filter((p) => p.id.startsWith('cover-'))
+  assert.ok(cover.length > 250 && cover.length < 420, `${cover.length} low shrubs`)
+  const plants = planting(field, cover)
+  for (const { x, z, height } of plants.filter((p) => p.placed)) {
+    assert.ok(height < 1, `${height} m tall at ${x}, ${z}`)
+    assert.ok(field.at(x, z, field.rail) > 5, `beside the track at ${x}, ${z}`)
+    // The ridge behind the falls bridge is left to the grass.
+    assert.ok(Math.hypot(x + 258, z - 62) > 50, `on the open ridge at ${x}, ${z}`)
+  }
+  const woods = layout.pieces.filter((p) => (TREES as readonly string[]).includes(p.kind))
+  const reach = (p: { x: number; z: number }) =>
+    Math.min(...woods.map((t) => Math.hypot(t.x - p.x, t.z - p.z)))
+  const close = cover.filter((p) => reach(p) < 12).length
+  assert.ok(close > cover.length * 0.6, `${close} of ${cover.length} by the edge of the woods`)
+})
+
+test('some 1,150 trees cover the slopes in ecological drifts, clear of the line and the water', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
   const trees = layout.pieces.filter((p) => (TREES as readonly string[]).includes(p.kind))
-  assert.ok(trees.length >= 2300 && trees.length <= 2800, `${trees.length} trees`)
+  assert.ok(trees.length >= 1000 && trees.length <= 1300, `${trees.length} trees`)
   // The section 4.1 mix: 30 % maple, 25 % oak, 20 % poplar, 15 % evergreen, 10 % green holdouts.
   const share = (kind: string) => trees.filter((p) => p.kind === kind).length / trees.length
   for (const [kind, target] of [
@@ -476,7 +497,7 @@ test('about 2,500 trees close the slopes in ecological drifts, clear of the line
   assert.ok(layout.pieces.filter((p) => p.kind === 'outcrop').length > 40)
   // The steep hills climb in cliffs with benches between them, and the benches carry trees.
   const ledge = layout.pieces.filter((p) => p.id.startsWith('bench-') && p.kind !== 'laurel')
-  assert.ok(ledge.length > 100, `${ledge.length} trees on the benches`)
+  assert.ok(ledge.length > 45, `${ledge.length} trees on the benches`)
   for (const p of ledge) assert.ok(field.slope(p.x, p.z) < 1.05, `${p.id} stands on a cliff`)
   let sheer = 0
   for (let x = 170; x < 298; x += 2)

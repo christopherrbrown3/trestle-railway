@@ -1,0 +1,497 @@
+// Laurel Gap. Original WebGL chunks for the plants packed by tools/woodland.
+// foliage.ts inserts them into three.js's Lambert and depth passes.
+// Each #pragma chunk opens one section. A picture reads its plant by index,
+// WOODS_SHADOW projects a picture from the sun instead of the camera.
+
+#pragma chunk plant
+#ifdef WOODS_SHADOW
+const bool picture = true;
+#else
+uniform bool picture;
+attribute vec4 site, build, hueA, hueB;
+#endif
+uniform highp sampler2D plants;
+// The plant, and the share of its pixels its picture draws.
+attribute vec2 listed;
+vec4 baseAt, form, firstHue, secondHue;
+void find() {
+#ifndef WOODS_SHADOW
+  if (!picture) {
+    baseAt = site;
+    form = build;
+    firstHue = hueA;
+    secondHue = hueB;
+    return;
+  }
+#endif
+  int n = int(listed.x + .5);
+  ivec2 at = ivec2(n % SHELF * 4, n / SHELF);
+  baseAt = texelFetch(plants, at, 0);
+  form = texelFetch(plants, at + ivec2(1, 0), 0);
+  firstHue = texelFetch(plants, at + ivec2(2, 0), 0);
+  secondHue = texelFetch(plants, at + ivec2(3, 0), 0);
+}
+varying vec4 vHueA, vHueB;
+vec3 turned(vec3 p) {
+  float c = cos(baseAt.w), s = sin(baseAt.w);
+  return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x);
+}
+// A shrub lies on the slope it grows on. A tree stands upright and only its roots follow.
+vec3 stood(vec3 p) {
+  vec3 q = turned(p * form.xyx);
+  float skirt = picture ? 1. : min(1., 1.8 / max(length(q.xz), .01)) * (1. - smoothstep(1.8, 4., q.y));
+  q.y += dot(form.zw, q.xz) * skirt;
+  return q;
+}
+
+#pragma chunk tint
+// Peak brightness 1.44, as in sheets.py. Sift sunlight by up to .6 m per leaf.
+varying vec4 vHueA, vHueB;
+// The lightest bark. Each tree's own is a share of it.
+const vec3 WOOD = vec3(.22, .195, .165);
+// A sheet stores light, with the masks of hue and bark as differences from it.
+vec3 decoded(vec3 texel) {
+  float light = max(0., (texel.r - .4) / .6);
+  return vec3(light * light * 1.44, clamp((texel.r - texel.gb) / .4, 0., 1.));
+}
+// Leaf lies over leaf, lit above and dark below. A sheet scaled down has lost some of that,
+// and without it a spray looks like one large leaf.
+float crisp(float light, float much) { return .72 * pow(light / .72, much); }
+vec3 tinted(vec3 tone) {
+  return tone.x * mix(mix(vHueA.rgb, vHueB.rgb, tone.y), WOOD, tone.z);
+}
+// A tree that changes its level does so pixel by pixel within a third of a second. The level
+// that comes draws the marks below its share, the one that goes, with a minus, the others.
+bool given(float share) {
+  if (share >= 1.) return true;
+  float mark = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  return share > 0. ? mark < share : mark >= -share;
+}
+// Sky light that comes down through autumn leaves has left its blue behind in them.
+vec3 strained(float sky) { return mix(vec3(1.18, 1., .56), vec3(1.), smoothstep(0., .95, sky)); }
+// Light finds its way down between crowded crowns, less and less towards the ground.
+float woodShade(float metres) {
+  return mix(1., .45 + .55 * smoothstep(1., 12., metres), vHueA.a);
+}
+uniform float soft;
+// Give the edge of a leaf the width of a pixel, so that it resolves into coverage samples.
+float covered(float a, float cut) {
+  float edge = (a - cut) / max(fwidth(a), 1e-3) + .5;
+  return soft > .5 ? clamp(edge, 0., 1.) : step(.5, edge);
+}
+uniform bool picture, woody;
+uniform float contrast;
+uniform vec4 toRelief, hideAt, reliefAt;
+varying vec4 vTone;
+varying float vRise;
+
+#pragma chunk light
+// Bark reflects the light. Leaves pass on some of the sun that falls on their other side.
+varying vec3 vViewPosition;
+struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
+float leafSky = 1., leafThin = 1.;
+void RE_Direct_Leaf(const in IncidentLight directLight, const in vec3 geometryPosition,
+    const in vec3 geometryNormal, const in vec3 geometryViewDir,
+    const in vec3 geometryClearcoatNormal, const in LambertMaterial material,
+    inout ReflectedLight reflectedLight) {
+  float facing = dot(geometryNormal, directLight.direction);
+  if (woody) {
+    reflectedLight.directDiffuse += (saturate(facing) * directLight.color) * BRDF_Lambert(material.diffuseColor);
+    return;
+  }
+  float front = saturate(facing * .84 + .16);
+  float against = saturate(-dot(geometryViewDir, directLight.direction));
+  float through = leafThin * (.16 + .5 * against * against * against) * saturate(.7 - .5 * facing);
+  // Light that has crossed a leaf comes out richer in its own colour.
+  vec3 rich = material.diffuseColor * (.6 + 1.2 * material.diffuseColor);
+  reflectedLight.directDiffuse += directLight.color * mix(.4, 1., smoothstep(.03, .34, leafSky))
+    * (front * BRDF_Lambert(material.diffuseColor) + through * BRDF_Lambert(rich));
+}
+void RE_IndirectDiffuse_Leaf(const in vec3 irradiance, const in vec3 geometryPosition,
+    const in vec3 geometryNormal, const in vec3 geometryViewDir,
+    const in vec3 geometryClearcoatNormal, const in LambertMaterial material,
+    inout ReflectedLight reflectedLight) {
+  if (woody) {
+    reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
+    return;
+  }
+  // The sky a leaf sees, plus what the leaves round it hand on in their own colour.
+  vec3 bounce = saturate(material.diffuseColor * 1.6) * (1. - leafSky) * .5;
+  reflectedLight.indirectDiffuse += irradiance * strained(leafSky) * (leafSky + bounce) * BRDF_Lambert(material.diffuseColor);
+}
+#define RE_Direct RE_Direct_Leaf
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Leaf
+
+#pragma chunk sun
+// Five shadow samples at depths .4 m apart let the sun fade into a crown leaf by leaf.
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+  float sunThrough(sampler2DShadow map, vec2 size, float strength, float bias, float radius,
+      vec4 coord, mat4 lens, vec3 place, vec3 sun, float sift) {
+    if (woody) return getShadow(map, size, strength, bias, radius, coord);
+    vec3 spot = (lens * vec4(place, 1.)).xyz;
+    vec3 inwards = -mat3(lens) * (vec4(sun, 0.) * viewMatrix).xyz;
+    if (spot.x < 0. || spot.x > 1. || spot.y < 0. || spot.y > 1. || spot.z > 1.) return 1.;
+    float turn = interleavedGradientNoise(gl_FragCoord.xy) * PI2, light = 0.;
+    for (int i = 0; i < 5; i++) {
+      float depth = spot.z + bias + inwards.z * (sift + (float(i) - 2.) * .4);
+      light += texture(map, vec3(spot.xy + vogelDiskSample(i, 5, turn) * radius / size, depth));
+    }
+    return mix(1., light * .2, strength);
+  }
+#endif
+
+#pragma chunk tiled
+// A 32 pixel border holds repeats of the other side, enough up to the fifth mip.
+vec4 tiled(vec4 at, vec2 p, vec2 dx, vec2 dy) {
+  vec2 size = at.zw * vec2(textureSize(map, 0));
+  dx *= size; dy *= size;
+  float level = .5 * log2(max(dot(dx, dx), dot(dy, dy)));
+  return textureLod(map, at.xy + fract(p) * at.zw, clamp(level, 0., 5.));
+}
+
+#pragma chunk head
+attribute vec4 tone;
+varying vec4 vTone;
+varying float vRise;
+attribute vec2 corner;
+attribute vec3 along;
+uniform bool woody;
+uniform float spread;
+
+#pragma chunk stand
+vTone = vec4(tone.r * 2., tone.g * 2. - 1., tone.ba);
+vHueA = firstHue; vHueB = secondHue;
+transformed = baseAt.xyz + stood(position);
+// The corners span five metres (build.py). Unfold each spray along its twig.
+if (!woody && tone.b < .5) {
+  vec2 span = (vec2(corner.x, 1. - corner.y) - .5) * 5. * form.x * spread;
+  float turning = length(along) * 2. - 1.;
+  vec3 toward = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - transformed);
+  vec3 twig = normalize(turned(along)), away = normalize(turned(vec3(position.x, .5, position.z)));
+  vec3 face = mix(vec3(0., 1., 0.), away, turning);
+  face = normalize(face - twig * dot(twig, face) + vec3(0., 1e-4, 1e-4));
+  // Hemlock's low, spreading sprays have almost level axes in the packed model.
+  // Let their tips sag and bank about their twigs. Choose the angles in model
+  // space, with needles facing up even when the eye crosses their plane.
+  if (turning < .3) {
+    vec2 pick = fract(vec2(dot(position, vec3(5.23, 3.71, 7.13)), dot(position, vec3(1.93, 4.51, 2.33))));
+    twig = normalize(twig - face * mix(-.28, .85, pick.x));
+    vec3 across = normalize(cross(twig, face));
+    face = normalize(cross(across, twig) + across * (pick.y - .5) * 1.65);
+    vTone.r *= .45 + .67 * max(0., face.y);
+  } else {
+    float open = dot(face, toward), lean = .35 * turning;
+    // A broad spray seen from its side covers less than one seen from above.
+    span *= mix(1., mix(.55, 1., abs(open)), turning);
+    face = normalize(toward * lean + face * (1. - lean) * mix(open < 0. ? -1. : 1., clamp(open * 3., -1., 1.), turning));
+    twig = normalize(twig - face * dot(twig, face) + vec3(0., -1e-4, 1e-4));
+  }
+  transformed += cross(twig, face) * span.x + twig * span.y;
+}
+vRise = transformed.y - baseAt.y;
+
+#pragma chunk colour
+if (!given(vHueB.a)) discard;
+normal = normalize(vNormal);
+place = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz;
+if (woody) {
+  if (!gl_FrontFacing) discard;
+  // A packed coordinate climbs sixteen bark pictures, as in crown.py.
+  vec2 skin = vec2(vMapUv.x, (vMapUv.y - 1.) * 16.);
+  vec2 ux = dFdx(skin), uy = dFdy(skin);
+  vec3 hide = tiled(hideAt, skin, ux, uy).rgb;
+  diffuseColor.rgb = hide * hide;
+  vec3 lean = tiled(reliefAt, skin, ux, uy).xyz * 2. - 1.;
+  vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+  float handed = sign(ux.x * uy.y - uy.x * ux.y);
+  vec3 across = normalize(px * uy.y - py * ux.y) * handed;
+  vec3 along = normalize(px * uy.x - py * ux.x) * handed;
+  normal = normalize(normal * lean.z + across * lean.x + along * lean.y);
+} else {
+  bool limb = vTone.b > .5;
+  vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv), sheet = vec2(textureSize(map, 0));
+  vec4 texel = textureGrad(map, vMapUv, ux * .65, uy * .65);
+  float level = max(0., .5 * log2(max(dot(ux * sheet, ux * sheet), dot(uy * sheet, uy * sheet))));
+  vec3 tone = decoded(texel.rgb);
+  tone.y = clamp(tone.y + vTone.g, 0., 1.);
+  tone.x = crisp(tone.x, contrast) * vTone.r;
+  // Averaged leaves cover less than half of many pixels. Keep the crown as full as it was.
+  float cover = covered(texel.a * (1. + .16 * level), .42);
+  // Leaves smaller than a pixel have no edge to keep. They let light through instead.
+  if (soft > .5) cover = mix(cover, saturate(texel.a * 1.3), smoothstep(1.2, 2.6, level));
+  if (limb) { tone = vec3(vTone.r, 0., 1.); cover = 1.; }
+  if (cover < .04) discard;
+  diffuseColor = vec4(tinted(tone), cover);
+  leafSky = saturate(vTone.a * 1.5) * woodShade(vRise);
+  leafThin = 1. - tone.z;
+  // Leaves take the light with the bough they hang on, and a little each its own way. The
+  // relief holds the lie of a leaf across and up its picture. Find both ways here.
+  if (!limb) {
+    vec3 lie = texture2D(map, vMapUv * toRelief.xy + toRelief.zw).xyz * 2. - 1.;
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+    float handed = sign(ux.x * uy.y - uy.x * ux.y);
+    vec3 across = normalize(px * uy.y - py * ux.y) * handed;
+    vec3 up = normalize(px * uy.x - py * ux.x) * handed;
+    normal = normalize(normal + 1.6 * (across * lie.x + up * lie.y));
+    sift = clamp(lie.x * 1.4 + lie.y * 1.1, -1., 1.) * .6;
+  }
+}
+
+#pragma chunk shade
+if (woody) {
+  float sky = saturate(vTone.a * 1.5) * woodShade(vRise) * (.8 + .2 * smoothstep(0., .6, vRise));
+  // Deep in a crown the light comes from leaf to leaf, and has their colour.
+  vec3 bounce = saturate((vHueA.rgb + vHueB.rgb) * .8) * (1. - sky) * .5;
+  reflectedLight.indirectDiffuse *= sky * strained(sky) + bounce;
+  reflectedLight.directDiffuse *= mix(.5, 1., smoothstep(.04, .36, sky));
+}
+
+#pragma chunk views
+const float GRID = GRID_SIZE;
+const float CANOPY = 2.2;
+uniform vec3 boxes[KINDS];
+uniform vec2 insets[KINDS];
+uniform vec4 frames[KINDS];
+// Directions fold onto a square, an octahedron pressed flat, with the zenith in the middle.
+vec3 viewWay(vec2 cell) {
+  vec2 q = cell / (GRID - 1.) * 2. - 1.;
+  vec3 d = vec3((q.x + q.y) * .5, 0., (q.x - q.y) * .5);
+  d.y = 1. - abs(d.x) - abs(d.z);
+  return normalize(d);
+}
+vec2 viewCell(vec3 d) {
+  d.y = max(d.y, 0.);
+  d /= abs(d.x) + d.y + abs(d.z);
+  return (vec2(d.x + d.z, d.x - d.z) * .5 + .5) * (GRID - 1.);
+}
+float tallFrom(vec3 box, float rise) { return box.z * sqrt(max(0., 1. - rise * rise)) + box.y * abs(rise); }
+vec3 acrossFrom(vec3 d) { return abs(d.y) > .9999 ? vec3(1., 0., 0.) : normalize(vec3(d.z, 0., -d.x)); }
+varying vec3 vSpot, vRay;
+flat varying vec4 vCells;
+flat varying vec4 vWeight;
+flat varying vec4 vStand;
+flat varying vec4 vBuild;
+flat varying int vKind;
+varying vec2 vBough;
+#ifdef WOODS_SHADOW
+uniform bool flatCrown;
+varying vec2 vPrint;
+flat varying vec4 vEdge;
+#endif
+struct Print { vec3 across, over, way; vec2 to, from, edge; };
+Print printed(int kind, vec2 cell) {
+  vec3 box = boxes[kind];
+  vec2 inset = insets[kind];
+  vec4 frame = frames[kind];
+  Print p;
+  p.way = viewWay(cell);
+  p.across = acrossFrom(p.way);
+  p.over = cross(p.way, p.across);
+  // Pictures run upwards from the bottom of the sheet, texture rows down from its top.
+  p.to = vec2(.5, -.5) * (1. - 2. * inset) / vec2(box.y, tallFrom(box, p.way.y)) / GRID * frame.zw;
+  p.from = frame.xy + vec2(cell.x + .5, GRID - cell.y - .5) / GRID * frame.zw;
+  p.edge = (.5 - .25 * inset) / GRID * frame.zw;
+  return p;
+}
+
+#pragma chunk viewHead
+uniform vec3 viewer;
+uniform float viewerReach;
+// From the table into the metres of the tree, where its pictures were taken.
+vec3 toTree(vec3 q) {
+  q.y -= dot(form.zw, q.xz);
+  float c = cos(baseAt.w), s = sin(baseAt.w);
+  return vec3(c * q.x - s * q.z, q.y, c * q.z + s * q.x) / form.xyx;
+}
+
+#pragma chunk viewStand
+vHueA = firstHue; vHueB = secondHue;
+vStand = baseAt; vBuild = form;
+vKind = int(secondHue.a + .5);
+vec3 box = boxes[vKind];
+vec3 heart = baseAt.xyz + vec3(0., box.x * form.y, 0.);
+// Shadows are always cast along one direction; three.js does not say so to depth materials.
+vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+#ifdef WOODS_SHADOW
+bool flatLens = true;
+#else
+bool flatLens = isOrthographic;
+#endif
+vec3 lens = toTree(flatLens ? back * 400. : cameraPosition - heart);
+vec3 way = normalize(lens);
+vec3 across = acrossFrom(way), over = cross(way, across);
+// The three nearest pictures. The nearest of them shows in most pixels.
+vec2 grid = viewCell(way), cell = min(floor(grid), GRID - 2.), f = clamp(grid - cell, 0., 1.);
+vec3 near = vec3(1. - max(f.x, f.y), abs(f.x - f.y), min(f.x, f.y));
+vCells = vec4(cell, cell + (f.x > f.y ? vec2(1., 0.) : vec2(0., 1.)));
+vec2 size = vec2(box.y, tallFrom(box, way.y)) * (flatLens ? 1. : 1. + .5 * box.y / length(lens));
+vSpot = across * position.x * size.x + over * position.y * size.y;
+vRay = flatLens ? -way : vSpot - lens;
+#ifndef WOODS_SHADOW
+near *= near * near;
+near *= near;
+vWeight = vec4(near / (near.x + near.y + near.z), listed.y);
+vBough = position.xy * size / 1.4 + baseAt.xz;
+#else
+if (near.x < max(near.y, near.z)) vCells.xy = near.y > near.z ? vCells.zw : cell + 1.;
+// Far from the camera nobody sees one bough shade the next. A crown there is a board, set a
+// little towards the sun, and nearer by it takes on its shape.
+float ahead = box.y * .12;
+vWeight = vec4(1. - smoothstep(.6, 1., distance(viewer, heart) / viewerReach), 0., 0., 0.);
+if (!flatCrown) {
+  // Start in front of every bough, so that each pixel can only move back from its square.
+  vWeight.y = 1.3 * length(box.yz) - ahead;
+  ahead += vWeight.y;
+}
+vSpot -= vRay * ahead;
+if (flatCrown) {
+  Print p = printed(vKind, vCells.xy);
+  vec3 q = vec3(dot(vSpot, p.across), dot(vSpot, p.over), dot(vSpot, p.way));
+  vec3 r = vec3(dot(vRay, p.across), dot(vRay, p.over), dot(vRay, p.way));
+  vPrint = p.from + (q.xy - r.xy / r.z * q.z) * p.to;
+  vEdge = vec4(p.from - p.edge, p.from + p.edge);
+}
+#endif
+transformed = heart + stood(vSpot);
+
+#pragma chunk upright
+// Keep the square clear of the ground on a slope. A fixed depth lets the card
+// pass over the crowns behind this one without shading each hidden pixel.
+float climb = position.y * size.y * over.y / (over.y * over.y + .15);
+vec3 axis = heart + stood(vec3(0., clamp(climb, -box.z, box.z), 0.));
+axis += normalize(cameraPosition - axis) * box.y * form.x * .4;
+vec4 seat = projectionMatrix * viewMatrix * vec4(axis, 1.);
+seatDepth = seat.z / seat.w;
+
+#pragma chunk look
+uniform vec2 reliefs[KINDS];
+uniform vec4 canopyAt;
+uniform mat4 projectionMatrix;
+struct Seen { vec4 tone; vec3 lean; float sky; vec4 leaf; float along; };
+vec3 unfolded(vec2 p) {
+  p = p * 2. - 1.;
+  vec3 n = vec3(p.x, 1. - abs(p.x) - abs(p.y), p.y);
+  if (n.y < 0.) n.xz = (1. - abs(n.zx)) * vec2(n.x >= 0. ? 1. : -1., n.z >= 0. ? 1. : -1.);
+  return normalize(n);
+}
+vec3 turned(vec3 p) {
+  float c = cos(vStand.w), s = sin(vStand.w);
+  return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x);
+}
+// Where a point of the tree stands on the table.
+vec3 stands(vec3 p) {
+  vec3 q = turned(p * vBuild.xyx);
+  q.y += dot(vBuild.zw, q.xz);
+  return vStand.xyz + vec3(0., boxes[vKind].x * vBuild.y, 0.) + q;
+}
+// The relief of the pictures has half their size.
+vec2 low(vec2 uv) { return reliefs[vKind] + (uv - frames[vKind].xy) * .5; }
+// Where the ray through this pixel meets one picture, moved by the depth recorded there.
+Seen look(vec2 cell, bool close) {
+  vec3 box = boxes[vKind];
+  Print p = printed(vKind, cell);
+  mat3 into = mat3(p.across, p.over, p.way);
+  vec3 q = vSpot * into, r = vRay * into;
+  float deep = length(box.yz);
+  vec2 slide = r.xy / r.z, spot = q.xy - slide * q.z, uv = p.from + spot * p.to;
+  // Neighbouring pixels may show different pictures, so the steps come from the tree itself.
+  vec3 sx = dFdx(vSpot) * into, sy = dFdy(vSpot) * into;
+  vec2 dx = sx.xy - slide * sx.z, dy = sy.xy - slide * sy.z;
+  vec2 gx = dx * p.to * .7, gy = dy * p.to * .7;
+  // Whole boughs shift at a time. The depth of single leaves would tear the picture at every hole.
+  float h = (textureLod(map, low(clamp(uv, p.from - p.edge, p.from + p.edge)), 2.).a * 2. - 1.) * deep;
+  vec2 at = spot + slide * h;
+  uv = clamp(p.from + at * p.to, p.from - p.edge, p.from + p.edge);
+  Seen s;
+  s.tone = textureGrad(map, uv, gx, gy);
+  if (s.tone.a < .2) discard;
+  vec4 shape = textureGrad(map, low(uv), gx * .5, gy * .5);
+  s.lean = unfolded(shape.xy);
+  s.sky = shape.z;
+  // Nearer than its picture was taken, a crown gets its single leaves back from a patch of
+  // foliage that repeats. Further off the patch averages out to nothing.
+  if (close) s.leaf = tiled(canopyAt, vec2(at.x, -at.y) / CANOPY + cell * vec2(.37, .61), dx / CANOPY, dy / CANOPY);
+  s.along = ((shape.a * 2. - 1.) * deep - q.z) / r.z;
+  return s;
+}
+float marked(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+// Which of its three pictures a tree shows here. It changes from bough to bough. Pixels that
+// took turns would show as a pattern of dots, and to mix the pictures costs too much.
+vec2 chosen() {
+  vec2 i = floor(vBough), f = vBough - i;
+  f *= f * (3. - 2. * f);
+  float pick = mix(
+    mix(marked(i), marked(i + vec2(1., 0.)), f.x),
+    mix(marked(i + vec2(0., 1.)), marked(i + 1.), f.x), f.y);
+  pick = smoothstep(.1, .9, pick);
+  return pick < vWeight.x ? vCells.xy : pick < vWeight.x + vWeight.y ? vCells.zw : vCells.xy + 1.;
+}
+
+#pragma chunk picture
+if (!given(vWeight.w)) discard;
+Seen seen = look(chosen(), true);
+vec3 tone = decoded(seen.tone.rgb);
+float leafy = 1. - tone.z;
+// Fewer leaves shade one another in a picture than on the boughs it takes over from.
+tone.x = mix(tone.x, crisp(tone.x * seen.leaf.g * 2., 1.5) * .84, leafy);
+diffuseColor.a = covered(seen.tone.a + (seen.leaf.a - .5) * .5 * leafy, .44);
+if (diffuseColor.a < .04) discard;
+place = stands(vSpot + vRay * seen.along);
+sift = clamp((.5 - seen.leaf.a) * 4., -1., 1.) * leafy * .6;
+normal = normalize((viewMatrix * vec4(turned(seen.lean), 0.)).xyz);
+diffuseColor.rgb = tinted(tone);
+leafSky = saturate(seen.sky * 1.5) * woodShade(place.y - vStand.y);
+leafThin = leafy;
+
+#pragma chunk shadowHead
+#define attribute in
+#define varying out
+#define WOODS_SHADOW
+precision highp float;
+precision highp int;
+uniform mat4 projectionMatrix, viewMatrix, modelViewMatrix;
+uniform vec3 cameraPosition;
+attribute vec3 position;
+
+#pragma chunk shadowStand
+void main() {
+  find();
+  vec3 transformed;
+  #include <viewStand>
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.);
+}
+
+#pragma chunk shadowSeen
+// The low sun looks through many crowns at once. A shader that sets the depth makes the
+// graphics card run it for all of them, unless it promises never to come nearer than its
+// square. Then a crown behind another costs nothing. Without the extension the picture is
+// the same and only slower.
+#extension GL_EXT_conservative_depth : enable
+#define varying in
+#define texture2D texture
+#define WOODS_SHADOW
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+#ifdef GL_EXT_conservative_depth
+layout(depth_greater) out highp float gl_FragDepth;
+#endif
+uniform mat4 viewMatrix;
+uniform sampler2D map;
+out vec4 shown;
+
+#pragma chunk shadow
+void main() {
+  shown = vec4(1.);
+  gl_FragDepth = gl_FragCoord.z;
+  if (flatCrown) {
+    if (texture2D(map, clamp(vPrint, vEdge.xy, vEdge.zw)).a < .42) discard;
+    return;
+  }
+  Seen seen = look(vCells.xy, false);
+  if (seen.tone.a < .42) discard;
+  float back = mix(vWeight.y, seen.along + .15, vWeight.x);
+  vec4 q = projectionMatrix * viewMatrix * vec4(stands(vSpot + vRay * back), 1.);
+  gl_FragDepth = clamp(q.z / q.w * .5 + .5, gl_FragCoord.z, 1.);
+}
