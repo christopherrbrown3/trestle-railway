@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  BufferGeometry,
   CustomBlending,
+  Group,
   type InstancedBufferGeometry,
   InstancedMesh,
   type Material,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  MultiplyBlending,
   NormalBlending,
   OneFactor,
   OrthographicCamera,
@@ -24,6 +28,8 @@ import { PIECE_COST, parseLayout } from '../src/library/index.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { ALLOWANCES, type Allowance } from '../src/stock/levels.ts'
 import { fetchKit, type Kit, readDetail, type Shelf, type View } from '../src/view/kit.ts'
+import { topography } from '../src/view/landscape.ts'
+import type { Maps } from '../src/view/materials.ts'
 import { planting, SAPLING, SPREAD } from '../src/view/planting.ts'
 import { LEDGE_RADIUS, rocks } from '../src/view/stones.ts'
 import { WOODS, woodland, woodsFor } from '../src/view/woodland.ts'
@@ -935,4 +941,118 @@ test('the ground finds each crown once, and the maps go with the last table that
   assert.equal(freed, 0)
   far(b).geometry.dispose()
   assert.equal(freed, 1)
+})
+
+/** A small Appalachian board with a shallow river along x, and the ground made for it. */
+function brook(pieces: Placement[]) {
+  const layout: Layout = {
+    ...emptyLayout('Brook'),
+    land: 'appalachian',
+    gauge: 'standard',
+    version: 2,
+    width: 120,
+    depth: 80,
+    pieces,
+  }
+  for (let x = -55; x <= 55; x += 5)
+    layout.strokes.push({ x, z: 0, radius: 12, target: -0.6, delta: 0 })
+  const field = new Field(layout, new RailGraph(layout.network))
+  const blank = new Proxy({}, { get: () => new Texture() }) as Maps
+  const earth = topography(field, blank)
+  const table = new Group()
+  table.add(earth.group)
+  const river = earth.waterMat
+  assert.ok(river)
+  const mask = () => Buffer.from(river.uniforms.churn.value.image.data as Uint8Array)
+  return { field, earth, table, mask }
+}
+
+test('the river foams round the ledge that stands in it, wherever the camera is', async () => {
+  const { loader } = woodsLoader()
+  const { field, earth, table, mask } = brook([piece('outcrop', 7)])
+  const quiet = mask()
+  const woods = woodland(field, field.layout.pieces, loader, grain)
+  await woods.ready
+  table.add(woods.root)
+  earth.follow()
+  const found = mask()
+  assert.notDeepEqual(found, quiet, 'the ledge breaks the current')
+  // The stone darkens itself where it is wet. A skin would stand in the air above a low one.
+  const skin = earth.group.children.find(
+    (o): o is Mesh => o instanceof Mesh && (o.material as Material).blending === MultiplyBlending,
+  )
+  assert.equal(skin?.geometry.getAttribute('position').count, 0)
+
+  // The same ledge alone, cut out of the buffer that all the stones share.
+  const [rock] = woods.stones
+  const { stone } = await fetchKit(loader).base
+  const { mesh, cuts } = stone.near
+  const cut = cuts.get(rock.model)
+  assert.ok(cut && mesh.index && cut.count < mesh.index.count)
+  const alone = new BufferGeometry()
+  alone.setAttribute('position', mesh.getAttribute('position'))
+  alone.setIndex([...mesh.index.array.slice(cut.start, cut.start + cut.count)])
+  const ledge = new Mesh(alone, new MeshBasicMaterial())
+  ledge.position.set(rock.x, rock.y, rock.z)
+  ledge.rotation.y = rock.yaw
+  ledge.scale.set(...rock.scale)
+  const plain = brook([piece('outcrop', 7)])
+  plain.table.add(ledge)
+  plain.earth.follow()
+  assert.deepEqual(found, plain.mask(), 'only the model that is drawn')
+
+  const drawn = (level: string) =>
+    (woods.root.getObjectByName(`${rock.model}-${level}`) as InstancedMesh).count
+  for (const [eye, at, near, far] of [
+    [[0, 6, 12], [0, 0, 0], 1, 0],
+    [[0, 60, 700], [0, 0, 0], 0, 1],
+    [[0, 6, 300], [0, 6, 900], 0, 0],
+  ] as const) {
+    look(woods, [...eye], [...at], ALLOWANCES.studio)
+    assert.deepEqual([drawn('near'), drawn('far')], [near, far])
+    earth.look()
+    earth.follow()
+    assert.deepEqual(mask(), found, `seen from ${eye}`)
+  }
+})
+
+test('woods that come after the board has opened still lay their litter and break the current', async () => {
+  const { loader } = woodsLoader()
+  const load = loader.loadAsync
+  let arrive = () => {}
+  const held = new Promise<void>((done) => {
+    arrive = done
+  })
+  loader.loadAsync = async (url) => {
+    await held
+    return load(url)
+  }
+  const { field, earth, table, mask } = brook([piece('outcrop', 7), piece('oak', 3, 20, 28)])
+  const duff = earth.surface.geometry.getAttribute('duff')
+  const litter = () => Array.from({ length: duff.count }, (_, i) => duff.getX(i))
+  const quiet = mask()
+  const woods = woodland(field, field.layout.pieces, loader, grain, 0)
+  // As the railway joins them.
+  woods.mounted.then(earth.look)
+  table.add(woods.root)
+  await woods.ready
+  earth.follow()
+  assert.equal(woods.root.children.length, 0)
+  assert.ok(litter().every((amount) => amount === 0))
+  assert.deepEqual(mask(), quiet)
+  const before = earth.painted()
+
+  arrive()
+  await woods.mounted
+  await settle()
+  earth.follow()
+  assert.ok(Math.max(...litter()) > 0.3, 'leaves under the oak')
+  assert.notDeepEqual(mask(), quiet, 'white water at the ledge')
+  assert.equal(earth.painted(), before + 1)
+  for (let i = 0; i < 3; i++) {
+    look(woods, [i * 9, 8, 44], [0, 0, 0], ALLOWANCES.studio)
+    await settle()
+    earth.follow()
+  }
+  assert.equal(earth.painted(), before + 1, 'and nothing is laid again after that')
 })

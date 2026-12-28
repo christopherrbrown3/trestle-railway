@@ -153,6 +153,7 @@ class Table {
     }
     this.woods = woodland(this.field, layout.pieces, gltf, maps)
     this.root.add(forest(this.field, maps), this.woods.root)
+    this.woods.mounted.then(this.earth.look, () => {})
     this.signals = signals(this.graph, this.root, this.field)
     const buildings = layout.pieces
       .filter((p) => Object.hasOwn(villageFootprints, p.kind))
