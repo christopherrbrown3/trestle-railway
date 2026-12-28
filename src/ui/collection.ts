@@ -10,10 +10,12 @@ import {
   Upload,
 } from 'lucide'
 import { encodeLayout, LIMITS, parseLayout, Shelf, type ShelfEntry } from '../library/index.ts'
+import { preview } from '../preview.ts'
 import { GAUGES, type Gauge } from '../rail/types.ts'
 import { withSound } from '../view/operating.ts'
 import type { Railway } from '../view/railway.ts'
 import { initializeLayout } from '../view/railway.ts'
+import { laurelgap } from '../world/laurelgap.ts'
 import { emptyLayout, lichtensee } from '../world/lichtensee.ts'
 import type { Layout } from '../world/types.ts'
 import { wintertal } from '../world/wintertal.ts'
@@ -33,10 +35,11 @@ import {
 } from './collection-model.ts'
 import { errorText, icon, type Panels, safe, saveBlob } from './common.ts'
 
-/** Layouts that ship with Trestle. The producer adds more here. */
+/** Layouts that ship with Trestle. Production builds leave out any that is not `ready`. */
 const BUILT_IN = [
   {
     id: 'lichtensee',
+    ready: true,
     name: 'Lichtensee',
     image: './routes/lichtensee.jpg',
     draw: lichtensee,
@@ -45,13 +48,23 @@ const BUILT_IN = [
   },
   {
     id: 'wintertal',
+    ready: true,
     name: 'Wintertal',
     image: './routes/wintertal.jpg',
     draw: wintertal,
     text: 'A vintage diesel works a figure eight through a snowy village at dusk, past the chestnut market and a second train waiting in the siding.',
     make: () => initializeLayout(wintertal()),
   },
-]
+  {
+    id: 'laurelgap',
+    ready: false,
+    name: 'Laurel Gap',
+    image: './routes/laurelgap.jpg',
+    draw: laurelgap,
+    text: 'Run the Ridge & Hollow Railroad through an autumn gorge, past the depot and coal tipple.',
+    make: () => initializeLayout(laurelgap()),
+  },
+].filter((layout) => preview || layout.ready)
 const BLANK_ART = `<svg class="plan blank" viewBox="0 0 200 100" aria-hidden="true" focusable="false"><defs><pattern id="blank-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#f4ecd0" stroke-opacity=".18" stroke-width=".6"/></pattern></defs><rect width="200" height="100" fill="#62774a"/><rect width="200" height="100" fill="url(#blank-grid)"/><path d="M38 70C38 30 80 26 100 40s62 14 62-10" fill="none" stroke="#f6d391" stroke-width="2.4" stroke-dasharray="6 5" stroke-linecap="round"/><circle cx="38" cy="70" r="4" fill="#f6d391"/><circle cx="162" cy="30" r="4" fill="#f6d391"/></svg>`
 const MAX_FILE = LIMITS.text * 2
 const THUMB = { width: 480, height: 240 }
