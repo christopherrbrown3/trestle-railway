@@ -47,17 +47,7 @@ test('place a house, company store and chapel on an Appalachian board', async ({
     await expect.poll(() => page.evaluate(() => window.trestle.editor.session.busy)).toBe(false)
   }
   await frames(page, 2)
-  expect([...maps]).toEqual(
-    expect.arrayContaining([
-      'brick.webp',
-      'brick-relief.webp',
-      'clapboard.webp',
-      'timber.webp',
-      'signs.webp',
-      'panes.webp',
-      'tin.webp',
-      'tin-relief.webp',
-    ]),
-  )
+  // The models stand on the board, and none of the outlines that held their places.
+  expect([...maps]).toEqual(expect.arrayContaining(['town.glb']))
   expect(errors).toEqual([])
 })

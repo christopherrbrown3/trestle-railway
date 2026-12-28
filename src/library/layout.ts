@@ -131,12 +131,12 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   bench: 0.011,
   luggage: 0.011,
   fence: 0.011,
-  // Vertices measured on the Appalachian models. The last four count their middle and far levels.
-  depot: 52192 / 54000,
+  // Vertices measured on the Appalachian models. All but the tipple count their middle and far levels.
+  depot: 53891 / 54000,
   tipple: 18384 / 54000,
-  chapel: 24800 / 54000,
-  store: 18767 / 54000,
-  camphouse: 11080 / 54000,
+  chapel: 17864 / 54000,
+  store: 22873 / 54000,
+  camphouse: 11790 / 54000,
   tank: 7990 / 54000,
   signal: 1538 / 54000,
   mailcart: 804 / 54000,
