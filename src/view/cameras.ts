@@ -341,6 +341,18 @@ export class Cameras {
           tangent: dir,
           side,
           speed: target.train.speed,
+          // Two and four seconds on, the way the train runs.
+          ahead: [2, 4].map((seconds) => {
+            const metres = target.train.speed * seconds
+            const { position, tangent } = graph.sample(graph.offset(target.train.cursor, metres))
+            const way = asV(tangent).setY(0).normalize()
+            if (way.dot(dir) < 0) way.negate()
+            return {
+              anchor: asV(position).addScaledVector(Y, 1.85),
+              tangent: way,
+              side: way.clone().cross(Y),
+            }
+          }),
           bearing: this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
           elevation: this.elevation,
           length: this.distance,

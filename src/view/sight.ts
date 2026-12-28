@@ -14,9 +14,12 @@ export type Mark = { point: Vector3; weight: number }
 /** A chase lens climbs no steeper than this. It swings round or comes closer instead. */
 export const CLIMB = 0.79
 /** Turns of the arm to try, in radians, after the one the player left it at. */
-const SWINGS = [0, -0.35, 0.35, -0.75, 0.75]
-const LIFTS = [0, 0.22]
+const SWINGS = [0, -0.35, 0.35, -0.75, 0.75, -1.25, 1.25]
+const LIFTS = [0, 0.22, 0.4]
 const REACHES = [1, 0.7, 0.45]
+/** A face this steep is bare rock, and its ledges stand this far out from the ground. */
+const STEEP = 1.05
+const PROUD = 2
 /** Seconds between looks round for a better place. */
 const LOOK = 0.25
 
@@ -24,7 +27,11 @@ const LOOK = 0.25
 export type Arm = { swing: number; lift: number; reach: number }
 const REST: Arm = { swing: 0, lift: 0, reach: 1 }
 
+/** Where the engine will be shortly, and the way it will head there. */
+export type Ahead = Pick<Chase, 'anchor' | 'tangent' | 'side'>
+
 export type Chase = {
+  ahead: readonly Ahead[]
   /** The engine, which the arm turns about. */
   anchor: Vector3
   /** From the engine to the point the player's arm hangs from, a little behind and below. */
@@ -49,6 +56,8 @@ export class Sight {
   readonly field: Field
   readonly tops: Float32Array
   readonly cover: Cover
+  /** The ground with the ledges of its cuts, for what hides the train. */
+  private readonly rock: Float32Array
   /** Where the chase arm is now and where it is going. */
   private arm = { ...REST }
   private goal = { ...REST }
@@ -97,6 +106,30 @@ export class Sight {
         })
       }
     }
+    this.rock = this.ledged()
+  }
+  /**
+   * The ledges of a cut stand out from the ground they are painted on (see bedrock.ts). Widen
+   * each steep face by that much, though never into the way of the trains.
+   */
+  private ledged() {
+    const { field, tops } = this
+    const rock = tops.slice()
+    if (field.layout.land !== 'appalachian') return rock
+    const { heights: h, stride, layout, profile } = field
+    for (let j = PROUD; j < layout.depth - PROUD; j++)
+      for (let i = PROUD; i < layout.width - PROUD; i++) {
+        const at = j * stride + i
+        const gx = (h[at + 1] - h[at - 1]) / 2,
+          gz = (h[at + stride] - h[at - stride]) / 2
+        if (hypot(gx, gz) < STEEP) continue
+        for (let b = -PROUD; b <= PROUD; b++)
+          for (let a = -PROUD; a <= PROUD; a++) {
+            const near = at + b * stride + a
+            if (field.rail[near] > profile.clear + 0.6) rock[near] = max(rock[near], h[at])
+          }
+      }
+    return rock
   }
   /** Minimum upward pitch of a fixed-length arm. At a cliff we can either
    * clear its crest or bring the lens in front of it, whichever comes first. */
@@ -131,7 +164,7 @@ export class Sight {
     const flat = hypot(dx, dz)
     for (let d = 2; d < flat; d += 1.5) {
       const t = d / flat
-      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.tops) > mark.y + dy * t) return true
+      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.rock) > mark.y + dy * t) return true
     }
     return this.cover.hides(mark, lens)
   }
@@ -196,6 +229,21 @@ export class Sight {
     this.trial ??= like.clone()
     return this.trial
   }
+  /**
+   * How far past its limit an arm would have to tilt where the engine is going. A swing begun
+   * only once the wall is here would carry the lens through it, and over the top.
+   */
+  private walled(chase: Chase, arm: Arm) {
+    let over = 0
+    for (const [i, next] of chase.ahead.entries()) {
+      const there = { ...chase, ...next, speed: 0 }
+      const { u, v, length, tilt } = this.boom(there, arm.swing, arm.reach)
+      const excess = this.required(there, u, v, length) - max(CLIMB, tilt)
+      over = max(over, excess * (i ? 0.7 : 1))
+    }
+    return over
+  }
+
   /** How poor a place for the lens is. Nothing is lost at the player's own arm in the open. */
   private score(chase: Chase, arm: Arm, beat = Infinity) {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
@@ -207,6 +255,7 @@ export class Sight {
       (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
     // No look along the arm can make up for a move that already costs more than the best.
     if (cost >= beat) return cost
+    const soon = this.walled(chase, arm)
     const wanted = tilt + arm.lift
     const required = this.required(chase, u, v, length)
     const most = max(CLIMB, tilt)
@@ -216,7 +265,8 @@ export class Sight {
       cost +
       this.hidden(chase.marks, lens) * 12 +
       (this.cover.crowds(lens) ? 5 : 0) +
-      max(0, required - most) * 14
+      max(0, required - most) * 14 +
+      soon * 8
     )
   }
 

@@ -303,8 +303,11 @@ for (const view of ['follow', 'trackside'] as const)
       return { field, lens: rig.camera.position.clone() }
     }
     const open = look().lens
-    // A screen of oaks two thirds of the way from the engine to where the lens stood.
-    const engine = asV(pose.position)
+    // A chase lens watches the engine. A lineside post watches the line it is about to pass.
+    const ahead = view === 'trackside' ? 18 + Math.abs(train.speed) * 2.45 : 0
+    const watched = graph.sample(graph.offset(train.cursor, ahead))
+    // A screen of oaks two thirds of the way from there to where the lens stood.
+    const engine = asV(watched.position)
     const across = open.clone().sub(engine).cross(Y).normalize()
     for (let i = -3; i <= 3; i++) {
       const { x, z } = engine
@@ -324,7 +327,7 @@ for (const view of ['follow', 'trackside'] as const)
     }
     const { field, lens } = look()
     const sight = new Sight(field)
-    const marks = boiler(pose)
+    const marks = boiler(watched)
     assert.ok(sight.hidden(marks, open) > 0.6, 'the screen hides the engine from the old place')
     assert.ok(sight.hidden(marks, lens) < 0.35, `${sight.hidden(marks, lens)} hidden`)
     assert.ok(!sight.cover.crowds(lens), 'and the lens is not among its leaves')
