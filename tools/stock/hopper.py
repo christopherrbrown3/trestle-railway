@@ -1,4 +1,4 @@
-"""Ridge & Hollow 3001, a standard-gauge three-bay coal hopper.
+"""Ridge & Hollow 3001–3006, standard-gauge three-bay coal hoppers.
 
 Build with build.py -- hopper and npm run stock:pack -- hopper. All geometry,
 lettering, surface maps and coal are original. The wider middle panels, end
@@ -11,7 +11,7 @@ from random import Random
 from chassis import CAST
 from geometry import (
     X, Y, Z, PAINT, STEEL, batch, box, disk, loft, marker, panel, part, pipe,
-    place, plate, revolve, rod, section,
+    place, plate, revolve, rod, section, surface,
 )
 from daycoach import ALPHABET
 from instruments import GLYPHS
@@ -33,10 +33,18 @@ WHITE, SAFETY = "eee9d9", "efb448"
 RIB, CAGE = "fefefe", "fdfdfd"
 PAINTED = (PAINT, RIB, CAGE)
 UV = {}
-# One registered row on both sheets. Advancing the four "01" quads by
-# 55/512 in U selects the next running number without moving the road mark.
-STENCILS = {text:(11+55*i,340,59+55*i,378) for i,text in
-            enumerate(("RH","RR","30","01","02","03","04","05","06"))}
+# Full-size texels. The existing serial window in finish.ts advances 110 texels
+# for each car. Reuse the zero in "30" so the last digit shares that window
+# with four bits of the side sheets. The end boards use only the digit.
+STEP = 110
+STENCILS = {text:(22+STEP*i,680,118+STEP*i,756) for i,text in enumerate(("RH","RR","30"))}
+STENCILS.update({f"0{i+1}":(348+STEP*i,678,384+STEP*i,730) for i in range(6)})
+# Side as seen from the track, centre of the weathering to copy (in its
+# own strip), destination rectangle. The left wall runs the other way in U.
+PATCHES = {
+    1: ((331,181,(348,734,372,758)), (554,171,(390,678,450,716))),
+   -1: ((554,175,(390,722,450,758)), (317,167,(376,734,386,758))),
+}
 THREE = ("0,7.3 0,8.4 .9,9.5 2.1,10 4.9,10 6.2,9.4 7,8.2 7,6.5 6,5.1 "
          "7,4.1 7,1.9 6.2,.7 5,0 2,0 .8,.7 0,2 0,2.8 1.9,2.8 2,2.2 2.7,1.6 "
          "4.4,1.6 5.1,2.3 5.1,3.6 4.4,4.3 2.4,4.3 2.4,5.9 4.4,5.9 5.1,6.6 "
@@ -59,15 +67,27 @@ def artwork(text,distant=False):
             yield [(.055+.89*(x+10*i)/(10*len(text)-3),.11+.078*y) for x,y in outline(points)]
 
 
+def printed(points,tile):
+    """The edge of a print and its neighbour share positions but have different UVs."""
+    a,b,c,d = tile
+    start = len(batch(SHELL).vertices)
+    plate(points,PAINT,SHELL)
+    for i,(u,v) in enumerate(((c,b),(a,b),(a,d),(c,d)),start):
+        UV[i] = (tuple(batch(SHELL).vertices[i]),(u/1024,v/1024))
+
+
 def mark(x,y,z,w,h,text):
     if not lod.near or (lod.full and text!="01"):
         for path in artwork(text,not lod.near):
             plate([(x+(u-.5)*w,y+(v-.5)*h,z) for u,v in path],WHITE,SHELL)
+    elif text=="01":
+        a,b,c,d = STENCILS["30"]
+        # The second glyph's origin is 10/17 of the ink width from the first.
+        left = a+(c-a)*.89*10/17
+        printed(section((x-w/4,y,z),w/2,h),(left,b,left+(c-a)/2,d))
+        printed(section((x+w/4,y,z),w/2,h),STENCILS[text])
     else:
-        a,b,c,d = STENCILS[text]
-        panel((x,y,z),(w,h),PAINT,SHELL)
-        for point,(u,v) in zip(batch(SHELL).vertices[-4:],((c,b),(a,b),(a,d),(c,d)),strict=True):
-            UV[tuple(point)] = (u/512,v/512)
+        printed(section((x,y,z),w,h),STENCILS[text])
 
 
 def lettering():
@@ -253,10 +273,28 @@ def hoppers():
                 box((5.725,2.384,0),(.054,.051,2.884),"745442",SHELL)
 
 
-def side():
-    # Each side has its own registered wash of rust around the riveted seams.
-    # The back faces carry a separate, scoured finish in the empty car.
-    box((0,2.482,SIDE-.016),(2*END,2.566,.032),PAINT,SHELL)
+def wall(s):
+    """Cut the marks into the sheet itself. No decal faces above the steel."""
+    if not lod.near:
+        box((0,2.482,SIDE-.016),(2*END,2.566,.032),PAINT,SHELL)
+        return
+    inside,outside = [section((0,2.482,z),2*END,2.566) for z in (SIDE-.032,SIDE)]
+    loft([inside,outside],PAINT,SHELL,False)
+    plate(inside[::-1],PAINT,SHELL)
+    # One inset per half of the sheet, both clear of the ribs. Invert the
+    # projection in hopper_levels.coordinates so the weathering joins up.
+    for half,(u,v,tile) in zip((-1,1),PATCHES[s],strict=True):
+        a,b,c,d = tile
+        outer = section((half*END/2,2.482,SIDE),END,2.566)
+        centre = (s*(u-512)*END/492,3.765-(v-15)*2.566/198,SIDE)
+        inner = section(centre,(c-a)*END/492,(d-b)*2.566/198)
+        for i in range(4):
+            plate([outer[i-1],outer[i],inner[i],inner[i-1]],PAINT,SHELL)
+        printed(inner,tile)
+
+
+def side(s):
+    wall(s)
     lettering()
     box((0,1.144,1.46),(2*END+.234,.246,.194),RIB,SHELL,bevel=.013 if lod.near else 0)
     box((0,TOP-.059,1.494),(2*END+.174,.118,.176),RIB,SHELL,bevel=.014 if lod.near else 0)
@@ -273,7 +311,12 @@ def side():
                         (.047,1.57),(.064,1.491),(.107,1.491),(.107,SIDE-.003)]
                 if not lod.full:
                     path = [path[j] for j in (0,4,5,9)]
-                slab([(a,-z) for a,z in path],0,2.482,RIB,SHELL)
+                # Omit the back of each channel buried in the side sheet.
+                # Those triangles pay for the insets and split number boards.
+                n = len(path)
+                faces = [(i,i+1,i+1+n,i+n) for i in range(n-1)]
+                faces.extend([tuple(reversed(range(n))),tuple(range(n,2*n))])
+                surface([(a,-z,h) for h in (0,2.482) for a,z in path],faces,RIB,SHELL)
             if lod.full:
                 for d in (-1,1):
                     for j in range(13):
@@ -457,7 +500,7 @@ def build():
         for s in (-1,1):
             knuckle(s)
             with place((0,0,0),X*s,Y,Z*s):
-                side()
+                side(s)
             with place((0,0,0),-Z*s,Y,X*s):
                 end(s<0)
         coal()
