@@ -44,6 +44,8 @@ const RAIL = 0.4
 /** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
 const CHANGE = 0.88
 const OVER = 15
+/** How much higher than the lens rises it looks on the way, in metres. */
+const VIEW = 12
 const smoothStep = (k: number, dt: number) => 1 - Math.exp(-dt * k)
 function look(offset: number, tilt: number, distance: number) {
   const along = distance * cos(tilt)
@@ -557,6 +559,8 @@ export class Cameras {
       this.subject.lerpVectors(this.fromAim, this.aim, u)
       this.position.y +=
         sin(PI * u) * max(this.arch, min(30, this.from.distanceTo(this.wanted) * 0.12))
+      // Over a hill the lens looks up from the track, across the woods and out to the ridges.
+      if (this.arch > 0) this.subject.y += sin(PI * u) * (this.arch * 1.2 + VIEW)
       camera.fov = mix(this.fromFov, this.fov, u)
     } else {
       this.arch = 0
