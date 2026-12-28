@@ -48,6 +48,8 @@ class Piece:
     # Triangles at the middle and far levels, none to leave it out.
     middle: int = 60
     far: int = 0
+    # The head's own axes, where a piece is unwrapped around them.
+    frame: object = None
 
 
 @dataclass
@@ -162,7 +164,7 @@ def add_head(fig, at, *, yaw=0., nod=0., tilt=0., scale=1., shape=None, skin="c8
     low, high = v(*at)-reach, v(*at)+reach
     paint = complexion(skin, young=shape.get("young", 0), smile=shape.get("smile", 0), **look)
     fig.add("Face", lambda P: face(frame.local(P), **shape)*scale, low, high,
-            lambda P, N: paint(frame.local(P), N), triangles, step=.0021, fine=6.5, middle=170, far=30)
+            lambda P, N: paint(frame.local(P), N), triangles, step=.0021, fine=5, middle=170, far=30, frame=frame)
     if hair:
         locks = strands(hair_color)
         fig.add("Hair", lambda P: hair(frame.local(P))*scale, low-.03, high+.03,
@@ -488,8 +490,8 @@ def miner():
         knee = sum(np.exp(-(np.linalg.norm(P-v(*k)-v(0, 0, .06), axis=1)/.07)**2) for k in knees)
         return over(c, v(.05, .045, .042), .8*knee)
     f.add("Trousers", lambda P: smin(np.minimum(
-        trouser(P, *legs[0], top=.098, mid=.078, hem=.054, fold=.009, seed=11),
-        trouser(P, *legs[1], top=.098, mid=.078, hem=.054, fold=.009, seed=12)),
+        trouser(P, *legs[0], top=.098, mid=.078, hem=.048, fold=.008, seed=11),
+        trouser(P, *legs[1], top=.098, mid=.078, hem=.048, fold=.008, seed=12)),
         loft(P, [(.84, 0, 0, .160, .100, .114), (.96, 0, 0, .172, .112, .122), (1.10, 0, 0, .164, .114, .108)]), .04),
         (-.32, .12, -.2), (.34, 1.1, .26), dusty, 640, middle=130, far=34)
     # Rubber boots with a rolled top.
@@ -835,7 +837,7 @@ def trackman():
             cx, cz = (np.interp(y, h, [ankle[i], knee[i], hip[i]]) for i in (0, 2))
             a = np.where(on, np.arctan2(x-cx, z-cz)*.082, a)
         line = np.abs((a/.0215) % 1-.5)*2
-        c = over(np.broadcast_to(hexed("5a7291"), (len(P), 3)), hexed("d4d2c4"), smooth(line, .42, .62))
+        c = over(np.broadcast_to(hexed("5a7291"), (len(P), 3)), hexed("d4d2c4"), smooth(line, .42, .62)*(1-smooth(y, 1.31, 1.33)))
         c = c*(1+.16*noise(P, .10, 3))[:, None]
         c = over(c, hexed("8a6a48"), .62*smooth(noise(P, .08, 5)-1.3*(y-.45), .0, 1.1))
         edge = np.maximum(np.abs(x)/.056, np.abs(y-1.235)/.046)

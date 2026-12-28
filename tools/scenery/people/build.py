@@ -31,6 +31,8 @@ SIZE = 1024
 LEVELS = ("Full", "Mid", "Far")
 # How deep inside another garment a face lies before it is thrown away.
 BURIED = .007
+# Of the triangles each piece asks for at Full, what the site's asset budget leaves room for.
+SHARE = .78
 
 
 def evaluate(solid, P):
@@ -121,15 +123,13 @@ def make(figure):
         quads = quads[~(deep[quads] > BURIED).all(axis=1)]
         used, faces = np.unique(quads, return_inverse=True)
         obj = linked(mesh(f"{figure.name}.{piece.name}", points[used], faces.reshape(quads.shape)))
-        obj.data = reduce(obj, piece.triangles)
+        obj.data = reduce(obj, round(piece.triangles*(1 if piece.frame else SHARE)))
         made.append((piece, obj))
     return made
 
 
-def charts(data, whole):
-    """Seams that part a garment as a tailor would: front, back, sides, top and underside.
-
-    A face stays whole from ear to ear."""
+def charts(data):
+    """Seams that part a garment as a tailor would: front, back, sides, top and underside."""
     n = np.empty(len(data.polygons)*3, dtype=F)
     data.polygons.foreach_get("normal", n)
     n = n.reshape(-1, 3)
@@ -148,8 +148,7 @@ def charts(data, whole):
         soft = total/3
     soft /= np.maximum(np.linalg.norm(soft, axis=1, keepdims=True), 1e-9)
     chart = np.where(soft[:, 2] > .80, 2, np.where(soft[:, 2] < -.80, 3, np.where(soft[:, 1] < 0, 0, 1)))
-    if not whole:
-        chart = np.where(np.abs(soft[:, 0]) > .80, np.where(soft[:, 0] > 0, 4, 5), chart)
+    chart = np.where(np.abs(soft[:, 0]) > .80, np.where(soft[:, 0] > 0, 4, 5), chart)
     halves = np.where(n[:, 1] < 0, 0, 1)
     # Slivers join whichever neighbour holds most of their edge.
     while True:
@@ -190,6 +189,16 @@ def charts(data, whole):
         edge.use_seam = bool(len(faces) == 2 and chart[faces[0]] != chart[faces[1]])
 
 
+def wrapped(data, frame, fine):
+    """A head rolled out from ear to ear, parted at the back, so its features never stretch."""
+    tri, uv = corners(data)
+    x, y, z = frame.local(positions(data)).T
+    round = np.arctan2(x, z)[tri]
+    round -= 2*np.pi*np.round((round-round[:, :1])/(2*np.pi))
+    out = np.stack((round*.082, y[tri]), axis=2)*frame.scale*fine**.5
+    data.uv_layers["Sheet"].data.foreach_set("uv", out.astype(F).ravel())
+
+
 def scaled(data, before, fine):
     """Every island in metres, times the room its piece gets on the sheet."""
     P = positions(data)
@@ -220,7 +229,9 @@ def scaled(data, before, fine):
         spot = corner[on].reshape(-1, 3)
         reach = np.linalg.norm(np.ptp(spot, axis=0))
         scale = np.sqrt(area[on].sum()/max(flat[on].sum(), 1e-12))
-        if failed[on].any() or np.ptp(uv[on].reshape(-1, 2), axis=0).max()*scale > 1.8*reach:
+        # Where the sheet would be spread too thin for what is painted there.
+        thin = area[on][np.sqrt(flat[on]/np.maximum(area[on], 1e-12))*scale < .62].sum() > .08*area[on].sum()
+        if thin and on.sum() > 150 or failed[on].any() or np.ptp(uv[on].reshape(-1, 2), axis=0).max()*scale > 1.8*reach:
             # What will not lie flat is seen from its own front instead.
             n = way[on].sum(axis=0)
             n = n/np.linalg.norm(n) if np.linalg.norm(n) > 1e-12 else v(0, 0, 1)
@@ -238,7 +249,7 @@ def unwrap(objects):
         obj.select_set(False)
     before = []
     for piece, obj in objects:
-        charts(obj.data, piece.name == "Face")
+        charts(obj.data)
         obj.data.uv_layers.new(name="Sheet")
         before.append(corners(obj.data)[1].copy())
         obj.select_set(True)
@@ -248,7 +259,10 @@ def unwrap(objects):
     bpy.ops.uv.unwrap(method="ANGLE_BASED", fill_holes=True, margin=0)
     bpy.ops.object.mode_set(mode="OBJECT")
     for (piece, obj), old in zip(objects, before, strict=True):
-        scaled(obj.data, old, piece.fine)
+        if piece.frame:
+            wrapped(obj.data, piece.frame, piece.fine)
+        else:
+            scaled(obj.data, old, piece.fine)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=.002, shape_method="CONCAVE")
@@ -268,6 +282,12 @@ def spread(triangles, uv, P, N):
     """Every texel a set of triangles covers: where it is on the figure and how it faces."""
     size = SIZE
     texels, places, ways = [], [], []
+    # Where a nose or a strap folds over itself on the sheet, what faces the sheet squarely wins.
+    e, f = uv[:, 1]-uv[:, 0], uv[:, 2]-uv[:, 0]
+    corner = P[triangles]
+    real = np.linalg.norm(np.cross(corner[:, 1]-corner[:, 0], corner[:, 2]-corner[:, 0]), axis=1)
+    order = np.argsort(np.abs(e[:, 0]*f[:, 1]-e[:, 1]*f[:, 0])/np.maximum(real, 1e-12), kind="stable")
+    triangles, uv = triangles[order], uv[order]
     at = uv*size-.5
     for (a, b, c), p, n in zip(at, P[triangles], N[triangles], strict=True):
         lo = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)).astype(int)-1, 0)
@@ -336,7 +356,10 @@ def paint(figures):
         for piece, P, (tri, uv) in made:
             at, p, n = spread(tri, uv, P, normals(piece.solid, P))
             p, n = p.astype(F), n.astype(F)
-            out.append((at, piece.paint(p, n)*shade(p, n)[:, None]))
+            # A nose is too small to darken a face as deeply as an arm darkens a coat.
+            sky = shade(p, n)
+            sky = np.maximum(sky, .30+.55*sky) if piece.frame else sky
+            out.append((at, piece.paint(p, n)*sky[:, None]))
         return out
     # Blender's data is read here, on its own thread.
     jobs = [(figure, [(piece, positions(obj.data), corners(obj.data)) for piece, obj in made]) for figure, made in figures]

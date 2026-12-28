@@ -59,6 +59,10 @@ The house seed picks a paint scheme, a narrow stoop or one of two full porches, 
 
 The editor charges the highest measured count for each kind. [Coal town tests](../test/coal-town.test.ts) check the weights against the actual buffers, including transparent faces. For review, run `node scripts/review-shots.mjs webkit --world bench --label k2` and repeat for `--world twin`. Keep the results in ignored `output/review/`.
 
+### Townspeople
+
+On Appalachian land a `traveler` is one of six [Blender people](../tools/scenery/people/README.md) in the dress of the 1940s: a station agent, a miner, a lady, a child who waves, a trackman and a traveller. The seed picks the person, and small changes of height and tone keep two of the same apart. [People](../src/village/appalachian/people.ts) loads `people.glb` with the first board that has one of them and draws everyone who is the same person at the same level as instances. The full level shows from 40 device pixels per metre where close detail is allowed, the middle one from 10 and the far one from 1.6. The far level casts no shadow, and below it nobody is drawn. Alpine and winter layouts keep the plain figure and download nothing.
+
 ### Trackside pieces
 
 The water tank, signal, crossing sign and mail cart are [Blender models](../tools/scenery/trackside/README.md) that share one file, one sheet of finishes and one material. [Trackside](../src/village/appalachian/trackside.ts) loads `trackside.glb` with the first board that has one of them and draws every copy of a piece as an instance. Until it arrives, or if it fails, plain outlines of the same size built from workshop parts hold the places.

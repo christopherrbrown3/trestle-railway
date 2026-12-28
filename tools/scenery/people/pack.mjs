@@ -17,9 +17,11 @@ import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 
 /** What six people may weigh on the site, in KiB. */
-const LIMIT = 800
-/** Steps a metre for positions. Half a millimetre is finer than any screen shows. */
-const GRAIN = 2048
+const LIMIT = 560
+/** Steps a metre for positions. A millimetre is finer than any picture shows. */
+const GRAIN = 1024
+/** Whole numbers whose last bits stay zero pack smaller: a quarter texel, and about two degrees. */
+const coarse = (x, most, bits) => Math.min(most, Math.round((x * most) / 2 ** bits) * 2 ** bits)
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const io = new NodeIO()
@@ -46,11 +48,11 @@ for (const node of doc.getRoot().listNodes()) {
   })
   node.setScale([1 / GRAIN, 1 / GRAIN, 1 / GRAIN])
   each('NORMAL', (from) => ({
-    array: Int8Array.from(from, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 127)),
+    array: Int8Array.from(from, (x) => coarse(Math.max(-1, Math.min(1, x)), 124, 2)),
     normalized: true,
   }))
   each('TEXCOORD_0', (from) => ({
-    array: Uint16Array.from(from, (x) => Math.round(Math.max(0, Math.min(1, x)) * 65535)),
+    array: Uint16Array.from(from, (x) => coarse(Math.max(0, Math.min(1, x)), 65535, 4)),
     normalized: true,
   }))
   for (const name of primitive.listSemantics())
@@ -66,7 +68,7 @@ const ktx = await encodeToKTX2(sheet.getImage(), {
   isSetKTX2SRGBTransferFunc: true,
   needSupercompression: true,
   generateMipmap: true,
-  qualityLevel: 230,
+  qualityLevel: 190,
   imageDecoder: async (bytes) => {
     const { data, info } = await sharp(bytes)
       .ensureAlpha()
