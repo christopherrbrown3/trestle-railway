@@ -131,16 +131,28 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   bench: 0.011,
   luggage: 0.011,
   fence: 0.011,
-  // Vertices measured on the Appalachian models. The last four count their middle and far levels.
-  depot: 52192 / 54000,
+  // Vertices measured on the Appalachian models. All but the tipple count their middle and far levels.
+  depot: 53891 / 54000,
   tipple: 18384 / 54000,
-  chapel: 24800 / 54000,
-  store: 18767 / 54000,
-  camphouse: 11080 / 54000,
+  chapel: 17864 / 54000,
+  store: 22873 / 54000,
+  camphouse: 11790 / 54000,
   tank: 7990 / 54000,
   signal: 1538 / 54000,
   mailcart: 804 / 54000,
   crossbuck: 393 / 54000,
+}
+
+/**
+ * What a piece counts in a saved layout. A kind whose model grew keeps the weight it was saved
+ * under, so a board that was full then still opens. A new weight goes in PIECE_COST, and the
+ * lowest one it ever had stays here.
+ */
+const SAVED_COST: typeof PIECE_COST = {
+  ...PIECE_COST,
+  depot: 52192 / 54000,
+  store: 18767 / 54000,
+  camphouse: 11080 / 54000,
 }
 
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */
@@ -657,7 +669,7 @@ export function validateLayout(value: unknown, preview: boolean = PREVIEW): Layo
   }
   if (Object.hasOwn(raw, 'lanes')) layout.lanes = lanes(raw.lanes, 'layout.lanes', board, budget)
   // Count rendering work before building any track geometry or placing trains.
-  renderBudget(layout, byId)
+  renderBudget(layout, byId, SAVED_COST)
   placeTrains(layout.trains, 'layout.trains', railGraph(net, byId, 'layout.network'))
   return layout
 }
@@ -738,7 +750,11 @@ function estimateLength(track: Track, a: Point, b: Point) {
 
 const amount = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 
-function renderBudget(layout: Layout, nodes: { get(id: string): Point | undefined }) {
+function renderBudget(
+  layout: Layout,
+  nodes: { get(id: string): Point | undefined },
+  cost = PIECE_COST,
+) {
   const { trains, pieces, network } = layout
   if (!Array.isArray(trains) || !Array.isArray(pieces) || !Array.isArray(network?.tracks))
     fail('layout', 'is not a complete layout.')
@@ -758,7 +774,7 @@ function renderBudget(layout: Layout, nodes: { get(id: string): Point | undefine
   let buildings = 0
   for (let i = 0; i < pieces.length; i++) {
     const kind = pieces[i].kind
-    buildings += Object.hasOwn(PIECE_COST, kind) ? (PIECE_COST[kind] as number) : 0
+    buildings += Object.hasOwn(cost, kind) ? (cost[kind] as number) : 0
     // Allow for rounding in the weights before declaring the board full.
     if (buildings > RENDER_BUDGET.buildings + 1e-9)
       fail(
@@ -803,4 +819,15 @@ export function assertRenderBudget(layout: Layout): void {
   const index = new Map<string, Point>()
   for (const node of nodes) index.set(node.id, node)
   renderBudget(layout, index)
+}
+
+const built = ({ pieces }: Layout) =>
+  pieces.reduce((sum, { kind }) => sum + (PIECE_COST[kind] ?? 0), 0)
+
+/**
+ * Throws LayoutError when an edit adds buildings or props past today's limit. A board saved
+ * under lighter weights may already be past it. It can still be changed and cleared.
+ */
+export function assertAdditions(before: Layout, after: Layout): void {
+  if (built(after) > built(before) + 1e-9) assertRenderBudget(after)
 }

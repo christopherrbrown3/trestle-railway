@@ -19,6 +19,6 @@ export function signal(b: Workshop) {
   for (const z of [-0.2, 0.2]) b.box('metal', paint, -0.6, 2.73, z, 0.03, 5.38, 0.03)
   for (let y = 0.6; y < 5; y += 0.61) b.box('metal', paint, -0.6, y, 0, 0.02, 0.02, 0.4)
   b.box('metal', paint, -0.32, 4.42, 0, 0.48, 0.05, 0.74)
-  b.box('tin', paint, 0.8, 0.78, -0.14, 0.66, 1.17, 0.46)
-  b.box('tin', paint, 0.8, 1.4, -0.14, 0.73, 0.07, 0.53)
+  b.box('metal', paint, 0.8, 0.78, -0.14, 0.66, 1.17, 0.46)
+  b.box('metal', paint, 0.8, 1.4, -0.14, 0.73, 0.07, 0.53)
 }

@@ -7,7 +7,7 @@ import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 // shows one, so a layout of today's trains never downloads or compiles them.
 
 /** The extensions whose data needs a decoder before three can read it. */
-const PACKED = ['EXT_meshopt_compression', 'KHR_texture_basisu']
+const PACKED = ['EXT_meshopt_compression', 'KHR_meshopt_compression', 'KHR_texture_basisu']
 const GLB_MAGIC = 0x46546c67
 const JSON_CHUNK = 0x4e4f534a
 

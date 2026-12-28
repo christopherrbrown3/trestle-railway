@@ -180,36 +180,33 @@ test('a tipple requires room for the complete loading road on level track', () =
   assert.equal(layout.pieces.length, 0)
 })
 
-test('the canopy spans 36 m, stays behind the running clearance and fits the measured depot budget', () => {
+test('the outline of the depot fills its site and stays behind the running clearance', () => {
+  // The model itself is held to the same lines in test/town.test.ts.
   assert.equal(SCENERY.depot.ready, false)
   assert.equal(SCENERY.tipple.ready, false)
   const { width, depth, height } = villageFootprints.depot
   assert.deepEqual(clearings.depot, [width / 2, depth / 2])
   const maxZ = depth / 2 + GAUGES.standard.platform - GAUGES.standard.clear
-  for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const v = createVillage([{ kind: 'depot', x: 0, y: 0, z: 0, seed }])
-    const box = new Box3().setFromObject(v.root)
-    near(box.min.x, -width / 2)
-    near(box.max.x, width / 2)
-    near(box.max.z, depth / 2)
-    assert.ok(box.min.z >= -depth / 2 && box.min.y < -0.91 && box.max.y <= height)
-    const canopy = new Box3()
-    for (const m of v.root.children) {
-      assert.ok(m instanceof Mesh)
-      if (m.material.transparent) continue
-      const p = m.geometry.getAttribute('position')
-      for (let i = 0; i < p.count; i++) {
-        if (p.getY(i) > 0.02 && p.getY(i) < 5.2) assert.ok(p.getZ(i) <= maxZ, m.name)
-        if (m.name === 'village/timber' && p.getZ(i) > 7.5 && p.getY(i) > 3.3)
-          canopy.expandByPoint(new Vector3().fromBufferAttribute(p, i))
-      }
-    }
-    near(canopy.max.x - canopy.min.x, 36)
-    assert.ok(vertices(v.root) <= 54000)
-    assert.equal(PIECE_COST.depot, vertices(v.root) / 54000)
-    v.dispose()
+  const v = createVillage([{ kind: 'depot', x: 0, y: 0, z: 0, seed: 3 }])
+  const box = new Box3()
+  for (const m of v.root.children) {
+    assert.ok(m instanceof Mesh)
+    if (m.material.transparent) continue
+    box.expandByObject(m)
+    const p = m.geometry.getAttribute('position')
+    for (let i = 0; i < p.count; i++)
+      if (p.getY(i) > 0.02 && p.getY(i) < 5.2) assert.ok(p.getZ(i) <= maxZ, m.name)
   }
+  near(box.min.x, -width / 2)
+  near(box.max.x, width / 2)
+  near(box.max.z, depth / 2)
+  assert.ok(box.min.z >= -depth / 2 && box.min.y < -0.91 && box.max.y <= height)
+  assert.ok(vertices(v.root) < 4000)
+  v.dispose()
 })
+
+// The shade lies on the ground from the start, whether or not the models ever arrive.
+const silent = { loadAsync: () => new Promise(() => {}) } as unknown as GLTFLoader
 
 test('a ground-level Appalachian contact shadow ends on the graded pad even on a steep slope', () => {
   for (const kind of ['camphouse', 'store', 'chapel'] as const) {
@@ -222,14 +219,16 @@ test('a ground-level Appalachian contact shadow ends on the graded pad even on a
       const field = new Field(l, graph)
       const y = surfaceY(field, piece)
       assert.ok(y - field.at(8, 0) > 1)
-      const v = createVillage([{ ...piece, kind, y }])
+      const v = createVillage([{ ...piece, kind, y }], false, silent)
       const pad = clearings[kind]
       assert.ok(pad)
       const [w, d] = pad
       let count = 0
-      for (const mesh of v.root.children) {
-        assert.ok(mesh instanceof Mesh)
-        if (!mesh.material.transparent) continue
+      const decals: Mesh[] = []
+      v.root.traverse((m) => {
+        if (m instanceof Mesh && m.material.transparent) decals.push(m)
+      })
+      for (const mesh of decals) {
         const { normal, position } = mesh.geometry.attributes
         for (let i = 0; i < position.count; i++) {
           if (normal.getY(i) < 0.999 || position.getY(i) > y + 0.01) continue

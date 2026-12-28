@@ -24,6 +24,7 @@ import { joinPrimitives, prune, quantize, reorder } from '@gltf-transform/functi
 import { encodeToKTX2 } from 'ktx2-encoder'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
+import { squeeze } from '../squeeze.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const workshop = join(root, 'output/woodland')
@@ -277,7 +278,7 @@ async function part(source, detail, sheets) {
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
     .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
-  const bytes = await io.writeBinary(doc)
+  const bytes = squeeze(await io.writeBinary(doc))
   const maps = Object.values(sizes).reduce((a, b) => a + b, 0)
   return { bytes, sizes, meshes: bytes.byteLength - maps }
 }

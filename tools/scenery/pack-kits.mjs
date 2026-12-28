@@ -9,6 +9,7 @@ import { NodeIO } from '@gltf-transform/core'
 import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions'
 import { prune, reorder } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
+import { squeeze } from '../squeeze.mjs'
 
 /** What a kit may weigh on the site, in KiB. */
 const LIMIT = { rock: 220, portal: 420, undergrowth: 160 }
@@ -61,7 +62,7 @@ export async function pack(name) {
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
     .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
-  const packed = Buffer.from(await io.writeBinary(doc))
+  const packed = squeeze(await io.writeBinary(doc))
   const limit = LIMIT[name]
   assert.ok(limit && packed.length <= limit * 1024, `${name}: ${packed.length} bytes`)
   await mkdir(target, { recursive: true })
