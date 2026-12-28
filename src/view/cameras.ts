@@ -31,6 +31,8 @@ type Trackside = {
   /** Seconds this post has stood, and for how long of late it has not seen the engine. */
   age: number
   lost: number
+  /** Whether the post stands inside a tunnel. */
+  bored: boolean
 }
 /** Places to try for a lineside post: metres out from the line and metres higher. */
 const OUT = [10.3, 7.2, 14.5]
@@ -262,7 +264,8 @@ export class Cameras {
     if (!this.post || away || blind) {
       const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
       let best = v(),
-        least = Infinity
+        least = Infinity,
+        bored = false
       for (const reach of [1, 0.6, 1.4]) {
         const point = graph.offset(train.cursor, forecast * reach)
         const { position, tangent } = graph.sample(point)
@@ -273,7 +276,10 @@ export class Cameras {
         if (tunnel) {
           const place = asV(position).addScaledVector(side, 2.52 * sign)
           place.y += 1.37
-          if (least === Infinity) best = place
+          if (least === Infinity) {
+            best = place
+            bored = true
+          }
           if (reach === 1) break
           continue
         }
@@ -308,18 +314,22 @@ export class Cameras {
               if (score < least) {
                 least = score
                 best = place
+                bored = false
               }
             }
         if (least < 0.05) break
       }
-      this.post = { position: best, last: Infinity, passed: false, age: 0, lost: 0 }
+      this.post = { position: best, last: Infinity, passed: false, age: 0, lost: 0, bored }
     }
     const post = this.post as Trackside
     const r = engine.distanceTo(post.position)
     post.passed ||= r > post.last + 0.0001
     post.last = r
     post.age += dt
-    post.lost = sight.hides(engine, post.position) ? post.lost + dt : 0
+    // The hill over a tunnel hides nothing from a post inside it, and what is inside the hill is
+    // not to be looked for from the open.
+    const under = post.bored || graph.span(train.cursor.track).track.structure === 'tunnel'
+    post.lost = !under && sight.hides(engine, post.position) ? post.lost + dt : 0
     this.wanted.copy(post.position)
     this.aim.copy(engine)
     this.fov = clamp(24 + 310 / (8 + r) + this.lookAhead, 18, 79)

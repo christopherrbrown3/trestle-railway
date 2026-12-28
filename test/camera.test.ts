@@ -548,3 +548,32 @@ for (const view of ['follow', 'trackside'] as const)
       assert.ok(lost / seen < 0.02, `${start.name}, ${view}: ledges hide ${lost} of ${seen}`)
     }
   })
+
+test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const train = structuredClone(layout.trains[0])
+  train.throttle = 0.5
+  const rig = new Cameras()
+  rig.camera.aspect = 1.6
+  rig.reset(field, true)
+  rig.set('trackside', field, true)
+  const prior = v()
+  let under = 0,
+    distance = 0
+  for (let i = 0; i < 160 * 30; i++) {
+    if (i) stepTrains(graph, [train], 1 / 30)
+    const pose = trainPoses(graph, train)[0]
+    rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+    const lens = rig.camera.position
+    if (graph.span(train.cursor.track).track.structure === 'tunnel') {
+      under++
+      if (i && lens.distanceTo(prior) > 1)
+        assert.ok(distance > 37, `cut at ${train.cursor.s} m with the engine ${distance} m off`)
+    }
+    prior.copy(lens)
+    distance = lens.distanceTo(asV(pose.position))
+  }
+  assert.ok(under > 100, `only ${under} frames in a tunnel`)
+})
