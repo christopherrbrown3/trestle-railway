@@ -246,6 +246,12 @@ export class Cameras {
           [far + 14, 2],
           [far + 30, 1],
         ])
+        // The wheels and rods too, where the engine comes by.
+        for (const { point, weight } of this.marks(target, graph, [
+          [far * 0.7, 1],
+          [far, 1.5],
+        ]))
+          marks.push({ point: point.addScaledVector(Y, -1.3), weight })
         for (const [turn, flip] of [sign, -sign].entries())
           for (const [n, out] of OUT.entries())
             for (const [m, raise] of RAISE.entries()) {
