@@ -887,8 +887,28 @@ function stepped(x: number, z: number, h: number) {
   return Math.max(h, smin(spur + share * (climb - t) * STEP.rise, coarse(brow, x, z), 1.5))
 }
 
+/**
+ * Above the coal yard the outer line runs on a shelf just over the inner one, and Follow looks down
+ * on the coal train across the bank behind both. A brow there would hide the engine, so the bank
+ * was laid back: metres from the middle of the bend, and its rise from the outer rail.
+ */
+const SHOULDER = { x: 246, z: -134, r: 44, fade: 74, foot: 1.5, slope: 0.5 }
+function eased(x: number, z: number, h: number) {
+  const { foot, slope, r, fade } = SHOULDER
+  const share = smooth(fade, r, Math.hypot(x - SHOULDER.x, z - SHOULDER.z))
+  const out = share && coarse(loops()[0].distance, x, z)
+  if (out <= 0) return h
+  const bank =
+    coarse(loops()[0].height, x, z) + foot + slope * out + 1.6 * noise(x / 19, z / 19 + 4.4)
+  return h + share * (smin(h, bank, 3) - h)
+}
+
 /** Laurel Gap's ground before cuts and the player's sculpting. */
 export function laurelgapHeight(x: number, z: number) {
+  return blasted(x, z, eased(x, z, stepped(x, z, laid(x, z))))
+}
+/** The same before the bank over the coal yard was laid back, which moves no tree elsewhere. */
+function uneased(x: number, z: number) {
   return blasted(x, z, stepped(x, z, laid(x, z)))
 }
 /** The lie of the land as it was planned, with every hill in one plane. */
@@ -1746,11 +1766,8 @@ function grow(layout: Layout): Placement[] {
     }
   }
 
-  const slopeAt = (x: number, z: number) =>
-    Math.hypot(
-      laurelgapHeight(x + 1, z) - laurelgapHeight(x - 1, z),
-      laurelgapHeight(x, z + 1) - laurelgapHeight(x, z - 1),
-    ) / 2
+  const slopeAt = (x: number, z: number, height = uneased) =>
+    Math.hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2
   const stands = pieces.filter((p) => slopeAt(p.x, p.z) < 1.3)
   // Young trees of the wood above stand along the benches, and laurel holds on where a bench
   // steepens into the next cliff.
@@ -1765,7 +1782,7 @@ function grow(layout: Layout): Placement[] {
         dice = seeds()
       if (coarse(steep, x, z) < 0.75 || free[cell(x, z)] < 1.5 || view[cell(x, z)] < 0) continue
       const slope = slopeAt(x, z)
-      if (slope > 1.25 || laurelgapHeight(x, z) < 2) continue
+      if (slope > 1.25 || uneased(x, z) < 2) continue
       let kin = older[0],
         gap = Number.POSITIVE_INFINITY
       for (const p of older) {
@@ -1794,7 +1811,7 @@ function grow(layout: Layout): Placement[] {
       const x = gx + (low() - 0.5) * 3,
         z = gz + (low() - 0.5) * 3,
         dice = low()
-      if (free[cell(x, z)] < 0.5 || view[cell(x, z)] < 0 || laurelgapHeight(x, z) < 1.5) continue
+      if (free[cell(x, z)] < 0.5 || view[cell(x, z)] < 0 || uneased(x, z) < 1.5) continue
       if (Math.hypot(x - OPEN.x, z - OPEN.z) < OPEN.r || slopeAt(x, z) > 1.05) continue
       let near = 99
       for (const p of woods) near = Math.min(near, Math.hypot(p.x - x, p.z - z))
@@ -1808,8 +1825,59 @@ function grow(layout: Layout): Placement[] {
         put('laurel', x, z, low() * 6.28, 0.27 + 0.17 * low())
     }
   }
+  const cover = pieces.map((p, i) => ({ ...p, id: `cover-${i}` }))
+  pieces.length = 0
+  // The hills behind the line face the overview across the whole board. Where the lines of sight
+  // leave room, young trees of the wood above come down over their shoulders in clumps, and laurel
+  // closes over what is too steep or too much in view for them.
+  const last = random(2504)
+  const growing = [...woods]
+  for (let gz = -depth / 2 + 6; gz < 40; gz += 4.6) {
+    for (let gx = -width / 2 + 6; gx < width / 2 - 6; gx += 4.6) {
+      const x = gx + (last() - 0.5) * 3.8,
+        z = gz + (last() - 0.5) * 3.8,
+        dice = last(),
+        age = last(),
+        yaw = last() * 6.28
+      const back = Math.max(smooth(-78, -98, z), smooth(192, 212, x))
+      if (dice > 0.68 * back || free[cell(x, z)] < 1.5 || view[cell(x, z)] < 0) continue
+      const slope = slopeAt(x, z, laurelgapHeight)
+      if (slope > 1.7 || laurelgapHeight(x, z) < 2) continue
+      let kin = growing[0],
+        gap = Number.POSITIVE_INFINITY
+      let own = gap
+      for (const p of growing) {
+        const d = Math.hypot(p.x - x, p.z - z)
+        gap = Math.min(gap, d)
+        if (p.kind !== 'laurel' && d < own) {
+          own = d
+          kin = p
+        }
+      }
+      const clump = noise(x / 17 + 6.3, z / 17 - 1.8) + 0.5 * noise(x / 41 - 4.4, z / 41 + 8.8)
+      if (gap > 4 && own > 6.5 && slope < 0.8 && clump > -0.12) {
+        // Red maple comes up among the oaks of a ridge before their own young do.
+        const kind = kin.kind === 'oak' && age > 0.4 ? 'maple' : kin.kind
+        const size = fitted(kind, x, z, 0.5 + 0.4 * age)
+        if (size) {
+          put(kind, x, z, yaw, size)
+          growing.push(pieces[pieces.length - 1])
+          continue
+        }
+      }
+      // A thicket stands as high as the line of sight over it allows, down to the knee.
+      if (gap > (slope > 1.15 ? 4.2 : 3.1) && clump > 0.08) {
+        const size = fitted('laurel', x, z, 0.6 + 0.6 * age)
+        if (size) {
+          put('laurel', x, z, yaw, size)
+          growing.push(pieces[pieces.length - 1])
+        }
+      }
+    }
+  }
   return stands.concat(
     benches,
-    pieces.map((p, i) => ({ ...p, id: `cover-${i}` })),
+    cover,
+    pieces.map((p, i) => ({ ...p, id: `shoulder-${i}` })),
   )
 }

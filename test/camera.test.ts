@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Vector3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
+import { STOCK } from '../src/rail/types.ts'
 import { Bedrock, type Block } from '../src/view/bedrock.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
 import { Crags } from '../src/view/crags.ts'
@@ -208,7 +209,7 @@ test('the woods of Laurel Gap leave both trains in sight all the way round, in e
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
   const plants = planting(field, layout.pieces)
-  assert.ok(plants.length < 4000, `${plants.length} plants`)
+  assert.ok(plants.length < 4250, `${plants.length} plants`)
   /** Whether a crown or a trunk stands between a mark and the lens. */
   const hidden = (from: Vector3, to: Vector3) => {
     const ray = to.clone().sub(from)
@@ -549,6 +550,47 @@ for (const view of ['follow', 'trackside'] as const)
       assert.ok(lost / seen < 0.02, `${start.name}, ${view}: ledges hide ${lost} of ${seen}`)
     }
   })
+
+test('Follow keeps the diesel in sight from its roof down to the rail', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const stone = quarried(layout, field, graph)
+  const train = structuredClone(layout.trains[1])
+  assert.equal(train.vehicles[0], 'widecab')
+  train.throttle = 0.5
+  const rig = new Cameras()
+  rig.camera.aspect = 1.6
+  rig.ledges = stone.rock
+  rig.reset(field, true)
+  const half = STOCK.widecab.length / 2 - 1.5
+  let looks = 0,
+    wheels = 0,
+    yard = 0
+  for (let i = 0, far = 0; far < 1200; i++) {
+    if (i) stepTrains(graph, [train], 1 / 30)
+    far += Math.abs(train.speed) / 30
+    const pose = trainPoses(graph, train)[0]
+    rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+    if (rig.inCab || i % 10) continue
+    looks++
+    const { sight } = rig as unknown as { sight: Sight }
+    const at = asV(pose.position)
+    const hidden = [-half, 0, half].filter((along) => {
+      const wheel = at.clone().addScaledVector(asV(pose.tangent), along).addScaledVector(Y, 0.4)
+      return sight.hides(wheel, rig.camera.position)
+    }).length
+    wheels += hidden / 3
+    // Above the coal yard a boulder used to fill the picture from the rail to the cab windows.
+    if (Math.hypot(at.x - 223, at.z + 121) < 12) yard += hidden
+  }
+  assert.ok(looks > 300, `only ${looks} looks`)
+  assert.ok(
+    wheels / looks < 0.08,
+    `the wheels are hidden ${((100 * wheels) / looks).toFixed(0)} % of the way`,
+  )
+  assert.equal(yard, 0, 'nothing stands before the engine above the coal yard')
+})
 
 test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
   const layout = laurelgap()

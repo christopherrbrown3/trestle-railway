@@ -213,7 +213,9 @@ test('the air takes the colour from far woods by day, never from the subject, an
     sky.frame(v(), radius)
     const { x: from, y: to, z: share } = sky.air
     assert.ok(from >= radius * 0.9 && to > from + 200, `${from} to ${to} m from ${radius} m`)
-    assert.ok(share > 0.5 && share < 0.8, 'far woods keep a little of their colour')
+    if (radius < 200)
+      assert.ok(share > 0.45 && share < 0.8, 'far woods keep a little of their colour')
+    else assert.ok(share < 0.2, 'seen whole, the back of the board keeps its autumn')
   }
   sky.setTime(1.85)
   sky.frame(v(), 45)

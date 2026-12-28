@@ -37,6 +37,10 @@ COBBLE = {"CobbleA": 19, "CobbleB": 16}
 BUDGET = {"Ledge": (700, 160, 40), "Block": (380, 110, 30), "Boulder": (420, 130, 36),
           "Rubble": (420, 170, 0), "Cobble": (620, 240, 60)}
 
+# The light on the end of a ledge that has lost its neighbour, as a share of what an open face gets.
+# The face is in the sun more often than the end, which is dark enough without help.
+END = .98
+
 
 def broken(p, size, tilt, seed, flat=1.):
     """Fracture planes: every cell of stone has split off along a tilt of its own.
@@ -82,9 +86,9 @@ def ledge(name, width, height, depth):
     xs = land.steps(-w, w, .05, [x+o for x,_,_,h,_ in cracks for o in (-h, 0, h)])
     zs = land.steps(0, height, .045, [z+o for z,_,h in partings for o in (-h, 0, h)])
     ys = land.steps(0, .3, .05)+land.steps(.3, depth, .13)[1:]
-    points, quads, where = land.lattice(xs, ys, zs)
-    # Nobody sees the underside of a ledge past its lip.
-    quads = [q for q in quads if any(where[i][2] or ys[where[i][1]] < .4 for i in q)]
+    # Closed all round. On a spur or at the end of a face the bank falls away beside a block, and an
+    # open back would show as a black hole.
+    points, quads, where = land.lattice(xs, ys, zs, closed=True)
     nx, nz = len(xs)-1, len(zs)-1
 
     def slab(z):
@@ -157,16 +161,24 @@ def ledge(name, width, height, depth):
 
 def shade_ledge(objects, high, width, height, depth):
     """Bake a ledge in place, between its neighbours and on a bed that stands proud of it. The
-    game shades the top itself, as it alone knows how far back the next bed lies."""
+    game shades the top itself, as it alone knows how far back the next bed lies.
+
+    An end is baked as if nothing stood beside it. Between two blocks only its front corner can be
+    seen, but at the end of a course, or where a block has fallen out, all of it is open to the sky.
+    """
     w = width/2
-    bvh = land.tree(land.solid(high),
-                    land.crate((w+.02, .05, 0), (w+1.5, depth, height)),
-                    land.crate((-w-1.5, .05, 0), (-w-.02, depth, height)),
-                    land.crate((-w-1.5, -.3, -1.2), (w+1.5, depth, -.015)))
-    def data(p, n, light):
-        return light, smooth(.35, .8, n.z)*smooth(.1, .55, p.y), 1
+    stone, bed = land.solid(high), land.crate((-w-1.5, -.3, -1.2), (w+1.5, depth, -.015))
+    between = land.tree(stone, bed,
+                        land.crate((w+.02, .05, 0), (w+1.5, depth, height)),
+                        land.crate((-w-1.5, .05, 0), (-w-.02, depth, height)))
+    alone = land.tree(stone, bed)
     for obj in objects:
-        land.bake(obj, bvh, .9, .86, data)
+        ends = {tuple(v.co): 1-.86*(1-land.openness(alone, v.co, v.normal, .9)) for v in obj.data.vertices}
+        def data(p, n, light):
+            end = smooth(.45, .85, abs(n.x))
+            light += (END*ends[tuple(p)]-light)*end if ends[tuple(p)]*END > light else 0
+            return light, smooth(.35, .8, n.z)*smooth(.1, .55, p.y), 1
+        land.bake(obj, between, .9, .86, data)
         obj["size"] = [width, height, depth]
 
 
