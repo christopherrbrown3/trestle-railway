@@ -58,7 +58,7 @@ test.describe('layout card pictures', () => {
       await page.setViewportSize({ width, height: 960 })
       await page.getByRole('button', { name: 'Layouts' }).click()
       const cards = page.locator('#modal .frame')
-      await expect(page.locator('#modal .frame img[data-photo]')).toHaveCount(2)
+      await expect(page.locator('#modal .frame img[data-photo]')).toHaveCount(3)
       await expect(page.locator('#modal .frame svg.plan:not(.blank)')).toHaveCount(0)
 
       /** The share of the top third of each card that is not near-black. */
@@ -94,4 +94,22 @@ test.describe('layout card pictures', () => {
       expect(errors).toEqual([])
     })
   }
+})
+
+// Laurel Gap's card is on main for review builds before the layout is released. The review build's
+// three pictures are checked above; this opens the production build.
+test('the production build leaves out a layout that is not ready', async ({ page }) => {
+  // The production build does not pace its drawing, so software graphics need longer.
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
+  await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90000 })
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  const cards = page.locator('#modal [data-choice=builtin]')
+  await expect(cards).toHaveCount(2)
+  expect(
+    await cards.evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id)),
+  ).toEqual(['lichtensee', 'wintertal'])
+  expect(errors).toEqual([])
 })
