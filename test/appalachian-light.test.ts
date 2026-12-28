@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   type BoxGeometry,
@@ -218,4 +219,15 @@ test('the air takes the colour from far woods by day, never from the subject, an
   sky.frame(v(), 45)
   assert.ok(sky.air.z < 0.05, 'the lamps do that by night')
   sky.dispose()
+})
+
+test('every ramp in the sky and the river climbs, as GLSL requires', () => {
+  // smoothstep is undefined when its first edge is not below its second, whatever one GPU does.
+  for (const file of ['sky', 'landscape']) {
+    const source = readFileSync(new URL(`../src/view/${file}.ts`, import.meta.url), 'utf8')
+    const ramps = [...source.matchAll(/smoothstep\((-?[\d.]+),(-?[\d.]+),/g)]
+    assert.ok(ramps.length > 10, file)
+    for (const [text, low, high] of ramps) assert.ok(Number(low) < Number(high), `${file}: ${text}`)
+    assert.doesNotMatch(source, /smoothstep\((\w+),-\1,/, file)
+  }
 })
