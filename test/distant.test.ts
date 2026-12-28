@@ -3,7 +3,7 @@ import test from 'node:test'
 import { type BufferGeometry, type InstancedMesh, Mesh, PerspectiveCamera } from 'three'
 import { RailGraph } from '../src/rail/index.ts'
 import { Bedrock, rockface } from '../src/view/bedrock.ts'
-import { distant, Ground, SLACK } from '../src/view/distant.ts'
+import { cut, distant, Ground, SLACK, STEPS, TILE } from '../src/view/distant.ts'
 import { topography } from '../src/view/landscape.ts'
 import { Riverbed } from '../src/view/riverbed.ts'
 import { Ways } from '../src/view/ways.ts'
@@ -40,8 +40,8 @@ function area(a: number, b: number, c: number) {
   return (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
 }
 
-test('the far view covers the board with no gap, no overlap and the same tunnel mouths', () => {
-  assert.ok(holes.some(Boolean), 'the board has tunnel mouths')
+/** Check that triangles cover the board once, with every point of the rim and the tunnel mouths. */
+function whole(far: ArrayLike<number>) {
   let covered = 0
   const edges = new Map<number, number>()
   for (let i = 0; i < far.length; i += 3) {
@@ -69,6 +69,11 @@ test('the far view covers the board with no gap, no overlap and the same tunnel 
     assert.ok(rim || (mouth(a) && mouth(b)), `the ground is torn at ${ax}, ${az}`)
     assert.equal(Math.abs(ax - bx) + Math.abs(az - bz), 1, 'the rim keeps every metre')
   }
+}
+
+test('the far view covers the board with no gap, no overlap and the same tunnel mouths', () => {
+  assert.ok(holes.some(Boolean), 'the board has tunnel mouths')
+  whole(far)
 })
 
 test('the far view stays within a pixel of the land, and closer beside tracks and buildings', () => {
@@ -108,8 +113,10 @@ test('the board changes to its far view only for a camera that stands well back'
     land.update(camera)
     return land.children.filter((c) => c.visible) as Mesh[]
   }
-  assert.deepEqual(see(-73, 42, 145), [earth.surface])
-  assert.equal(land.children.length, 1, 'nothing is built until a camera stands back')
+  const [pieced, ...others] = see(-73, 42, 145)
+  assert.equal(others.length, 0)
+  assert.notEqual(pieced, earth.surface, 'the full grid stays for the pointer alone')
+  assert.equal(land.children.length, 2, 'no far view is built until a camera stands back')
   const [back, ...rest] = see(20, 580, 342)
   assert.equal(rest.length, 0)
   assert.notEqual(back, earth.surface)
@@ -120,10 +127,58 @@ test('the board changes to its far view only for a camera that stands well back'
   assert.equal(back.material, earth.surface.material)
   assert.ok(back.castShadow && back.receiveShadow)
   assert.equal(back.onBeforeRender, earth.surface.onBeforeRender)
-  // A long lens brings the full grid back from the same spot.
-  assert.deepEqual(see(20, 580, 342, 12), [earth.surface])
+  // A long lens brings the tiles back from the same spot.
+  assert.deepEqual(see(20, 580, 342, 12), [pieced])
   assert.equal(see(20, 580, 342)[0], back, 'it is built once')
-  assert.deepEqual(see(-73, 42, 145), [earth.surface])
+  assert.deepEqual(see(-73, 42, 145), [pieced])
+})
+
+test('tiles of any detail meet without a tear, and the ground near the camera keeps every metre', () => {
+  const land = new Ground(new Mesh(grid, earth.surface.material), field, holes)
+  const camera = new PerspectiveCamera(40, 1.9)
+  const drawn = (x: number, y: number, z: number) => {
+    camera.position.set(x, y, z)
+    land.update(camera)
+    const { geometry } = land.children.find((c) => c.visible) as Mesh<BufferGeometry>
+    return geometry.index?.array.slice(0, geometry.drawRange.count) as Uint32Array
+  }
+  for (const [x, y, z] of [
+    [-73, 42, 145],
+    [200, 60, -100],
+    [0, 25, 0],
+  ]) {
+    const faces = drawn(x, y, z)
+    whole(faces)
+    assert.ok(faces.length < full.length * 0.72, `${faces.length / 3} triangles`)
+    const kept = new Set<string>()
+    for (let i = 0; i < faces.length; i += 3)
+      if (area(faces[i], faces[i + 1], faces[i + 2]) === 1)
+        kept.add([...faces.slice(i, i + 3)].sort((a, b) => a - b).join())
+    for (let i = 0; i < full.length; i += 3) {
+      const t = [full[i], full[i + 1], full[i + 2]]
+      const near = t.every((k) => {
+        const [i, j] = place(k)
+        return Math.hypot(i - width / 2 - x, heights[k] - y, j - depth / 2 - z) < STEPS[1].from
+      })
+      if (near) assert.ok(kept.has(t.sort((a, b) => a - b).join()), 'a metre near the camera is gone')
+    }
+  }
+  // It is chosen again only after the camera has travelled some way.
+  const index = (land.children.find((c) => c.visible) as Mesh<BufferGeometry>).geometry.index
+  const { version } = index as { version: number }
+  drawn(2, 25, 1)
+  assert.equal(index?.version, version)
+  drawn(20, 25, 1)
+  assert.equal(index?.version, version + 1)
+})
+
+test('each list of triangles covers the board tile by tile', () => {
+  for (const { limits } of STEPS) {
+    const { faces, starts } = cut(field, grid.attributes.normal.array, holes, limits, TILE)
+    whole(faces)
+    assert.equal(starts.length, Math.ceil(width / TILE) * Math.ceil(depth / TILE) + 1)
+    if (!limits) assert.equal(faces.length, full.length)
+  }
 })
 
 test('costly soil is drawn after whatever may hide it, on Appalachian land alone', async () => {

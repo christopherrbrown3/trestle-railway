@@ -30,6 +30,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import { contactShadows, type Field } from '../world/field.ts'
 import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/math.ts'
 import type { Kind } from '../world/types.ts'
+import { lens } from './camera-film.ts'
 import { Ground } from './distant.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
@@ -219,6 +220,14 @@ function mix3(a: number, b: number, c: number, s: number, t: number) {
 }
 
 const LUMA = 'vec3(.2126,.7152,.0722)'
+const SWELL = `
+  // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
+  // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
+  // than hashed noise on a phone.
+  float swell(vec3 p,float k){
+   return .5+.25*(sin(p.x*k+p.z*k*.55+p.y*k*.3+1.7*sin(p.z*k*.74+p.y*k*.4))+sin(p.z*k*.93-p.x*k*.36+1.3*sin(p.x*k*.61-p.y*k*.5)));
+  }`
+
 /**
  * Appalachian ground: dry tawny grass in clearings, leaf litter thickening under the trees,
  * moss in damp shade, clay lanes and coal dust by the tipple. Steep faces and cuts show
@@ -246,10 +255,13 @@ function hollowGround(maps: Maps, seed: number) {
       gravel: { value: maps.ballast },
       beds: { value: beds },
       seam: { value: seam },
+      lens,
     })
     program.vertexShader =
       `
   varying float paved; varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
+  varying vec3 waves;
+  ${SWELL}
   #ifdef LAID
    varying vec3 inset;
   #else
@@ -271,21 +283,32 @@ function hollowGround(maps: Maps, seed: number) {
     #else
      localPosition=position; gradient=normal; mask=ground; paved=pavement; litter=duff;
     #endif
+    // These waves are tens of metres long, so the points a metre apart carry them.
+    waves=vec3(swell(localPosition,.083),swell(localPosition,.031),swell(localPosition+7.3,.37));
   `,
       )
     program.fragmentShader =
       `
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
-   varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
-   uniform vec4 seam;
+   varying float paved; varying vec3 waves; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
+   uniform vec4 seam; uniform vec2 lens;
    #ifdef LAID
     varying vec3 inset;
    #endif
-   // Smooth, aperiodic undulation from a few incommensurate sines. The soil maps are projected
-   // onto the ground plane, so on a cliff they would stretch into streaks; sines cost far less
-   // than hashed noise on a phone.
-   float swell(vec3 p,float k){
-    return .5+.25*(sin(p.x*k+p.z*k*.55+p.y*k*.3+1.7*sin(p.z*k*.74+p.y*k*.4))+sin(p.z*k*.93-p.x*k*.36+1.3*sin(p.x*k*.61-p.y*k*.5)));
+   ${SWELL}
+   // Where the stone lies on each of the three ways a face can turn.
+   vec2 eastward(vec3 q){ return q.zy*vec2(.063,.077)+q.x*.008; }
+   vec2 upward(vec3 q){ return (q.xz+q.y*.18)*.085; }
+   vec2 southward(vec3 q){ return q.xy*vec2(.063,.077)+q.z*.008; }
+   // This ground covers most of the picture, so a map is read only where it shows. The lookups name
+   // their level, as a pixel cannot tell its own size inside a branch. Handing over the steps to
+   // its neighbours instead costs an M2 as much as the branch saves.
+   vec3 stonework(vec3 faces,vec3 q,float level){
+    vec3 c=vec3(0.);
+    if(faces.x>0.) c+=textureLod(stone,eastward(q),level).rgb*faces.x;
+    if(faces.y>0.) c+=textureLod(stone,upward(q),level).rgb*faces.y;
+    if(faces.z>0.) c+=textureLod(stone,southward(q),level).rgb*faces.z;
+    return c;
    }
   ` +
       program.fragmentShader
@@ -293,19 +316,37 @@ function hollowGround(maps: Maps, seed: number) {
           '#include <map_fragment>',
           `
     vec3 g=normalize(gradient);
-    vec3 wh=pow(abs(g),vec3(4.));
+    vec3 wh=g*g;
+    wh*=wh;
     wh/=max(.001,wh.x+wh.y+wh.z);
     vec3 p=localPosition;
     vec2 st=p.xz;
-    vec3 tufts=texture2D(sward,st*.215).rgb;
+    vec3 stepX=dFdx(p), stepY=dFdy(p);
+    // Metres of ground under a pixel across the line of sight, and the level that suits a map
+    // with one texel to the metre, between what is sharp along that line and what is across it.
+    float foot=min(length(stepX),length(stepY)), reach=max(length(stepX),length(stepY));
+    // The lens melts whatever is far from the focus into discs some pixels wide, as in MELT, so
+    // the ground there is worked out no finer than the disc.
+    float melt=1.+.6*lens.y*min(1.,max(0.,abs(1.-lens.x/max(.1,vViewPosition.z))-.055)*1.7);
+    float coarse=log2(melt);
+    foot*=melt; reach*=melt;
+    float level=log2(max(sqrt(foot*reach),reach*.25));
+    // The ways the ground faces enough to matter.
+    vec3 faces=max(wh-.04,0.);
+    faces/=faces.x+faces.y+faces.z;
+    vec3 tufts=texture2D(sward,st*.215,coarse).rgb;
     // The soil maps arrive as linear colour. Their square roots spread evenly about one half,
     // which makes them usable as noise.
-    vec3 scrub=sqrt(texture2D(mixedSoil,st*.084).rgb);
-    vec3 broad=sqrt(texture2D(mixedSoil,mat2(.008,.012,-.012,.008)*st).rgb);
+    vec3 scrub=sqrt(textureLod(mixedSoil,st*.084,level+5.43).rgb);
+    vec3 broad=sqrt(textureLod(mixedSoil,mat2(.008,.012,-.012,.008)*st,level+2.88).rgb);
     float grain=dot(tufts,${LUMA})/.13;
     float patchy=dot(scrub*scrub,${LUMA})/.28;
-    vec3 fine=sqrt(texture2D(mixedSoil,st*.29+.37).rgb);
-    float ragged=sqrt(texture2D(mixedSoil,st*.83+.71).g);
+    // The two finest layers melt into their average as they shrink, and then are not read at all.
+    vec3 fine=vec3(.57,.545,.324);
+    float ragged=.545;
+    float sharp=1.-smoothstep(.1,.18,foot), sharper=1.-smoothstep(.035,.065,foot);
+    if(sharp>0.) fine=mix(fine,sqrt(textureLod(mixedSoil,st*.29+.37,level+7.21).rgb),sharp);
+    if(sharper>0.) ragged=mix(ragged,sqrt(textureLod(mixedSoil,st*.83+.71,level+8.73).g),sharper);
     // Open ground on a worked hillside: dead grass and tawny broomsedge in drifts, worn through
     // to earth here and there. It greens only in damp hollows, and never into a lawn.
     float swathe=broad.r+(scrub.r-.55)*.7+(fine.r-.55)*.35;
@@ -318,11 +359,11 @@ function hollowGround(maps: Maps, seed: number) {
     // Old fields go back to the hill in patches: olive where the ground holds water, straw on the
     // dry swells, and russet where broomsedge and blackberry have come in. The patches are tens of
     // metres wide with ragged edges, so they read from above the board as well as from the line.
-    float rank=swell(p,.083)+(scrub.g-.55)*.9+(ragged-.55)*.35;
+    float rank=waves.x+(scrub.g-.55)*.9+(ragged-.55)*.35;
     float lank=.5+.42*sin(p.z*.057-p.x*.041+rank*3.1)+(scrub.r-.55)*.9+(fine.g-.55)*.4;
-    vec3 old=mix(${rgb(0x747038)},${rgb(0xa08a4a)},smoothstep(.34,.6,rank));
-    old=mix(old,${rgb(0x8a5231)},smoothstep(.62,.98,lank)*.6);
-    sod=mix(sod,old*blades,.72);
+    vec3 field=mix(${rgb(0x747038)},${rgb(0xa08a4a)},smoothstep(.34,.6,rank));
+    field=mix(field,${rgb(0x8a5231)},smoothstep(.62,.98,lank)*.6);
+    sod=mix(sod,field*blades,.72);
     // Where the modelled sward stands near the camera (src/view/undergrowth.ts), this is the
     // thatch in the shade at its foot. Farther off the blades are not drawn, and the ground takes
     // the tone they have together: their tips in the sun and all the shade between them.
@@ -363,31 +404,32 @@ function hollowGround(maps: Maps, seed: number) {
     float damp=max(1.-smoothstep(.6,3.6,p.y),shady*.7);
     soilTone=mix(soilTone,${rgb(0x4f5a32)}*(.66+.44*grain),damp*smoothstep(.42,.72,scrub.g)*.6);
 
-    vec2 tx=p.zy*vec2(.063,.077)+p.x*.008;
-    vec2 ty=(p.xz+p.y*.18)*.085;
-    vec2 tz=p.xy*vec2(.063,.077)+p.z*.008;
-    vec3 rockTex=texture2D(stone,tx).rgb*wh.x+texture2D(stone,ty).rgb*wh.y+texture2D(stone,tz).rgb*wh.z;
-    float detail=dot(rockTex,${LUMA})/.073;
     float stoneWeight=1.-smoothstep(.7,.86,g.y+(scrub.g-.55)*.42);
     #ifdef LAID
      // Close by, the grain of the stone. Litter and moss settle where the ledge shelters them,
      // toward the back of the bench and never on its lip.
-     float grit4=dot(texture2D(stone,tx*5.3).rgb*wh.x+texture2D(stone,ty*5.3).rgb*wh.y+texture2D(stone,tz*5.3).rgb*wh.z,${LUMA})/.073;
-     detail*=mix(1.,grit4,.62*near);
+     float grit4=1.12, grained=1.-smoothstep(.08,.16,foot);
+     if(grained>0.) grit4=mix(1.12,dot(stonework(faces,p*5.3,level+8.57),${LUMA})/.073,grained);
      stoneWeight=1.-smoothstep(.34,.72,vColor.g+(scrub.g-.55)*.8+(ragged-.55)*.7+(grit4-1.)*.25);
     #endif
-    // Rock costs work only where rock shows, which on a forested board is a small share of it.
+    // Rock costs work only where rock shows, which on a forested board is a small share of it. The
+    // faintest trace, spread thin over every slope, is let go.
+    stoneWeight=max(0.,(stoneWeight-.06)/.94);
     vec3 sand=soilTone;
     float bedding=log2(max(1.,fwidth(p.y)*${(1 / STRATA.step).toFixed(1)}));
     float tilt=0.,present=0.,joint=0.,block=.5,groove=0.;
-    if(stoneWeight>.001){
+    if(stoneWeight>0.){
+      float detail=dot(stonework(faces,p,level+6.16),${LUMA})/.073;
+      #ifdef LAID
+       detail*=mix(1.,grit4,.62*near);
+      #endif
       // Bedded sandstone by band height. The beds dip no more than 4 degrees and undulate a
       // little, so they are never level ruled lines.
       // A face turned along x reads its joints and stains along z, and the other way round.
       // Both are worked out and blended, so nothing jumps where the face turns.
       float side=smoothstep(.25,.75,wh.x/max(wh.x+wh.z,.001));
-      float wob=swell(p,.031);
-      float wav=swell(p+7.3,.37);
+      float wob=waves.y;
+      float wav=waves.z;
       float b=p.y+.04*p.x+(wob-.5)*.9+(wav-.5)*.14;
       float u=(b-(${STRATA.base.toFixed(1)}))/${(STRATA.step * STRATA.size).toFixed(2)};
       vec4 bed=textureLod(beds,vec2(u,.5),bedding);
@@ -418,11 +460,13 @@ function hollowGround(maps: Maps, seed: number) {
       vec2 blocks=floor(cells);
       block=mix(fract(sin(blocks.x*12.9898+id*78.23)*43758.55),fract(sin(blocks.y*12.9898+id*78.23)*43758.55),side);
       groove=mix(sign(fract(cells.x)-.5)*joints.x,sign(fract(cells.y)-.5)*joints.y,side)*present;
-      // Rust and dark seep stains run down from the partings.
-      float lod=clamp(log2(length(vViewPosition)*.2),1.,7.);
-      float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.55,b*.035),lod).g,textureLod(mixedSoil,vec2(p.z*.55,b*.035),lod).g,side));
-      float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
-      sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
+      // Rust and dark seep stains run down from the partings, and no farther than this.
+      if(bed.a<.44){
+        float lod=clamp(log2(length(vViewPosition)*.2),1.,7.);
+        float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.55,b*.035),lod).g,textureLod(mixedSoil,vec2(p.z*.55,b*.035),lod).g,side));
+        float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
+        sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
+      }
       // Recessed shale partings that pinch and swell and close up in places, some deep and
       // some tight, and the one coal seam that crops out by the tipple.
       float shale=smoothstep(.12,.88,bed.g+(wob-.5)*.5)*gap;
@@ -436,9 +480,11 @@ function hollowGround(maps: Maps, seed: number) {
       #ifndef LAID
        // Turf hangs on the shelves of a face, along some beds and not others, and thins out as the
        // face steepens.
-       float shelf=smoothstep(.32,.56,swell(vec3(p.x,id*53.,p.z),.11)+(scrub.g-.55)*.9+(ragged-.55)*.5)
-        *smoothstep(.12,.42,g.y+(fract(id*17.9)-.5)*.3);
-       sand=mix(sand,sod*(.8+.3*patchy),shelf*.85);
+       float shelf=smoothstep(.12,.42,g.y+(fract(id*17.9)-.5)*.3);
+       if(shelf>0.){
+         shelf*=smoothstep(.32,.56,swell(vec3(p.x,id*53.,p.z),.11)+(scrub.g-.55)*.9+(ragged-.55)*.5);
+         sand=mix(sand,sod*(.8+.3*patchy),shelf*.85);
+       }
       #endif
       #ifdef LAID
        // Masonry came from one good bed of the quarry, whatever the hill behind it is made of.
@@ -456,7 +502,7 @@ function hollowGround(maps: Maps, seed: number) {
     vec3 layer=mix(soilTone,sand,stoneWeight);
 
     // Grey-brown cobble bars at the water, a dark wet band at the waterline and the bed below.
-    vec3 grit=texture2D(gravel,st*.26).rgb/.068;
+    vec3 grit=texture2D(gravel,st*.26,coarse).rgb/.068;
     float bar=(1.-smoothstep(.4,2.2,p.y+tufts.g*1.2))*(1.-stoneWeight*.7);
     layer=mix(layer,grit*${rgb(0x8a8070)},bar);
     float wetness=(1.-smoothstep(.06,.42+.18*scrub.r,p.y))*smoothstep(-.6,-.15,p.y);
@@ -479,11 +525,13 @@ function hollowGround(maps: Maps, seed: number) {
     float black=smoothstep(.78,1.06,litter.y+(scrub.g-.54)*1.3+(fine.r-.56)*.9-lane*.3);
     vec3 crust=mix(${rgb(0x6c573f)},${rgb(0xa0866a)},smoothstep(.5,.63,fine.r*.5+broad.r*.5+lane*.03));
     layer=mix(layer,mix(crust,${rgb(0x352e27)},black)*(.5+.5*dot(grit,${LUMA})),dusty);
-    float hollow=sqrt(textureLod(mixedSoil,st*.031+.19,4.5).r);
-    hollow+=(fine.r-.56)*.05;
     float low=smoothstep(.3,.6,litter.y)*smoothstep(.985,.997,g.y);
-    float pool=low*smoothstep(.6,.612,hollow);
-    layer*=1.-low*(.42*smoothstep(.584,.6,hollow)+.2*pool);
+    float pool=0.;
+    if(low>0.){
+     float hollow=sqrt(textureLod(mixedSoil,st*.031+.19,4.5).r)+(fine.r-.56)*.05;
+     pool=low*smoothstep(.6,.612,hollow);
+     layer*=1.-low*(.42*smoothstep(.584,.6,hollow)+.2*pool);
+    }
     diffuseColor.rgb*=layer;
     #ifdef LAID
      // Joints and the crease under the next bed lie in shade.
@@ -512,22 +560,36 @@ function hollowGround(maps: Maps, seed: number) {
           '#include <normal_fragment_maps>',
           `
     #include <normal_fragment_maps>
-    vec3 bumpX=texture2D(stoneN,tx).rgb*2.-1.;
-    vec3 bumpY=texture2D(stoneN,ty).rgb*2.-1.;
-    vec3 bumpZ=texture2D(stoneN,tz).rgb*2.-1.;
-    vec3 roughFace=vec3(0.,bumpX.y,bumpX.x)*wh.x+vec3(bumpY.x,0.,bumpY.y)*wh.y+vec3(bumpZ.xy,0.)*wh.z;
+    // The small unevenness of plain soil goes with the blades.
+    float rough=.16*sharp+stoneWeight*.85;
+    vec3 roughFace=vec3(0.);
+    if(rough<=0.) faces=vec3(0.);
+    if(faces.x>0.){
+      vec2 bump=textureLod(stoneN,eastward(p),level+6.16).rg*2.-1.;
+      roughFace+=vec3(0.,bump.y,bump.x)*faces.x;
+    }
+    if(faces.y>0.){
+      vec2 bump=textureLod(stoneN,upward(p),level+6.16).rg*2.-1.;
+      roughFace+=vec3(bump.x,0.,bump.y)*faces.y;
+    }
+    if(faces.z>0.){
+      vec2 bump=textureLod(stoneN,southward(p),level+6.16).rg*2.-1.;
+      roughFace+=vec3(bump,0.)*faces.z;
+    }
     // Bend the face along the bedding: ledges tip up into the light, undersides tip down.
     vec3 upFace=normalize(vec3(0.,1.,0.)-g*g.y+vec3(0.,.001,0.));
     vec3 acrossFace=normalize(cross(upFace,g)+vec3(.001,0.,0.));
     vec3 relief=(upFace*(tilt*.75+(block-.5)*.18*present)+acrossFace*(groove*.45+(block-.5)*.14*present))*stoneWeight;
-    normal=normalize(normal+mat3(viewMatrix)*(roughFace*(.16+stoneWeight*.85)+relief));
+    normal=normalize(normal+mat3(viewMatrix)*(roughFace*rough+relief));
     // Turf and litter stand a few centimetres proud, which the low sun picks out. The slope is
     // read from the map a step to each side; screen derivatives would weave a pattern into it.
-    float soft=(1.-stoneWeight)*(1.-sunk);
+    // From afar the blades are smaller than the step, and lean no way at all.
+    float soft=(1.-stoneWeight)*(1.-sunk)*sharp;
     if(soft>.01){
-      vec2 pace=max(vec2(.035),fwidth(st));
-      float beside=dot(texture2D(sward,(st+vec2(pace.x,0.))*.215).rgb,${LUMA})/.13;
-      float beyond=dot(texture2D(sward,(st+vec2(0.,pace.y))*.215).rgb,${LUMA})/.13;
+      vec2 pace=max(vec2(.035),abs(stepX.xz)+abs(stepY.xz));
+      float blade=level+7.78;
+      float beside=dot(textureLod(sward,(st+vec2(pace.x,0.))*.215,blade).rgb,${LUMA})/.13;
+      float beyond=dot(textureLod(sward,(st+vec2(0.,pace.y))*.215,blade).rgb,${LUMA})/.13;
       vec2 lean=vec2(beside,beyond)-grain;
       normal=normalize(normal-mat3(viewMatrix)*vec3(lean.x,0.,lean.y)*mix(.42,.2,thatch)*soft*(1.-.35*fallen));
     }
