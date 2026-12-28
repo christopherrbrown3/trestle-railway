@@ -202,3 +202,43 @@ export function pickAt(
   }
   return small
 }
+
+/**
+ * Whether a press lands on one given object, whatever else is drawn there. Something on the
+ * board counts over its whole wire box, from the ground to its top, and `reach` pixels around it,
+ * so a tree is held by its crown as well as by its trunk.
+ */
+export function holds(
+  layout: Layout,
+  graph: RailGraph,
+  field: Field,
+  project: Project,
+  x: number,
+  y: number,
+  target: Target,
+  reach = 22,
+): boolean {
+  const own = <T extends { id: string }>(items: T[]) => items.filter((i) => i.id === target.id)
+  if (target.kind !== 'piece') {
+    const { network } = layout
+    const alone = {
+      ...layout,
+      trains: own(layout.trains),
+      network: { ...network, nodes: own(network.nodes), tracks: own(network.tracks) },
+    }
+    const only = { [`${target.kind}s`]: true }
+    return !!pickAt(alone, graph, field, project, x, y, reach, only)
+  }
+  const [piece] = own(layout.pieces)
+  if (!piece) return false
+  const ground = surfaceY(field, piece)
+  const top = ground + SCENERY[piece.kind].height * piece.scale
+  const base = footprint(piece).map((p) => project({ ...p, y: ground }))
+  const roof = footprint(piece).map((p) => project({ ...p, y: top }))
+  if (![...base, ...roof].every((p) => p.visible)) return false
+  const sides = base.map((p, i) => [p, base[(i + 1) % 4], roof[(i + 1) % 4], roof[i]])
+  return [base, roof, ...sides].some(
+    (face) =>
+      inside(x, y, face) || face.some((p, i) => segment(x, y, p, face[(i + 1) % 4]).d < reach),
+  )
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addRail } from '../src/build/rail-tools.ts'
-import { pickAt } from '../src/editor/pick.ts'
+import { holds, pickAt } from '../src/editor/pick.ts'
 import { startCircuit } from '../src/editor/presets.ts'
 import {
   changePiece,
@@ -341,4 +341,33 @@ test('screen picking prefers trains, then joints, buildings, track and small sce
   assert.equal(at(0, 10)?.kind, 'piece')
   assert.equal(at(0, 60), undefined)
   assert.ok(encodeLayout(layout))
+})
+
+test('a selected piece is held by its whole outline, and by nothing beyond a finger of it', () => {
+  const layout = emptyLayout()
+  const { tracks } = line(layout, [-100, 0], [100, 0])
+  const { graph, field } = world(layout)
+  const pine = placePiece(layout, field, graph, { kind: 'pine', x: 0, z: 10 })
+  const g = new RailGraph(layout.network)
+  // A three-quarter view at eight pixels per metre: height rises up the screen.
+  const project = (p: Point) => ({ x: 500 + p.x * 8, y: 500 + p.z * 8 - p.y * 8, visible: true })
+  const foot = project({ x: 0, y: field.at(0, 10), z: 10 })
+  const tall = SCENERY.pine.height * pine.scale * 8
+  const crown = [foot.x, foot.y - tall * 0.9] as const
+  const target = { kind: 'piece', id: pine.id } as const
+  const held = (x: number, y: number, reach: number) =>
+    holds(layout, g, field, project, x, y, target, reach)
+  const picked = pickAt(layout, g, field, project, ...crown)
+  assert.notEqual(picked?.id, pine.id, 'the crown alone does not pick the tree')
+  assert.ok(held(...crown, 0))
+  assert.ok(held(...crown, 22))
+  assert.ok(!held(foot.x + 60, foot.y, 0))
+  assert.ok(!held(foot.x + 160, foot.y, 22))
+  // A line keeps its hold where a building or a train is drawn over it.
+  const rail = project({ x: 30, y: field.at(30, 0), z: 0 })
+  const track = { kind: 'track', id: tracks[0], s: 0 } as const
+  assert.ok(holds(layout, g, field, project, rail.x, rail.y, track))
+  assert.ok(!holds(layout, g, field, project, rail.x, rail.y + 80, track))
+  const gone = { kind: 'piece', id: 'gone' } as const
+  assert.ok(!holds(layout, g, field, project, foot.x, foot.y, gone))
 })

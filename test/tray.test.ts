@@ -7,6 +7,7 @@ import { BRIDGE_STYLES } from '../src/rail/types.ts'
 import {
   bridgeStyles,
   GROUPS,
+  groupAt,
   landTheme,
   plateCount,
   plated,
@@ -128,4 +129,21 @@ test('the bridge style picker offers only ready styles', () => {
   assert.ok(bridgeStyles(false).includes('arch'))
   // Node tests see everything, as dev builds do.
   assert.deepEqual(bridgeStyles(), bridgeStyles(true))
+})
+
+test('the lit group follows the shelf from its first group to its last', () => {
+  const spans = [
+    { group: 'trees', start: 0, end: 400 },
+    { group: 'buildings', start: 420, end: 900 },
+    { group: 'details', start: 920, end: 1000 },
+  ] as const
+  const at = (offset: number) => groupAt(spans, offset, 300, 700)
+  assert.equal(at(0), 'trees')
+  assert.equal(at(400), 'buildings')
+  // Details is too short to reach the left edge, yet the end of the shelf shows it.
+  assert.equal(at(700), 'details')
+  assert.equal(at(-30), 'trees', 'a rubber-banded start stays on the first group')
+  assert.equal(at(760), 'details', 'and a rubber-banded end on the last')
+  assert.equal(groupAt(spans, 0, 1000, 0), 'trees', 'a shelf that fits starts at its start')
+  assert.equal(groupAt([], 0, 300, 0), undefined)
 })
