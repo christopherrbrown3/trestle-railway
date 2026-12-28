@@ -450,7 +450,7 @@ test('in the cuts of Laurel Gap the chase lens swings or closes in before it cli
   }
 })
 
-test('the Northern’s driver leans out to the side window, and Follow keeps the seat in a tunnel', () => {
+test('the Northern’s driver leans out to the side window, and a light engine keeps the seat in a tunnel', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
@@ -467,7 +467,8 @@ test('the Northern’s driver leans out to the side window, and Follow keeps the
   const tunnel = layout.network.tracks.find((t) => t.structure === 'tunnel')
   assert.ok(tunnel)
   train.cursor = { track: tunnel.id, s: graph.length(tunnel.id) / 2, dir: 1 }
-  // Follow looks from the seat while the train is in a tunnel.
+  // An engine without its coaches would be out of sight the whole way, so Follow takes the seat.
+  train.vehicles = train.vehicles.slice(0, 2)
   rig.set('follow', field, true)
   rig.update(0, field, graph, { train, pose, eye })
   assert.ok(rig.inCab)
@@ -591,6 +592,54 @@ test('Follow keeps the diesel in sight from its roof down to the rail', () => {
   )
   assert.equal(yard, 0, 'nothing stands before the engine above the coal yard')
 })
+
+for (const aspect of [540 / 960, 1.78])
+  test(`Follow stays outside the Hemlock tunnel and shows the train at its mouths, ${aspect.toFixed(2)}`, () => {
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    const train = structuredClone(layout.trains[0])
+    train.cursor = { track: 'ridgeway', s: 5, dir: 1 }
+    train.throttle = 0.5
+    const rig = new Cameras()
+    rig.camera.aspect = aspect
+    rig.reset(field, true)
+    const prior = v()
+    let under = 0,
+      blind = 0,
+      longest = 0
+    for (let i = 0; train.cursor.track !== 'north-bench' || train.cursor.s < 40; i++) {
+      assert.ok(i < 60 * 30, 'the train gets through')
+      if (i) stepTrains(graph, [train], 1 / 30)
+      const poses = trainPoses(graph, train)
+      rig.update(i ? 1 / 30 : 0, field, graph, { train, pose: poses[0], eye: v() })
+      assert.ok(!rig.inCab, 'the lens stays outside')
+      const { camera } = rig
+      const lens = camera.position
+      // The flight over the ridge peaks near 65 m a second.
+      if (i) assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump of ${lens.distanceTo(prior)} m`)
+      prior.copy(lens)
+      assert.ok(lens.y > field.at(lens.x, lens.z) + 1.5, 'the lens is out of the ground')
+      if (graph.span(train.cursor.track).track.structure !== 'tunnel') continue
+      under++
+      const { sight } = rig as unknown as { sight: Sight }
+      const seen = poses.some((pose) =>
+        [-0.4, 0, 0.4].some((share) => {
+          const mark = asV(pose.position)
+            .addScaledVector(asV(pose.tangent), share * STOCK[pose.vehicle].length)
+            .addScaledVector(Y, 2.2)
+          if (field.at(mark.x, mark.z) > mark.y) return false
+          const at = mark.clone().project(camera)
+          const framed = Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1
+          return framed && !sight.hides(mark, lens)
+        }),
+      )
+      blind = seen ? 0 : blind + 1
+      longest = Math.max(longest, blind)
+    }
+    assert.ok(under > 300, `only ${under} frames in the tunnel`)
+    assert.ok(longest / 30 < 6, `no train in the picture for ${longest / 30} s`)
+  })
 
 test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
   const layout = laurelgap()
