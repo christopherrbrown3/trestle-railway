@@ -80,26 +80,30 @@ class Yard:
             grain = reach.index(max(reach))/2
         near = self.level == 0
         n = max(1, round(long/step)) if near else 1
+        spots = [i/n for i in range(n+1)]
+        if self.level == 1 and light and light is not lying and long > 2:
+            # Shade that gathers at the ends must not darken the whole of a coarse timber.
+            n, spots = 3, [0, .12, .88, 1]
         checks = checks if near else 0
         # Where each check opens: the face, how far across it, its two ends and its depth.
         cuts = []
         for f in r.sample(range(4), checks):
             start = r.choice((0, r.uniform(.1, .35)))
             cuts.append((f, r.uniform(-.22, .22), start, r.uniform(.55, .8) if start == 0 else 1.01,
-                         min(w, h)*r.uniform(.08, .16)))
+                         min(w, h)*r.uniform(.12, .22)))
         chips = [[r.uniform(.5, 1.5) if near else 1 for _ in range(4)] for _ in range(n+1)]
         lean = [r.uniform(-.0035, .0035) if near and 0 < i < n else 0 for i in range(n+1)]
         rings, tones = [], []
         for i in range(n+1):
-            t = i/n
+            t = spots[i]
             middle = a.lerp(b, t)+side*lean[i]+up*lean[i]*.7
             ring, tone = [], []
             hw, hh = w/2, h/2
             # Right, top, left, bottom, each seen from outside with its first corner first.
             for f, (out, across, d, half) in enumerate(((side, up, hw, hh), (up, -side, hh, hw),
                                                        (-side, -up, hw, hh), (-up, side, hh, hw))):
-                c0 = min(.03, min(w, h)*.11)*wane*chips[i][f]
-                c1 = min(.03, min(w, h)*.11)*wane*chips[i][(f+1) % 4]
+                c0 = min(.034, min(w, h)*.12)*wane*chips[i][f]
+                c1 = min(.034, min(w, h)*.12)*wane*chips[i][(f+1) % 4]
                 if self.level == 2:
                     ring.append(middle+out*d-across*half)
                     tone.append((f, 1, 0))
@@ -112,7 +116,7 @@ class Yard:
                     open_ = smooth(t0-.02, t0+.12, t) if t0 else 1
                     open_ *= smooth(t1, t1-.3, t)
                     s = at*2*half
-                    gap = .001+.006*open_
+                    gap = .002+.009*open_
                     ring += [middle+out*d+across*(s-gap), middle+out*(d-deep*open_)+across*s,
                              middle+out*d+across*(s+gap)]
                     tone += [(f, 1, 0), (f, 1-.82*open_, 0), (f, 1, 0)]
@@ -124,7 +128,8 @@ class Yard:
 
         def tint(i, j):
             f, deep, worn = tones[i][j]
-            return (clamp(shade(i/n, f)*deep), clamp(pale+worn), code, grain)
+            t = spots[i] if self.level < 2 else .3
+            return (clamp(shade(t, f)*deep), clamp(pale+worn), code, grain)
         self.loft(rings, tint)
 
     def lathe(self, spots, n, frame, tint, closed=(True, True)):
@@ -190,11 +195,13 @@ def stake(y):
 def bolt(y):
     """A cast ogee washer under a square nut, standing out along Z of the game."""
     out = Matrix(((0, 0, 1), (-1, 0, 0), (0, -1, 0))).to_4x4()
-    n = y.lod(14, 8)
+    n = y.lod(14, 6)
     iron = lambda pale: (1, pale, IRON, 0)
     profile = y.lod([(-.01, .062), (.007, .062), (.013, .052), (.017, .036), (.024, .032)], [(-.01, .06), (.02, .036)])
     y.lathe(profile, n, out, lambda i, j: (.55+.45*(i > 0), .35+.1*i, IRON, 0), (False, True))
     turn = Matrix.Rotation(.3, 4, "Z")
+    if y.level:
+        return
     y.stick(Vector((0, -.02, 0)), Vector((0, -.05, 0)), turn @ Z, .056, .056, None, .62, IRON, .7, 0)
     if y.level == 0:
         y.lathe([(.045, .014), (.066, .014), (.07, .01)], 8, out, iron(.75), (False, True))
@@ -299,12 +306,12 @@ def bumper(y):
 
 # Each model with how many levels it has and the most triangles each may take.
 MODELS = {
-    "Post": (post, (420, 48, 14)),
+    "Post": (post, (420, 72, 14)),
     "Cap": (cap, (520, 48, 14)),
     "Brace": (brace, (260, 48, 14)),
     "Girt": (girt, (260, 48, 14)),
-    "Stake": (stake, (260, 90, 14)),
-    "Bolt": (bolt, (260, 80)),
+    "Stake": (stake, (260, 110, 14)),
+    "Bolt": (bolt, (260, 24)),
     "Barrel": (barrel, (2200, 760, 60)),
     "Bumper": (bumper, (4200, 900, 260)),
 }

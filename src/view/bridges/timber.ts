@@ -25,8 +25,8 @@ const step = 4.6
 const seat = -1.25
 const post = 0.34
 const plank = 0.076
-const creosote = new Color(0x5a4b3d)
-const bleached = new Color(0x81745f)
+const creosote = new Color(0x74614d)
+const bleached = new Color(0x8c7e68)
 const offset = (p: Vector3, axis: Vector3, d: number) => p.clone().addScaledVector(axis, d)
 const along = (t: Frame) => v().crossVectors(Y, t.side)
 
@@ -285,10 +285,10 @@ function bent(kit: Kit, t: Frame) {
   // carry the excess on the foundations rather than stretching the timber frame.
   const height = t.origin.y - max(0, field.at(t.origin.x, t.origin.z))
   const wide = (d: number) => outer(d) + 0.6
-  const terrain = (d: number) =>
+  const terrain = (d: number, spread = 1) =>
     [-1, -0.5, 0, 0.5, 1].flatMap((s) =>
       sides.map((a) => {
-        const q = offset(point(s * wide(d), d), x, a * WALL.deep)
+        const q = offset(point(s * wide(d) * spread, d), x, a * WALL.deep * spread)
         return field.at(q.x, q.z)
       }),
     )
@@ -300,7 +300,13 @@ function bent(kit: Kit, t: Frame) {
     else hi = mid
   }
   const depth = lo < 1.05 ? 0.32 : lo
-  footing(kit, point(0, depth - 0.01), t, wide(depth), min(...terrain(depth)) - 0.3)
+  footing(
+    kit,
+    point(0, depth - 0.01),
+    t,
+    wide(depth),
+    min(...terrain(depth), ...terrain(depth, 1.4)) - 0.3,
+  )
   if (depth <= 0.32) return
   if (depth > 2.3) parts.stick('Girt', leg(1, 1.69), point(toe + 1.28, 0.23), x)
   cross(depth - 0.165, outer(depth) + 0.35, 0.33)
@@ -347,7 +353,7 @@ function bent(kit: Kit, t: Frame) {
           const p = start.clone().lerp(end, (outer(low) - s) / (outer(low) + outer(high)))
           const turn = basis(right, Y, out)
           turn.multiply(new Quaternion().setFromAxisAngle(v(0, 0, 1), kit.main.rng() * 6.28))
-          parts.put('trestle', 'Bolt', offset(p, out, plank / 2), turn, v(1, 1, 1), 55)
+          parts.put('trestle', 'Bolt', offset(p, out, plank / 2), turn, v(1, 1, 1), 40)
         }
       }
     }

@@ -3,7 +3,8 @@
 `Abutment` carries the bearings of a girder on a seat between two parapets that hold the bank back
 beside the deck. Wing walls spread from its corners and step down with the slope. `Lift` goes on
 below it, three metres at a time, until the ground covers its foot. `Footing` is one course of the
-dwarf wall under a timber bent. The sizes match src/view/bridges/steel.ts.
+dwarf wall under a timber bent. The plan and the steps
+of the wings match src/world/abutment.ts.
 
 It looks out over the bridge along -Y. The middle of the bearings is the origin, at rail top. The
 vertex colours mean what they mean in portal.py.
@@ -91,7 +92,9 @@ def wing(m, r, side, z0, z1, tops=None):
     # Courses run through the whole wall up to its lowest step, and each one above stops at a step.
     low = levels[-1]
     rows = [(long, c) for c in courses(z0, low, .6, r)]
-    rows += [(cuts[k+1], (levels[k+1], levels[k])) for k in range(len(levels)-2, -1, -1)]
+    for k in range(len(levels)-2, -1, -1):
+        middle = (levels[k+1]+levels[k])/2
+        rows += [(cuts[k+1], (levels[k+1], middle)), (cuts[k+1], (middle, levels[k]))]
     for i, (q, (lo, hi)) in enumerate(rows):
         start, end = turn([at(0), at(q)])
         def course(lo=lo, hi=hi, q=q, i=i):
@@ -144,7 +147,7 @@ def seat(m, r):
             m.turned(lambda: m.block(a, b, -wide, OUTER-INNER+wide, TOP, TOP+.2+lift, r, .02, 0, True, (i == 0, i == 0 or b >= BACK-.01)),
                      facing(side*OUTER, 0, (0, 1)) if side > 0 else
                      Matrix(((0, 1, 0, -OUTER), (-1, 0, 0, a+b), (0, 0, 1, 0), (0, 0, 0, 1))))
-        wing(m, r, side, BASE, None, [SEAT-.62-.66*k for k in range(STEPS)])
+        wing(m, r, side, BASE, None, [-1.-.9*k for k in range(STEPS)])
 
 
 def lift(m, r):

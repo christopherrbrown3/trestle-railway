@@ -74,8 +74,8 @@ export const STEEP = 1.05
 const PROUD = 2.1
 /** The share of `Field.site` that a building's own plot has, with less than a metre round its walls. */
 const PLOT = 0.9
-/** From the middle of a steel bridge's abutment to its corners, and a hand's breadth more. */
-const ABUTMENT = 2.6
+/** What a ledge leaves free beside the masonry and timber of a bridge, in metres. */
+const ABUTMENT = 0.6
 /** A block lies no wider than this, so a cell finds all of its own by looking this far past its edge. */
 const SPAN = 4
 /** The most air a block may show under its front, and how far in from the face that is judged. */
@@ -317,9 +317,9 @@ export class Bedrock {
         free =
           this.ways.gap(x - nx * back, y - low, z - nz * back, y - low + height, true) >
           field.profile.clear + 1.15 + width * 0.42
-      // An abutment stands in a notch of its own.
+      // An abutment or a trestle stands in a notch of its own.
       for (const back of [-push, 0, depth - push])
-        for (const along of [-0.5, 0, 0.5]) {
+        for (const along of [-0.5, -0.25, 0, 0.25, 0.5]) {
           const px = x - nx * back + nz * along * width,
             pz = z - nz * back - nx * along * width
           free &&= this.ways.built(px, y, pz) > ABUTMENT

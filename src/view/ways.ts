@@ -1,8 +1,9 @@
 import type { Vector3 } from 'three'
+import { bearingAt, clearOf } from '../world/abutment.ts'
 import type { Alignment, Field } from '../world/field.ts'
-import { hypot, min } from '../world/math.ts'
+import { hypot, max, min } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
-import { at } from './parts.ts'
+import type { Frame } from './parts.ts'
 
 type Way = { x: number; y: number; z: number; ahead: Vector3; bored: boolean }
 
@@ -20,28 +21,23 @@ const keyOf = (i: number, j: number) => (i + 4096) * 8192 + j + 4096
 
 export class Ways {
   private readonly cells = new Map<number, Way[]>()
-  /**
-   * Where the masonry stands under each end of a steel bridge: its middle, and its parapets and
-   * wings, which are thinner. So `less` counts them that much further off.
-   */
-  private readonly abutments: { p: Vector3; less: number }[] = []
+  /** The abutments of steel bridges, each looking out along its bridge. */
+  private readonly abutments: Frame[] = []
+  /** The middle of every timber trestle, metre by metre, and half its width. */
+  private readonly trestles: Vector3[] = []
+  private readonly deck: number
   private readonly tall: number
   constructor(field: Field, graph: Alignment) {
     this.tall = field.profile.clearHeight + 1
+    this.deck = field.profile.ballastToe + 1.75
     for (const track of field.layout.network.tracks) {
       const { sample, length } = roadbed(graph, track)
       if (track.structure === 'bridge' && track.style === 'steel') {
-        const inset = min(2.45, length * 0.18)
-        for (const t of [sample(inset), sample(length - inset, -1)])
-          for (const [side, out, less] of [
-            [0, 0, 0],
-            [-2.6, -2, 1.6],
-            [2.6, -2, 1.6],
-            [-4.8, 0.3, 1.6],
-            [4.8, 0.3, 1.6],
-          ])
-            this.abutments.push({ p: at(t, side, 0, out), less })
+        const inset = bearingAt(length)
+        this.abutments.push(sample(inset), sample(length - inset, -1))
       }
+      if (track.structure === 'bridge' && track.style === 'timber')
+        for (let i = 0; i <= length; i++) this.trestles.push(sample(i).origin)
       const n = Math.ceil(length)
       for (let i = 0; i <= n; i++) {
         const { origin, ahead } = sample((i / n) * length)
@@ -70,11 +66,21 @@ export class Ways {
         }
     return least <= FAR ? least : 1000
   }
-  /** Metres across from the middle of the nearest abutment that stands as low as `y`. */
+  /**
+   * Metres across from the nearest masonry of a steel bridge or timber of a trestle that stands as
+   * low as `y`, and 0 within it.
+   */
   built(x: number, y: number, z: number) {
     let least = 1000
-    for (const { p, less } of this.abutments)
-      if (y < p.y) least = min(least, hypot(p.x - x, p.z - z) + less)
+    for (const { origin: p, side, ahead } of this.abutments) {
+      if (y >= p.y) continue
+      const dx = x - p.x,
+        dz = z - p.z
+      if (hypot(dx, dz) < 20)
+        least = min(least, clearOf(dx * side.x + dz * side.z, dx * ahead.x + dz * ahead.z))
+    }
+    for (const p of this.trestles)
+      if (y < p.y) least = min(least, max(0, hypot(p.x - x, p.z - z) - this.deck))
     return least
   }
   /**

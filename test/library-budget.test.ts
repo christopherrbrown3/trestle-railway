@@ -239,7 +239,7 @@ function vertices(root: Object3D) {
 
 // The timbers and footings of a trestle are modelled in Blender. The spans only list where they go.
 const kits = { trestle: await kitOf('trestle'), abutment: await kitOf('abutment') }
-const TIMBER_NEAR = [22, 75]
+const TIMBER_NEAR = [15, 65]
 const partsOf = (root: Object3D) => root.userData.parts as Parts
 const modelOf = (kit: Kit, { model }: Piece) => {
   const found = kit.models.find((m) => m.name === model)
@@ -372,21 +372,61 @@ function drawn(height: number, eye = v(0, 5 + height + 2, 12)) {
   return total / guide.length
 }
 
-test('all the timber bridge a board may hold draws no more than its arches would', () => {
-  // Parts are fine only within 75 m of the camera, so the cost is so much a metre seen from afar,
-  // and a fixed sum on top for the bays close by.
-  const { root: stone, guide } = crossing('arch', 12)
-  const arch = vertices(stone) / guide.length
-  const far = drawn(12, v(0, 17, 500))
-  const close = (drawn(12) - far) * guide.length
-  assert.ok(far < arch, `${far} vertices a metre against ${arch}`)
-  assert.ok(close < 140_000, `${close} vertices close by`)
-  const { track } = RENDER_BUDGET
-  assert.ok((track / BRIDGE_COST.timber) * far + close < (track / BRIDGE_COST.arch) * arch)
+/** Vertices a metre seen from afar, and all that the bays close by add, at each height. */
+const TIMBER_TABLE = [
+  ['190.12', 52770],
+  ['221.72', 61332],
+  ['300.54', 85508],
+  ['326.60', 83491],
+]
+
+test('timber weight follows what a board full of trestle draws at 8, 12, 18 and 25 m', () => {
+  // Parts are fine only within 65 m of the camera. So a trestle costs so much a metre seen from
+  // afar, and a fixed sum on top for the bays close by, however long it is.
+  const arch = vertices(crossing('arch', 12).root) / crossing('arch', 12).guide.length
+  const most = RENDER_BUDGET.track / BRIDGE_COST.timber
+  const rows = [8, 12, 18, 25].map((height) => {
+    const { length } = crossing('timber', height).guide
+    const far = drawn(height, v(0, height + 5, 500))
+    const close = (drawn(height) - far) * length
+    return { far, close, metre: far + close / most }
+  })
+  assert.deepEqual(
+    rows.map(({ far, close }) => [far.toFixed(2), Math.round(close)]),
+    TIMBER_TABLE,
+  )
+  // A layout does not say how tall a trestle stands, so its weight is the mean of the four.
+  const mean = rows.reduce((n, { metre }) => n + metre / rows.length, 0)
+  assert.equal(BRIDGE_COST.timber, Math.ceil((BRIDGE_COST.arch * mean) / arch))
+  // The tallest and longest trestle draws no more a metre than the timber once built in code.
+  for (const { metre } of rows) assert.ok(metre < 527.1, `${metre} vertices a metre`)
   const { root } = crossing('timber', 12)
   const bolts = partsOf(root).trestle.filter((p) => p.model === 'Bolt')
   assert.ok(bolts.length > 45 * 8)
   for (const bolt of bolts) assert.ok(bolt.reach <= 60, 'only nearby bays draw the hardware')
+})
+
+test('every footing goes down into the ground at each of its corners', () => {
+  for (const curve of [false, true])
+    for (const height of [8, 12, 18, 25]) {
+      const { root, field } = crossing('timber', height, 'standard', curve)
+      const stacks = new Map<string, Piece[]>()
+      for (const p of partsOf(root).abutment) {
+        if (p.model !== 'Footing') continue
+        const key = `${p.at.x.toFixed(2)},${p.at.z.toFixed(2)}`
+        stacks.set(key, [...(stacks.get(key) ?? []), p])
+      }
+      assert.ok(stacks.size >= 45)
+      for (const stack of stacks.values()) {
+        const [lowest] = stack.sort((a, b) => a.at.y - b.at.y)
+        const foot = lowest.at.y - 0.52 * lowest.scale.y
+        for (const x of [-3.2, 0, 3.2])
+          for (const z of [-0.55, 0.55]) {
+            const q = v(x, 0, z).multiply(lowest.scale).applyQuaternion(lowest.turn).add(lowest.at)
+            assert.ok(foot < field.at(q.x, q.z), `${height} m: ${foot} at ${q.x}, ${q.z}`)
+          }
+      }
+    }
 })
 
 test('timber bents have four posts at 4.6 m intervals and stack above 12 m', () => {

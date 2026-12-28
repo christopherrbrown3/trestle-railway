@@ -138,7 +138,7 @@ class Table {
       const ground = appalachian ? this.earth.surface.material : undefined
       const built = structures(this.field, this.graph, maps, ground)
       this.earth.group.add(built)
-      this.bridgework = fitParts(built, maps, this.earth.laid)
+      this.bridgework = fitParts(built, maps)
       // `load` reports a failure. A table dropped before then must not.
       this.bridgework.ready.catch(() => {})
       if (appalachian) this.dressing = new Dressing(this.field, this.graph, this.earth, built, maps)
@@ -374,7 +374,7 @@ export class Railway {
       this.scene.add(candidate.root)
       // The sky, its sun path and the light it reflects follow the layout's land.
       this.sky.setLand(layout.land, candidate.field)
-      this.sky.sun.shadow.camera.layers[layout.land === 'appalachian' ? 'enable' : 'disable'](SHADOWS)
+      this.sky.sun.shadow.camera.layers.enable(SHADOWS)
       if (layout.land === 'appalachian') {
         this.lamps ??= new Lamplight()
         const { village } = candidate

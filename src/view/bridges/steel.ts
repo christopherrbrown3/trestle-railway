@@ -1,5 +1,6 @@
 import { Color, DoubleSide, Float32BufferAttribute, Group, LOD, Mesh, type Vector3 } from 'three'
 import { EPS } from '../../rail/geometry.ts'
+import { bearingAt, frontAt } from '../../world/abutment.ts'
 import type { Field } from '../../world/field.ts'
 import { clamp, max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
@@ -576,15 +577,7 @@ function tower(kit: Kit, a: Frame, b: Frame) {
 
 /** How deep the modelled abutment goes, how much each lift adds, and where it meets the ground. */
 const ABUTMENT = { base: 6.3, lift: 3 }
-const FEET = [
-  [-3.8, 1.2],
-  [0, 1.2],
-  [3.8, 1.2],
-  [-5.6, 0.2],
-  [5.6, 0.2],
-  [-7.3, -1.5],
-  [7.3, -1.5],
-]
+const FEET = [-7.3, -5.6, -3.8, 0, 3.8, 5.6, 7.3].map((side) => [side, frontAt(side) + 0.3])
 /** Sandstone under the end of a bridge, looking out along it, with as many lifts as the bank asks. */
 function abutment(parts: Parts, t: Frame, field: Field) {
   const x = along(t)
@@ -629,7 +622,7 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
     kit.close = new Plates()
   }
   for (const guide of guides) {
-    const inset = min(2.45, guide.length * 0.18)
+    const inset = bearingAt(guide.length)
     let previousTower = false,
       start = 0
     for (const span of spans(guide, field)) {

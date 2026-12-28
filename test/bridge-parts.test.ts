@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Group, InstancedMesh, MeshStandardMaterial, type Object3D, Texture } from 'three'
+import {
+  type Group,
+  InstancedMesh,
+  type Mesh,
+  MeshStandardMaterial,
+  type Object3D,
+  PerspectiveCamera,
+  Texture,
+} from 'three'
 import { RailGraph } from '../src/rail/index.ts'
-import type { Parts } from '../src/view/bridges/kit.ts'
+import { Bedrock } from '../src/view/bedrock.ts'
+import { type Parts, type Piece, set, shades } from '../src/view/bridges/kit.ts'
 import { roadbed, structures } from '../src/view/engineering.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { v } from '../src/view/parts.ts'
+import { cellsOf, type Kit } from '../src/view/scatter.ts'
+import { SHADOWS } from '../src/view/silhouettes.ts'
+import { Ways } from '../src/view/ways.ts'
+import { frontAt, topAt } from '../src/world/abutment.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
+import { kitOf } from './fixtures/kits.ts'
 
 // What the spans of a layout ask of the parts modelled in Blender (src/view/bridges/kit.ts).
 
@@ -94,4 +108,87 @@ test('footings that stand in a river leave their outline for its foam, and are n
   assert.ok(blocks instanceof InstancedMesh)
   assert.equal(blocks.count, wet.length)
   assert.equal(blocks.visible, false)
+})
+
+/** The corners of the farthest level of every part that shows from anywhere. */
+const farthest = (kit: Kit, pieces: readonly Piece[]) =>
+  pieces
+    .filter((p) => p.reach === Infinity)
+    .reduce((n, p) => n + (kit.models.find((m) => m.name === p.model)?.levels.at(-1)?.count ?? 0), 0)
+
+test('timber and stone show from as far as any view stands back, on Economy and upright phones', async () => {
+  const { parts } = build(laurelgap())
+  for (const name of ['trestle', 'abutment'] as const) {
+    const pieces = parts[name]
+    const kit = await kitOf(name)
+    const scatter = set(name, kit, pieces, new MeshStandardMaterial(), [15, 65])
+    const lasting = farthest(kit, pieces)
+    assert.ok(lasting > 500)
+    for (const [away, aspect, fov, detail] of [
+      [639, 1.6, 46, 1],
+      [639, 1.6, 46, 0.6],
+      [1300, 0.5, 46, 1],
+      [1300, 0.46, 46, 0.6],
+    ]) {
+      const camera = new PerspectiveCamera(fov, aspect, 1, 5000)
+      camera.position.set(0, away * 0.6, away * 0.8)
+      camera.lookAt(0, 0, 0)
+      camera.updateMatrixWorld()
+      scatter.detail = detail
+      scatter.update(camera)
+      let shown = 0
+      for (const o of scatter.children)
+        if (o instanceof InstancedMesh && o.visible) shown += o.count * o.geometry.drawRange.count
+      assert.equal(shown, lasting, `${name} from ${away} m at detail ${detail}`)
+    }
+  }
+})
+
+test('a set casts one still shadow of its farthest level and draws none of it', async () => {
+  const { parts } = build(laurelgap())
+  const kit = await kitOf('trestle')
+  const group = shades('shadow', kit, parts.trestle)
+  let corners = 0
+  for (const mesh of group.children as Mesh[]) {
+    assert.ok(mesh.castShadow)
+    assert.equal(mesh.layers.mask, 1 << SHADOWS)
+    corners += mesh.geometry.index?.count ?? 0
+  }
+  assert.equal(corners, farthest(kit, parts.trestle))
+  assert.ok(corners / 3 < 10_000, `${corners / 3} triangles`)
+  assert.ok(group.children.length <= 4, 'a draw for each cell')
+})
+
+test('neither the bank nor a ledge runs over the masonry of an abutment', () => {
+  const layout = laurelgap()
+  const { parts, field, graph } = build(layout)
+  const heads = parts.abutment.filter((p) => p.model === 'Abutment')
+  const spot = ({ at, turn }: Piece, side: number, out: number) =>
+    v(side, 0, out).applyQuaternion(turn).add(at)
+  for (const head of heads)
+    for (let side = -7; side <= 7; side += 0.5) {
+      const behind = spot(head, side, frontAt(side) - 1.3)
+      if (Math.abs(side) > 3.9)
+        assert.ok(
+          field.at(behind.x, behind.z) < head.at.y + topAt(side) + 0.26,
+          `the bank stands over the wing at ${side}`,
+        )
+      const ahead = spot(head, side, frontAt(side) + 0.6)
+      assert.ok(
+        field.at(ahead.x, ahead.z) < head.at.y + topAt(side) - 2,
+        `the bank hides the wall at ${side}`,
+      )
+    }
+  const ways = new Ways(field, graph)
+  const rock = new Bedrock(field, ways)
+  for (const [x, z] of cellsOf(layout.width, layout.depth, 16))
+    for (const b of rock.blocks(x, z, 16))
+      for (const along of [-0.5, -0.25, 0, 0.25, 0.5])
+        for (const back of [0, 0.5, 1]) {
+          const c = Math.cos(b.yaw),
+            s = Math.sin(b.yaw)
+          const px = b.x + c * along * b.width - s * back * b.depth,
+            pz = b.z - s * along * b.width - c * back * b.depth
+          assert.ok(ways.built(px, b.y, pz) > 0.1, `a ledge in a bridge at ${px}, ${pz}`)
+        }
 })
