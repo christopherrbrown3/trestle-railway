@@ -169,7 +169,7 @@ const DEPTH = `
 export const lens = { value: new Vector2(40, 0) }
 
 /** How far apart the looks into a disc lie, as a share of its radius. */
-const GAP = 0.55
+const GAP = 0.45
 
 /**
  * What lies out of focus, at half the size of the picture. A lens spreads each point into a disc.
