@@ -6,6 +6,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
+  Object3D,
   OrthographicCamera,
   PCFShadowMap,
   type PerspectiveCamera,
@@ -308,6 +309,8 @@ export class Film {
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
   private page: Mesh<PlaneGeometry, ShaderMaterial>
+  /** The scene whose lights three.js has counted. */
+  private counted?: Scene
   /** The same print with a valley's air in it, by day and with the lamps lit. */
   private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
   /** A brisk picture's print, at the size of the scene, and the pass that enlarges it. */
@@ -539,6 +542,12 @@ export class Film {
   }
   draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
     const r = this.renderer
+    if (this.counted !== scene) {
+      // three.js draws a new scene's shadows before it counts the lights, and would keep the programs
+      // it made for no lights beside the right ones for good. This counts them and compiles nothing.
+      r.compile(new Object3D(), camera, scene)
+      this.counted = scene
+    }
     r.info.reset()
     // Only a print with air looks at smaller copies of the picture.
     if (this.target && this.copied !== !!this.air) {

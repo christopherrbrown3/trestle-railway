@@ -426,6 +426,20 @@ test('an Appalachian board opens at golden hour under its own sky, and Lichtense
   errors,
 }) => {
   await expect(page.locator('#loading')).toBeHidden()
+  // The first picture leaves no shadow programs behind that were made before its lights were counted.
+  await frames(page, 4)
+  const shadows = await page.evaluate(() => {
+    const { film } = window.trestle.game as unknown as {
+      film: { renderer: { info: { programs: { type: string; cacheKey: string }[] } } }
+    }
+    return film.renderer.info.programs
+      .filter(({ type }) => type === 'MeshDepthMaterial')
+      .map(({ cacheKey }) => cacheKey.split(','))
+  })
+  expect(shadows.length).toBeGreaterThan(0)
+  // Places 34 to 46 of a key count the lights and their shadows.
+  const apart = (key: string[]) => key.filter((_, i) => i < 34 || i > 46).join()
+  expect(new Set(shadows.map(apart)).size, 'each is made once').toBe(shadows.length)
   const alpine = await look(page)
   expect(alpine).toMatchObject({ land: 'alpine', time: 0.15, ridges: false, environment: 'alps' })
 
