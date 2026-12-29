@@ -250,10 +250,12 @@ async function probe() {
       const drawn = (query) =>
         [...document.querySelectorAll(query)].filter((e) => e.getBoundingClientRect().width > 0)
           .length
-      check(drawn(`${cards} svg.plan`) === 3, 'three plans while route photographs wait')
+      // Laurel Gap adds one plan and one photograph wherever the gallery lists it.
+      const extra = $('[data-choice=builtin][data-id=laurelgap]') ? 1 : 0
+      check(drawn(`${cards} svg.plan`) === 3 + extra, 'plans while route photographs wait')
       await send('photos', '')
       await until(() => drawn(`${cards} svg.plan`) === 1, 'route photographs')
-      check(drawn(`${cards} img`) === 2, 'both route photographs replaced their plans')
+      check(drawn(`${cards} img`) === 2 + extra, 'route photographs replaced their plans')
       await press('[data-choice=blank]')
       await control('ed-preset-passing')
       await control('ed-undo')
