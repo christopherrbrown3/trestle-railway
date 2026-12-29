@@ -20,7 +20,7 @@ await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready])
 const EXT = 'EXT_meshopt_compression'
 const KHR = 'KHR_meshopt_compression'
 
-function read(glb) {
+export function readGlb(glb) {
   const bytes = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength)
   assert.equal(bytes.toString('latin1', 0, 4), 'glTF')
   const length = bytes.readUInt32LE(12)
@@ -99,7 +99,7 @@ const omit = (item, field, value) => {
 
 /** The same model in fewer bytes. */
 export function squeeze(glb) {
-  const { json, bin } = read(glb)
+  const { json, bin } = readGlb(glb)
   const maps = new Set(
     (json.images ?? []).filter((i) => i.mimeType === 'image/ktx2').map((i) => i.bufferView),
   )
@@ -141,6 +141,12 @@ export function squeeze(glb) {
   }
   for (const mesh of json.meshes) for (const primitive of mesh.primitives) omit(primitive, 'mode', 4)
 
+  return writeGlb(json, parts)
+}
+
+/** A JSON document and its four-byte aligned binary chunks. */
+export function writeGlb(json, parts) {
+  const end = json.buffers[0].byteLength
   const text = Buffer.from(JSON.stringify(json))
   const pad = Buffer.alloc(-text.length & 3, ' ')
   const head = Buffer.alloc(20)

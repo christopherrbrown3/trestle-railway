@@ -1,18 +1,18 @@
 import { CompressedTexture, Mesh, Texture, type WebGLRenderer } from 'three'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-// One GLTF loader for the whole app, stock and scenery alike (plan 2.7.5). Today's GLBs parse
-// as they always have. A packed file, with meshopt geometry or KTX2 maps, first brings in the
-// decoders: a separate script, fetched from the site's own origin the first time a layout
-// shows one, so a layout of today's trains never downloads or compiles them.
+// Every train uses meshopt, so start compiling it alongside the renderer. Only a file
+// that actually carries Basis maps should bring in the texture loader and its workers.
 
 /** The extensions whose data needs a decoder before three can read it. */
-const PACKED = ['EXT_meshopt_compression', 'KHR_meshopt_compression', 'KHR_texture_basisu']
+const BASIS = 'KHR_texture_basisu'
+const PACKED = ['EXT_meshopt_compression', 'KHR_meshopt_compression', BASIS]
 const GLB_MAGIC = 0x46546c67
 const JSON_CHUNK = 0x4e4f534a
 
 /** Whether a glTF file uses meshopt compression or KTX2 maps, read from its JSON alone. */
-export function packed(data: ArrayBuffer | string): boolean {
+export function packed(data: ArrayBuffer | string, extensions = PACKED): boolean {
   let text = typeof data === 'string' ? data : ''
   if (typeof data !== 'string') {
     const view = new DataView(data)
@@ -25,7 +25,7 @@ export function packed(data: ArrayBuffer | string): boolean {
   }
   try {
     const used: unknown = JSON.parse(text).extensionsUsed
-    return Array.isArray(used) && used.some((name) => PACKED.includes(name))
+    return Array.isArray(used) && used.some((name) => extensions.includes(name))
   } catch {
     return false
   }
@@ -48,12 +48,10 @@ export function useRenderer(next: WebGLRenderer) {
 
 let decoders: Promise<void> | undefined
 
-/** Attach the meshopt decoder and the KTX2 loader to this loader, once. */
+/** Attach the KTX2 loader once, when the first Basis map arrives. */
 function attach(loader: GLTFLoader) {
-  decoders ??= Promise.all([import('./decoders.ts'), ready]).then(async ([module]) => {
-    const { meshopt, ktx2 } = await module.decoders(renderer as WebGLRenderer)
-    loader.setMeshoptDecoder(meshopt)
-    loader.setKTX2Loader(ktx2)
+  decoders ??= Promise.all([import('./decoders.ts'), ready]).then(([module]) => {
+    loader.setKTX2Loader(module.textureLoader(renderer as WebGLRenderer))
   })
   // A failed start, such as a missing decoder file, is tried again by the next packed file.
   decoders.catch(() => {
@@ -116,7 +114,7 @@ class SiteLoader extends GLTFLoader {
     onLoad: Parameters<GLTFLoader['parse']>[2],
     onError?: Parameters<GLTFLoader['parse']>[3],
   ) {
-    if (!packed(data)) return super.parse(data, path, onLoad, onError)
+    if (!packed(data, [BASIS])) return super.parse(data, path, onLoad, onError)
     attach(this).then(
       () =>
         super.parse(
@@ -137,4 +135,4 @@ class SiteLoader extends GLTFLoader {
  * The decoder-ready loader every model shares: stock, and scenery such as the coal tipple.
  * It reads meshopt geometry and KTX2 maps with decoders served from the site's own origin.
  */
-export const gltf: GLTFLoader = new SiteLoader()
+export const gltf: GLTFLoader = new SiteLoader().setMeshoptDecoder(MeshoptDecoder)
