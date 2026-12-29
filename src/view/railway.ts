@@ -298,6 +298,8 @@ export class Railway {
   private loadId = 0
   private seconds = 0
   private previous = 0
+  /** Whether the picture being drawn is a photograph. */
+  private posing = false
   private frameId = 0
   private hour = 0
   private duringFrame = false
@@ -349,8 +351,8 @@ export class Railway {
     return this.seconds
   }
   setQuality(quality: Quality) {
-    this.sky.setQuality(quality)
     this.film.setQuality(quality)
+    this.sky.setQuality(quality, this.film.brisk)
   }
   /**
    * Put a layout on the table. `reset` marks a different layout rather than an edit of
@@ -480,7 +482,26 @@ export class Railway {
     }
     this.frameId = requestAnimationFrame(frame)
   }
+  /**
+   * Following a train through Laurel Gap is the costliest view there is, and on Auto it gives up some
+   * sharpness to keep moving on a hot laptop. The owner chose that trade for this view alone. A
+   * phone already draws fewer lines than its screen has, and a photograph has all the time it needs.
+   */
+  private get brisk() {
+    return (
+      this.film.quality === 'auto' &&
+      this.layout.land === 'appalachian' &&
+      this.rig.view === 'follow' &&
+      !this.rig.inCab &&
+      !this.posing &&
+      !phoneLike()
+    )
+  }
   draw(dt: number) {
+    if (this.film.brisk !== this.brisk) {
+      this.film.brisk = this.brisk
+      this.sky.setQuality(this.film.quality, this.film.brisk)
+    }
     this.film.resize()
     this.camera.aspect = this.film.width / this.film.height
     if (this.hour !== this.time) {
@@ -610,7 +631,9 @@ export class Railway {
     this.film.draw(this.scene, this.camera, this.rig.focus, this.rig.blur)
   }
   async photo() {
+    this.posing = true
     this.draw(0)
+    this.posing = false
     const picture = await new Promise<Blob | null>((resolve) =>
       this.film.renderer.domElement.toBlob(resolve, 'image/png'),
     )

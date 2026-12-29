@@ -240,6 +240,64 @@ const MELT = `
         gl_FragColor=vec4(sum/all,over/16.);
       }`
 
+/**
+ * The most pixels a brisk picture has on the page, and the most its scene is drawn with. The laptop
+ * this is tuned on holds 60 pictures a second with these when it is hot, and the next finer pair
+ * does not (docs/laurelgap.md). There they come to 0.8 and 0.65 of the page's usual width. A screen
+ * that shows fewer pixels gives up less, and a device that Auto has slowed further keeps what it had.
+ */
+export const BRISK = { page: 1410000, scene: 930000 }
+
+/** How large the page is for a picture of so many pixels, and what share of its lines the scene has. */
+export function sizes(pixels: number, scale: number, brisk: boolean) {
+  if (!brisk) return { page: scale, share: 1 }
+  const page = Math.min(scale, Math.sqrt(BRISK.page / pixels))
+  return { page, share: Math.min(1, Math.sqrt(BRISK.scene / pixels) / page) }
+}
+
+/**
+ * Enlarges a brisk picture onto the page. Five filtered looks make a Catmull-Rom curve through the
+ * print, which stays sharper than plain filtering. The scene had no multisampling, so where its
+ * brightness steps the looks run along the step instead and make a clean edge of it (FXAA). That
+ * costs a fiftieth of the picture's time, where multisampling costs a quarter.
+ */
+const ENLARGE = `
+      varying vec2 st;
+      uniform vec2 size;
+      uniform sampler2D proof;
+      uniform float filmGrain;
+      float luma(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
+      vec3 look(vec2 xy){ return textureLod(proof,xy,0.).rgb; }
+      vec3 curve(){
+        vec2 p=st*size, c=floor(p-.5)+.5, f=p-c;
+        vec2 u=f*(-.5+f*(1.-.5*f)), w=f*f*(-.5+.5*f), m=1.-u-w;
+        vec2 o=f*(.5+f*(2.-1.5*f))/m;
+        vec2 a=(c-1.)/size, b=(c+o)/size, d=(c+2.)/size;
+        vec4 s=vec4(look(vec2(b.x,a.y)),1.)*m.x*u.y+vec4(look(vec2(a.x,b.y)),1.)*u.x*m.y
+          +vec4(look(b),1.)*m.x*m.y+vec4(look(vec2(d.x,b.y)),1.)*w.x*m.y
+          +vec4(look(vec2(b.x,d.y)),1.)*m.x*w.y;
+        return s.rgb/s.a;
+      }
+      void main(){
+        vec2 px=1./size;
+        float a=luma(look(st-px*.75)), b=luma(look(st+px*vec2(.75,-.75)));
+        float d=luma(look(st+px*vec2(-.75,.75))), e=luma(look(st+px*.75));
+        float low=min(min(a,b),min(d,e)), high=max(max(a,b),max(d,e));
+        vec3 c;
+        if(high-low>max(.035,high*.13)){
+          vec2 way=vec2(d+e-a-b,a+d-b-e);
+          way/=min(abs(way.x),abs(way.y))+max((a+b+d+e)*.03,.008);
+          way=clamp(way,-6.,6.)*px;
+          vec3 close=.5*(look(st-way*.1667)+look(st+way*.1667));
+          c=close*.5+.25*(look(st-way*.5)+look(st+way*.5));
+          // The outer looks may have run off the end of the edge.
+          float l=luma(c);
+          if(l<low||l>high) c=close;
+        } else c=curve();
+        float seed=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        gl_FragColor=vec4(c+(seed-.5)*(.008*filmGrain),1.);
+      }`
+
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
 export class Film {
   readonly renderer: WebGLRenderer
@@ -249,8 +307,12 @@ export class Film {
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
   private page: Mesh<PlaneGeometry, ShaderMaterial>
-  /** The same print with a valley's air in it, by day and with the lamps lit. */
-  private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
+  /** The same print with a valley's air in it, by day and with the lamps lit, each to be enlarged or not. */
+  private prints = new Map<string, ShaderMaterial>()
+  /** A brisk picture's print, at the size of the scene, and the pass that enlarges it. */
+  private proof?: WebGLRenderTarget
+  private enlarger?: ShaderMaterial
+  private hurried = false
   /** What lies out of focus in a print with air, and the pass that gathers it. */
   private soft?: WebGLRenderTarget
   private melt?: ShaderMaterial
@@ -313,6 +375,9 @@ export class Film {
       uniform vec2 clip,pixel;
       uniform sampler2D photo,depths;
       uniform float focus,blur,darken,filmGrain;
+      #ifdef PROOF
+      #include <tonemapping_pars_fragment>
+      #endif
       #ifdef AIR
       uniform vec3 air;
       uniform sampler2D soft;
@@ -388,10 +453,17 @@ export class Film {
         c=mix(grey*vec3(.93,.99,1.09),c,mix(1.,.3+.7*smoothstep(.012,.15,grey),dark));
         #endif
         gl_FragColor=vec4(c,1.);
+        #ifdef PROOF
+        // three.js grades only what goes straight to the page.
+        gl_FragColor=sRGBTransferOETF(vec4(ACESFilmicToneMapping(gl_FragColor.rgb),1.));
+        #else
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        #endif
         gl_FragColor.rgb=mix(vec3(dot(gl_FragColor.rgb,vec3(.22,.67,.11))),gl_FragColor.rgb,1.07);
+        #ifndef PROOF
         gl_FragColor.rgb+=(seed-.5)*(.008*filmGrain);
+        #endif
       }`,
     })
     this.page = new Mesh(this.screen, this.material)
@@ -406,6 +478,19 @@ export class Film {
     this.auto = new AutoResolution()
     this.resize(true)
   }
+  /**
+   * Whether the scene is drawn smaller than the page and without multisampling, and its print then
+   * enlarged with its edges smoothed. Only land with air in it has the prints for that.
+   */
+  get brisk() {
+    return this.hurried
+  }
+  set brisk(brisk: boolean) {
+    const hurried = brisk && this.hdr
+    if (hurried === this.hurried) return
+    this.hurried = hurried
+    this.resize(true)
+  }
   resize(force = false) {
     const { renderer: r, quality: q } = this
     const canvas = r.domElement
@@ -416,26 +501,27 @@ export class Film {
     this.height = height
     const maxPixels =
       q === 'studio' ? 5100000 : q === 'economy' ? 1120000 : q === 'fine' ? 2900000 : 2200000
-    const density =
-      Math.min(
-        window.devicePixelRatio || 1,
-        q === 'studio' ? 2 : q === 'economy' ? 1 : 1.55,
-        Math.sqrt(maxPixels / (width * height)),
-      ) * this.auto.scale
-    r.setPixelRatio(density)
+    const density = Math.min(
+      window.devicePixelRatio || 1,
+      q === 'studio' ? 2 : q === 'economy' ? 1 : 1.55,
+      Math.sqrt(maxPixels / (width * height)),
+    )
+    const { page, share } = sizes(width * height * density ** 2, this.auto.scale, this.hurried)
+    r.setPixelRatio(density * page)
     r.setSize(width, height, false)
     this.target?.dispose()
     this.target = undefined
-    const w = canvas.width,
-      h = canvas.height
     if (this.hdr && q !== 'economy') {
+      const w = Math.round(canvas.width * share)
+      const h = Math.round(canvas.height * share)
+      const fine = !this.hurried && (q !== 'auto' || this.auto.scale > 0.86)
       this.target = new WebGLRenderTarget(w, h, {
         type: HalfFloatType,
         minFilter: this.air ? LinearMipmapLinearFilter : LinearFilter,
         magFilter: LinearFilter,
         generateMipmaps: !!this.air,
         depthTexture: new DepthTexture(w, h, UnsignedIntType),
-        samples: q !== 'auto' || this.auto.scale > 0.86 ? Math.min(4, this.allowedSamples) : 0,
+        samples: fine ? Math.min(4, this.allowedSamples) : 0,
       })
       this.copied = this.fresh = !!this.air
       const u = this.material.uniforms
@@ -488,7 +574,9 @@ export class Film {
           extra.shade.value = lamps.shade
         }
         extra.soft.value = u.blur.value ? this.gather(this.target) : null
+        extra.toneMappingExposure.value = r.toneMappingExposure
         this.page.material = this.print(lamps?.power ? 'LAMPS' : 'AIR')
+        if (this.hurried) this.page.material = this.enlarge(this.target)
       }
       r.setRenderTarget(null)
       r.render(this.output, this.projection)
@@ -503,18 +591,46 @@ export class Film {
     soft: { value: null as Texture | null },
     shade: { value: new Color() },
     dark: { value: 0 },
+    toneMappingExposure: { value: 1 },
   }
-  private print(kind: 'AIR' | 'LAMPS') {
+  private print(land: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
-    this.prints[kind] ??= new ShaderMaterial({
+    const kind = this.hurried ? `${land} PROOF` : land
+    let print = this.prints.get(kind)
+    if (!print) {
+      print = new ShaderMaterial({
+        depthWrite: false,
+        depthTest: false,
+        defines: { AIR: '', [land]: '', ...(this.hurried && { PROOF: '' }) },
+        uniforms: { ...uniforms, ...this.extra },
+        vertexShader,
+        fragmentShader,
+      })
+      this.prints.set(kind, print)
+    }
+    return print
+  }
+  /** Make the print at the size of the scene, for the pass this returns to enlarge onto the page. */
+  private enlarge({ width, height }: WebGLRenderTarget) {
+    const { uniforms, vertexShader } = this.material
+    this.proof ??= new WebGLRenderTarget(width, height, { depthBuffer: false })
+    this.proof.setSize(width, height)
+    this.renderer.setRenderTarget(this.proof)
+    this.renderer.render(this.output, this.projection)
+    this.enlarger ??= new ShaderMaterial({
       depthWrite: false,
       depthTest: false,
-      defines: { AIR: '', [kind]: '' },
-      uniforms: { ...uniforms, ...this.extra },
+      toneMapped: false,
+      uniforms: {
+        proof: { value: this.proof.texture },
+        size: { value: new Vector2() },
+        filmGrain: uniforms.filmGrain,
+      },
       vertexShader,
-      fragmentShader,
+      fragmentShader: ENLARGE,
     })
-    return this.prints[kind]
+    this.enlarger.uniforms.size.value.set(width, height)
+    return this.enlarger
   }
   /** Gather what lies out of focus into a picture half the size. */
   private gather({ width, height }: WebGLRenderTarget) {
@@ -544,8 +660,9 @@ export class Film {
   dispose() {
     this.target?.dispose()
     this.material.dispose()
-    this.prints.AIR?.dispose()
-    this.prints.LAMPS?.dispose()
+    for (const print of this.prints.values()) print.dispose()
+    this.proof?.dispose()
+    this.enlarger?.dispose()
     this.soft?.dispose()
     this.melt?.dispose()
     this.screen.dispose()
