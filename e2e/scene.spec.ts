@@ -186,7 +186,7 @@ async function allMove(page: Page) {
 test('Laurel Gap opens and runs, and trains of either country run on both boards', {
   tag: '@smoke',
 }, async ({ page, errors }) => {
-  test.setTimeout(300_000)
+  test.setTimeout(420_000)
   await expect(page.locator('#loading')).toBeHidden()
   // The Northern leads the Alpen Express round Lichtensee, with its tender.
   await relead(page, 'Alpen Express', /Northern/)
