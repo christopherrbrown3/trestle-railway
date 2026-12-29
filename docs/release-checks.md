@@ -80,6 +80,8 @@ On 29 December 2026 these checks ran on the production build with Laurel Gap ope
 - **Saved layouts.** Lichtensee, Wintertal and a built board were saved on the live 1.1.3 site and put into the new build. All three opened with every value the same except the position of the moving train.
 - **The other layouts.** The data of Lichtensee, Wintertal and the blank board is identical to 1.1.3. Lichtensee's trackside camera stands further along the viaduct than it did.
 - **Touch.** The steps of the phone check below ran at 390 × 844 and 3× with emulated touch, apart from the five minute run and the Northern on Lichtensee, which a browser test covers. They found car drawings with missing halves and 40 pixel buttons in the train editor, which are fixed.
+- **Memory and drawing.** Eight switches between Wintertal and Laurel Gap in Chrome left textures, buffers and programs flat and the heap within 1.1 MB. Draw calls and triangles stayed within 1.03 times Wintertal in every view.
+- **Frame rate, one miss.** Following either train and the overview ran at a median of 59.9 fps in Chrome. Following the coal train had a 95th percentile frame of 33.3 ms against the limit of 25 ms. The laptop was busy, so this needs a repeat on a quiet one.
 
 Not tested for this build: native Safari, a physical phone, frame rate on a quiet machine and the 10 minute soak. The follow view missed its Safari limit in 2 of 5 runs when it was last measured, on 29 December ([Laurel Gap notes](laurelgap.md#how-the-land-is-dressed)).
 
