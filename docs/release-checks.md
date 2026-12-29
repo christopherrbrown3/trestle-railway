@@ -75,7 +75,7 @@ The Laurel Gap release is measured against Wintertal in the same run on the same
 
 On 29 December 2026 these checks ran on the production build with Laurel Gap open, on an Apple M2 MacBook Air that other work shared. Browsers were headless Google Chrome 159 with Metal and headless Playwright WebKit 27.2.
 
-- **Size.** 44.73 MiB and 411 KiB of gzipped JavaScript, inside the targets of 45 MiB and 415 KiB. `stock-stats` reports every model within its budget.
+- **Size.** 44.74 MiB and 412 KiB of gzipped JavaScript, inside the targets of 45 MiB and 415 KiB. `stock-stats` reports every model within its budget.
 - **A lap.** In both browsers each train came round its own loop at full throttle, in 66 s and about 73 s, with no page errors and no request to another origin. All five cameras, night and the three routes in turn were opened afterwards.
 - **Saved layouts.** Lichtensee, Wintertal and a built board were saved on the live 1.1.3 site and put into the new build. All three opened with every value the same except the position of the moving train.
 - **The other layouts.** The data of Lichtensee, Wintertal and the blank board is identical to 1.1.3. Lichtensee's trackside camera stands further along the viaduct than it did.

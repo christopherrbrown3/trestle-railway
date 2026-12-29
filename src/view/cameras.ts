@@ -9,6 +9,7 @@ import type { Ledges } from './crags.ts'
 import { asV, v, Y } from './parts.ts'
 import { type Growth, type Mark, Sight } from './sight.ts'
 import { EVENING } from './sky.ts'
+import { Spans } from './spans.ts'
 import { Ways } from './ways.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
@@ -253,10 +254,11 @@ export class Cameras {
   }
   private see(field: Field, graph: RailGraph) {
     if (this.sight?.field !== field) {
+      const appalachian = field.layout.land === 'appalachian'
       const ledges =
-        this.ledges ??
-        (field.layout.land === 'appalachian' ? new Bedrock(field, new Ways(field, graph)) : undefined)
-      this.sight = new Sight(field, this.woods, ledges)
+        this.ledges ?? (appalachian ? new Bedrock(field, new Ways(field, graph)) : undefined)
+      const spans = appalachian ? new Spans(field, graph) : undefined
+      this.sight = new Sight(field, this.woods, ledges, spans)
       this.post = undefined
     }
     return this.sight

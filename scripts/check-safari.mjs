@@ -250,6 +250,7 @@ async function probe() {
       const drawn = (query) =>
         [...document.querySelectorAll(query)].filter((e) => e.getBoundingClientRect().width > 0)
           .length
+      check(!!$('[data-choice=builtin][data-id=laurelgap]'), 'Laurel Gap in the gallery')
       check(drawn(`${cards} svg.plan`) === 4, 'four plans while route photographs wait')
       await send('photos', '')
       await until(() => drawn(`${cards} svg.plan`) === 1, 'route photographs')

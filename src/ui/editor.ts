@@ -232,11 +232,22 @@ function structureName(structure: Structure, style: BridgeStyle = 'arch') {
     ? `${BRIDGE_STYLES[style].label.toLowerCase()} bridge`
     : structure
 }
+/** The width of the fade at each end of the scenery strip, as in editor.css. */
+const FADE = 60
 /** Fade whichever end of a sideways strip of choices has more beyond it. */
 function shelfEdges(strip: Element) {
   const frame = strip.parentElement
-  frame?.classList.toggle('more-left', strip.scrollLeft > 1)
-  frame?.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+  const left = strip.scrollLeft > 1
+  const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
+  frame?.classList.toggle('more-left', left)
+  frame?.classList.toggle('more-right', right)
+  // A rule between groups that comes to rest under an arrow's fade reads as a stray line.
+  const view = strip.getBoundingClientRect()
+  for (const rule of strip.querySelectorAll<HTMLElement>('.rule')) {
+    const r = rule.getBoundingClientRect()
+    const under = (left && r.left - view.left < FADE) || (right && view.right - r.right < FADE)
+    rule.style.visibility = under ? 'hidden' : ''
+  }
 }
 /** Slide the shelf, or cut straight to the place when the player prefers less motion. */
 const glide = (): ScrollBehavior =>
@@ -248,7 +259,7 @@ const PLURAL: Record<Vehicle, string> = {
   coach: 'coaches',
   boxcar: 'boxcars',
   flatbed: 'flatbeds',
-  northern: 'northerns',
+  northern: 'Northerns',
   northerntender: 'tenders',
   daycoach: 'day coaches',
   observation: 'observation cars',
@@ -258,6 +269,7 @@ const PLURAL: Record<Vehicle, string> = {
 }
 /** Vehicles whose id does not read as a word. */
 const SINGULAR: Partial<Record<Vehicle, string>> = {
+  northern: 'Northern',
   northerntender: 'tender',
   daycoach: 'day coach',
   observation: 'observation car',
@@ -822,7 +834,7 @@ export class Editor {
         level: game.field.at(g.x, g.z),
       }
     }
-    if (this.tool === 'scenery') return { x, y, moved: false, mode: 'place' }
+    if (this.tool === 'scenery') return this.pieceDrag(x, y) ?? { x, y, moved: false, mode: 'place' }
     const hit = this.pick(x, y)
     if (this.tool === 'trains' && hit?.kind !== 'train') return { x, y, moved: false, mode: 'set' }
     // A selection is dragged directly. With a mouse, any object can be grabbed at once.
@@ -843,6 +855,17 @@ export class Editor {
     const mode = target.kind === 'track' ? 'shift' : target.kind
     const offset = this.footOffset(target, x, y)
     return { x, y, moved: false, mode, grab, offset, under: held && !same ? hit : undefined }
+  }
+
+  /** A drag of the piece the Scenery tray is showing moves it, as its hint says. */
+  private pieceDrag(x: number, y: number): Press | undefined {
+    const sel = this.selection
+    if (sel?.kind !== 'piece') return
+    const hit = this.pick(x, y, { pieces: true })
+    if (!matches(hit, sel) && !this.holdsSelection(sel, x, y, hit)) return
+    const grab = this.grabPoint(sel, x, y)
+    const offset = this.footOffset(sel, x, y)
+    return grab && { x, y, moved: false, mode: 'piece', grab, offset }
   }
 
   private finish(press: Press) {
@@ -1250,7 +1273,11 @@ export class Editor {
         (press || this.anchor || this.modifiers.mouse || this.keyboard)
       )
         this.previewTrack(at.x, at.y, press)
-      else if (this.tool === 'scenery' && at && (press || this.modifiers.mouse || this.keyboard))
+      else if (
+        this.tool === 'scenery' &&
+        at &&
+        (press ? press.mode === 'place' : this.modifiers.mouse || this.keyboard)
+      )
         this.previewPiece(at.x, at.y)
       else if (this.tool === 'terrain' && at && (press || this.modifiers.mouse || this.keyboard))
         this.previewBrush(at.x, at.y, press)

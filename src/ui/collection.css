@@ -392,7 +392,14 @@ button.loading .card-title::before {
 }
 .tile span {
   display: grid;
+  flex: none;
   line-height: 1.25;
+}
+/* A long engine's drawing gives way to its name. */
+.tile svg {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
 }
 .tile small {
   color: var(--hint);
