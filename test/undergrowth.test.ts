@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Matrix4, Texture, Vector3 } from 'three'
+import { BackSide, type Material, Matrix4, Mesh, Texture, Vector3 } from 'three'
 import { RailGraph } from '../src/rail/index.ts'
 import { crest, shoulder } from '../src/view/ballast.ts'
 import { Bedrock, STEEP } from '../src/view/bedrock.ts'
@@ -241,4 +241,13 @@ test('the undergrowth is laid afresh when the litter, the lanes or the buildings
   style.lay(x, z, style.cell, heap)
   assert.equal(heap.count, 0, 'nothing grows in the street')
   current = field
+})
+
+test('what grows casts from a named side, so its shadow needs no program of its own', () => {
+  const casting: Mesh[] = []
+  scatter.traverse((o) => {
+    if (o instanceof Mesh && o.castShadow) casting.push(o)
+  })
+  assert.ok(casting.length > 0)
+  for (const { material } of casting) assert.equal((material as Material).shadowSide, BackSide)
 })

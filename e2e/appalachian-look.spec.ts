@@ -306,8 +306,13 @@ const brisk = (page: Page, layout: Layout) =>
         lamps?: unknown
         screen: unknown
         material: unknown
-        target: { width: number; samples: number }
+        target?: { width: number; height: number; samples: number }
+        prints: Record<string, unknown>
+        print(kind: string): unknown
         draw(scene: unknown, camera: unknown, focus: number, aperture: number): void
+      }
+      table: {
+        weather: { frame(seconds: number, sky: unknown, lines: number, ...rest: unknown[]): void }
       }
     }
     const { film, sky, rig } = game
@@ -326,6 +331,15 @@ const brisk = (page: Page, layout: Layout) =>
     }
     const alpine = chosen('auto', 'follow')
     await game.replace(layout, true)
+    // Smoke and snow are as wide as the picture they are drawn in says.
+    const { weather } = game.table
+    const blow = weather.frame
+    const smoke: boolean[] = []
+    weather.frame = (seconds, light, lines, ...rest) => {
+      // Economy has no print, and draws straight onto the page.
+      smoke.push(lines === (film.target?.height ?? canvas.height))
+      blow.call(weather, seconds, light, lines, ...rest)
+    }
     const views = {
       alpine,
       follow: chosen('auto', 'follow'),
@@ -390,12 +404,19 @@ const brisk = (page: Page, layout: Layout) =>
         post,
         between: between / 40,
         page: width,
-        scene: film.target.width,
-        samples: film.target.samples,
+        scene: film.target?.width ?? width,
+        samples: film.target?.samples,
         error: gl.getError(),
       }
     }
-    return { views, posed, full: take(false), quick: take(true) }
+    const full = take(false),
+      quick = take(true)
+    // The print by day makes way for the one by lamplight.
+    const prints = ['LAMPS', 'AIR'].map((kind) => {
+      film.print(kind)
+      return Object.keys(film.prints).filter((k) => film.prints[k])
+    })
+    return { views, posed, full, quick, smoke, prints }
   }, layout)
 
 test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
@@ -459,7 +480,7 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
 }) => {
   await page.setViewportSize({ width: 1680, height: 871 })
   await expect(page.locator('#loading')).toBeHidden()
-  const { views, posed, full, quick } = await brisk(page, hollow())
+  const { views, posed, full, quick, smoke, prints } = await brisk(page, hollow())
   const whole = 'false 2048'
   expect(views).toEqual({
     alpine: whole,
@@ -472,6 +493,9 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
     again: 'true 1024',
   })
   expect(posed, 'a photograph is drawn whole').toBe(false)
+  expect(smoke.length).toBeGreaterThanOrEqual(7)
+  expect(smoke, 'smoke is sized for the scene it is drawn in').not.toContain(false)
+  expect(prints, 'only one print is kept').toEqual([['LAMPS'], ['AIR']])
   expect(full.scene).toBe(full.page)
   expect(quick.page / full.page).toBeLessThan(0.86)
   expect(quick.scene / full.page).toBeLessThan(0.7)

@@ -11,7 +11,7 @@ import {
 import type { Track } from '../rail/types.ts'
 import type { Alignment, Field } from '../world/field.ts'
 import { clamp, cos, max, min, mix, noise, PI, random, sin, smooth } from '../world/math.ts'
-import { basis, Parts } from './bridges/kit.ts'
+import { basis, Parts, sheets } from './bridges/kit.ts'
 import { steelBridges } from './bridges/steel.ts'
 import { timberBridges } from './bridges/timber.ts'
 import type { Maps } from './materials.ts'
@@ -45,6 +45,7 @@ class Works {
     }
     if (this.ashlar.count) {
       const facade = this.ashlar.mount(root, stone)
+      sheets(facade)
       // Break bond every second course. Broad mineral streaks catch the weather
       // independently of the block grid and carry down from the parapet.
       const m = facade.material
@@ -81,8 +82,8 @@ class Works {
         }
       }
     }
-    if (this.interior.count) this.interior.mount(root, stone)
-    if (this.trim.count) this.trim.mount(root, { map: maps.rock, color: 0xffffff })
+    if (this.interior.count) sheets(this.interior.mount(root, stone))
+    if (this.trim.count) sheets(this.trim.mount(root, { map: maps.rock, color: 0xffffff }))
     if (this.ashlar.count || this.interior.count) {
       this.coping.mount(root, material({ roughness: 0.92 }))
       this.iron.mount(root, material({ metalness: 0.56, roughness: 0.5 }))

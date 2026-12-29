@@ -1,4 +1,4 @@
-import { DoubleSide, MeshLambertMaterial, Quaternion, Vector3 } from 'three'
+import { BackSide, DoubleSide, MeshLambertMaterial, Quaternion, Vector3 } from 'three'
 import type { Field } from '../world/field.ts'
 import { clamp, cos, max, noise, PI, sin, smooth } from '../world/math.ts'
 import { crest, shoulder } from './ballast.ts'
@@ -23,7 +23,8 @@ const WIDE = 0.03
 export type Air = { seconds: { value: number }; lines: { value: number } }
 
 function plants(maps: Maps, air: Air) {
-  const mat = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
+  // Naming the side that casts keeps three.js from compiling a second program for the shadow.
+  const mat = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, shadowSide: BackSide })
   mat.customProgramCacheKey = () => 'undergrowth'
   mat.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, { ...air, mixedSoil: { value: maps.scrub } })

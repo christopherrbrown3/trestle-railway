@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  DoubleSide,
   type Group,
   InstancedMesh,
-  type Mesh,
+  type Material,
+  Mesh,
   MeshStandardMaterial,
   type Object3D,
   PerspectiveCamera,
@@ -191,4 +193,31 @@ test('neither the bank nor a ledge runs over the masonry of an abutment', () => 
             pz = b.z - s * along * b.width - c * back * b.depth
           assert.ok(ways.built(px, b.y, pz) > 0.1, `a ledge in a bridge at ${px}, ${pz}`)
         }
+})
+
+test('open sheets cast from both faces through a mesh that shares its shadow program with the rest', () => {
+  const layout = laurelgap()
+  const some = layout.network.tracks.filter((t) => t.style === 'steel')
+  some[0].style = 'timber'
+  const { root } = build(layout)
+  for (const name of ['Steel trestles', 'Timber trestles']) {
+    const model = root.getObjectByName(name) as Mesh
+    const shade = root.getObjectByName(`${name} in shadow`) as Mesh
+    assert.equal(shade.parent, model, 'it comes and goes with the model')
+    assert.equal(shade.layers.mask, 1 << SHADOWS)
+    assert.deepEqual([model.castShadow, shade.castShadow], [false, true])
+    assert.equal(shade.geometry.attributes.position, model.geometry.attributes.position)
+    const from = Array.from(model.geometry.index?.array ?? [])
+    const both = from.flatMap((a, i) =>
+      i % 3 ? [] : [a, from[i + 1], from[i + 2], a, from[i + 2], from[i + 1]],
+    )
+    assert.ok(from.length > 0)
+    assert.deepEqual(Array.from(shade.geometry.index?.array ?? []), both)
+  }
+  // Either of these makes three.js compile the shadow's program once more (plan 5.2).
+  root.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.castShadow) return
+    assert.ok(o.geometry.attributes.normal, `${o.name} has normals`)
+    assert.notEqual((o.material as Material).side, DoubleSide, `${o.name} casts from one side`)
+  })
 })

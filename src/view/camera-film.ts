@@ -460,6 +460,10 @@ export class Film {
     this.page = new Mesh(this.screen, this.material)
     this.output.add(this.page)
   }
+  /** How many lines the scene is drawn with, which are fewer than the page's when it is brisk. */
+  get lines() {
+    return this.target?.height ?? this.renderer.domElement.height
+  }
   /** Auto's adaptive resolution scale, which the stock level picker reads (plan 2.7.2). */
   get adaptive() {
     return this.auto.scale
@@ -590,6 +594,10 @@ export class Film {
   }
   private print(kind: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
+    // Only one of the two is ever in use, and a layout may hold few programs (plan 5.2).
+    const other = kind === 'AIR' ? 'LAMPS' : 'AIR'
+    this.prints[other]?.dispose()
+    this.prints[other] = undefined
     this.prints[kind] ??= new ShaderMaterial({
       depthWrite: false,
       depthTest: false,

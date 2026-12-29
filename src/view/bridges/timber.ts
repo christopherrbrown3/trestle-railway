@@ -17,7 +17,7 @@ import { max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
 import { addMesh, at, type Frame, material, v, Y } from '../parts.ts'
-import { basis, type Parts } from './kit.ts'
+import { basis, type Parts, sheets } from './kit.ts'
 
 type Guide = ReturnType<typeof roadbed>
 const sides = [-1, 1]
@@ -408,7 +408,9 @@ export function timberBridges(root: Group, guides: Guide[], field: Field, maps: 
       stations.map((s) => bent(kit, guide.sample(s))),
     )
   }
-  addMesh(root, kit.main.geometry(), finish(maps)).name = 'Timber trestles'
+  const timber = addMesh(root, kit.main.geometry(), finish(maps))
+  timber.name = 'Timber trestles'
+  sheets(timber)
   wade(root, parts)
 }
 

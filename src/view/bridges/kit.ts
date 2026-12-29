@@ -2,6 +2,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Group,
+  Int8BufferAttribute,
   type Material,
   Matrix4,
   Mesh,
@@ -281,6 +282,34 @@ export function set(name: string, kit: Kit, pieces: Piece[], finish: Material, n
 }
 
 /**
+ * Let a model of open sheets cast from both faces while its material stays out of the shadow map.
+ * three.js would compile the shadow's program again for a material with two sides, although it is
+ * the same program, and a layout may hold few of them (plan 5.2). So a mesh that only the shadow map
+ * draws has each face wound both ways.
+ */
+export function sheets(model: Mesh) {
+  const { index, attributes } = model.geometry
+  const { position, normal } = attributes
+  const faces: number[] = []
+  const corner = (i: number) => (index ? index.getX(i) : i)
+  for (let i = 0; i < (index ?? position).count; i += 3) {
+    const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)]
+    faces.push(a, b, c, a, c, b)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', position)
+  // No shadow reads this, but a mesh without it would need a program to itself.
+  geometry.setAttribute('normal', normal)
+  geometry.setIndex(faces)
+  const shade = new Mesh(geometry, new MeshBasicMaterial())
+  shade.name = `${model.name} in shadow`
+  shade.castShadow = true
+  shade.layers.set(SHADOWS)
+  model.castShadow = false
+  model.add(shade)
+}
+
+/**
  * The shadow of a set. A sun a whole valley away cannot tell a chamfer from a corner, so every part
  * casts its farthest level, in one mesh for each cell that only the shadow map draws. It stays put
  * when the camera turns away, so the shadow of a bridge behind you still lies on the bank ahead.
@@ -323,6 +352,8 @@ export function shades(name: string, kit: Kit, pieces: Piece[]) {
     }
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
+    // No shadow reads this, but a mesh without it would need a program to itself.
+    geometry.setAttribute('normal', new Int8BufferAttribute(new Int8Array(points.length), 3))
     geometry.setIndex(index)
     const mesh = new Mesh(geometry, new MeshBasicMaterial())
     mesh.castShadow = true
