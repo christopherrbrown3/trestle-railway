@@ -91,9 +91,11 @@ export function watch(train: Train, { at, length }: Bored, prior?: Watch): Watch
   if (!prior || prior.place === 'cab') {
     // Out of the cab only for something to see, and not for a train that stands at the brink.
     const enough = prior ? SHOWN + 4 : SHOWN
-    if (mouths.back.out >= enough) return to('back')
-    if (mouths.front.out >= enough) return to('front')
-    return to(!prior && wait(mouths.front) < CROSSING ? 'front' : 'cab')
+    // Nor for a mouth the lens would leave at once, over a hill with no train in the picture.
+    const leaving = (other: Mouth) => mouths[other].out < enough && wait(mouths[other]) <= CROSSING
+    if (mouths.back.out >= enough && !leaving('front')) return to('back')
+    if (mouths.front.out >= enough && !leaving('back')) return to('front')
+    return to('cab')
   }
   const { place } = prior
   const other = place === 'back' ? 'front' : 'back'

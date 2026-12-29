@@ -313,7 +313,8 @@ export class Sight {
    * to do it unless no length of arm will do.
    */
   chase(chase: Chase, dt: number, wanted: Vector3) {
-    const now = dt === 0
+    // The first look of a ride takes the best arm at once. There is no swing to see yet.
+    const now = dt === 0 || !this.last
     this.since += dt
     this.held += dt
     if (now || this.since >= LOOK) {

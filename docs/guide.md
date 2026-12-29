@@ -47,7 +47,7 @@ Sound starts off. Tap the speaker to turn it on. Sounding the horn also turns so
 | 2 | Driver’s cab | The line ahead through the windscreen |
 | 3 | Trackside | The train passing a fixed point |
 | 4 | Overview | The whole table from above |
-| 5 | Close-up | A short miniature lens for detail |
+| 5 | Close-up | A short miniature lens that goes along with the train. Pan away or tap the scenery to study a spot instead |
 
 Follow, cab and trackside need a train. Overview and close-up work on an empty board.
 
