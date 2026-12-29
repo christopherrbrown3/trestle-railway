@@ -1,4 +1,4 @@
-import { createElement, type IconNode, X } from 'lucide'
+import { ChevronDown, createElement, type IconNode, X } from 'lucide'
 
 export function el<T extends HTMLElement = HTMLElement>(
   selector: string,
@@ -88,7 +88,10 @@ export class Panels {
   private previous?: HTMLElement
   /** The opener's action, to find it again if it was redrawn while the dialog was up. */
   private previousAction?: string
+  /** Watches the open dialog and its content, to know whether there is more to scroll to. */
+  private sizes = new ResizeObserver(() => this.cue())
   constructor() {
+    this.dialog.addEventListener('scroll', () => this.cue(), { passive: true })
     this.dialog.addEventListener('click', (e) => {
       if (
         e.target === this.dialog &&
@@ -212,9 +215,23 @@ export class Panels {
     // Toggle only the width and placement. The dialog keeps its spruce casing.
     this.dialog.classList.toggle('wide', wide)
     this.dialog.classList.toggle('live', live)
-    this.dialog.innerHTML = `<div class="split cap"><h2 id="dialog-title">${safe(title)}</h2>${control('close', 'Close', X)}</div>${body}<p class="error" role="alert" hidden></p>`
+    this.dialog.innerHTML = `<div class="split cap"><h2 id="dialog-title">${safe(title)}</h2>${control('close', 'Close', X)}</div>${body}<p class="error" role="alert" hidden></p><div class="more" aria-hidden="true">${icon(ChevronDown, 18)}</div>`
     this.dialog.showModal()
     this.dialog.scrollTop = 0
+    this.sizes.disconnect()
+    for (const node of [this.dialog, ...this.dialog.children]) this.sizes.observe(node)
+    this.cue()
+  }
+  /**
+   * A dialog taller than the window scrolls, and overlay scrollbars show nothing until then.
+   * Mark it while content remains below, above any action row pinned to its foot.
+   */
+  private cue() {
+    const { dialog } = this
+    const foot = dialog.querySelector<HTMLElement>('.collection footer, .consist footer')
+    dialog.style.setProperty('--foot', `${foot?.offsetHeight ?? 0}px`)
+    const below = dialog.scrollHeight - dialog.clientHeight - dialog.scrollTop
+    dialog.toggleAttribute('data-more', below > 4)
   }
   close() {
     this.dismiss()

@@ -227,6 +227,18 @@ span.plan.damaged {
   border-top: 1px solid var(--edge);
   padding-top: 16px;
 }
+/* The actions stay in reach while the rest of a long dialog scrolls under them. */
+#modal :is(.collection footer, .consist footer) {
+  position: sticky;
+  bottom: calc(-1 * var(--pad-bottom));
+  z-index: 1;
+  padding-block: 12px;
+  background: #11221e;
+  /* Painted out to the dialog's edges by shadows, which never widen the content. */
+  box-shadow:
+    calc(-1 * var(--pad-x)) 0 #11221e,
+    var(--pad-x) 0 #11221e;
+}
 :where(.collection-foot, .save-sheet footer, .confirm footer, .consist footer)
   button:not(.primary, .danger) {
   border: 1px solid var(--edge);
