@@ -245,15 +245,16 @@ async function probe() {
       await capture('driver')
       await log('Building a passing loop')
       await control('layouts')
-      // The server is holding the two JPEGs. Test the first state before unblocking them.
+      // The server is holding the three JPEGs. Test the first state before unblocking them.
       const cards = '#modal .gallery:first-of-type .frame'
       const drawn = (query) =>
         [...document.querySelectorAll(query)].filter((e) => e.getBoundingClientRect().width > 0)
           .length
-      check(drawn(`${cards} svg.plan`) === 3, 'three plans while route photographs wait')
+      check(!!$('[data-choice=builtin][data-id=laurelgap]'), 'Laurel Gap in the gallery')
+      check(drawn(`${cards} svg.plan`) === 4, 'four plans while route photographs wait')
       await send('photos', '')
       await until(() => drawn(`${cards} svg.plan`) === 1, 'route photographs')
-      check(drawn(`${cards} img`) === 2, 'both route photographs replaced their plans')
+      check(drawn(`${cards} img`) === 3, 'all route photographs replaced their plans')
       await press('[data-choice=blank]')
       await control('ed-preset-passing')
       await control('ed-undo')

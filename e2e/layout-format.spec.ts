@@ -2,15 +2,17 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { addRailTemplate } from '../src/build/rail-tools.ts'
+import { SCENERY } from '../src/editor/scenery.ts'
 import { placeTrain } from '../src/editor/trains.ts'
 import { encodeLayout, FORMAT_1, parseLayout } from '../src/library/index.ts'
 import type { Track } from '../src/rail/index.ts'
+import { STOCK } from '../src/rail/types.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
-import type { Layout } from '../src/world/types.ts'
+import { type Layout, objects } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
 // Layout format 2 and the expansion vocabulary. Layouts that 1.1.2 exported open and run, a
-// format 2 board survives export and a reload, and the production build offers nothing new.
+// format 2 board survives export and a reload, and the production build offers all of it.
 
 test.setTimeout(240_000)
 
@@ -145,7 +147,7 @@ test('a standard-gauge board with a steel bridge is exported, reloaded and impor
   expect(errors).toEqual([])
 })
 
-/** A plain board whose train is led by the Northern, which only a newer build offers. */
+/** A plain board whose train is led by the Northern, which came with the Appalachian expansion. */
 function steamBoard(): Layout {
   const layout: Layout = { ...emptyLayout('Steam special'), version: 2 }
   const loop = addRailTemplate(layout, 'oval')
@@ -153,7 +155,7 @@ function steamBoard(): Layout {
   return layout
 }
 
-test('the production build offers only what 1.1.2 offered and refuses what is not ready', {
+test('the production build offers the expansion and opens layouts old and new', {
   tag: '@smoke',
 }, async ({ page }) => {
   const errors: string[] = []
@@ -166,21 +168,19 @@ test('the production build offers only what 1.1.2 offered and refuses what is no
   await page.locator('[data-choice=blank]').click()
   await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
 
-  // A format 2 file made by a newer build is refused, naming what it uses.
-  await importFile(page, { name: 'steam.json', buffer: Buffer.from(encodeLayout(steamBoard())) })
-  await expect(page.locator('#modal .error')).toContainText(
-    'layout.trains[0].vehicles[0] "northern" is not available in this version of Trestle.',
-  )
-  await page.keyboard.press('Escape')
-  await expect(page.locator('#modal')).toBeHidden()
-
-  // The scenery tray and the consist dialog offer exactly the 1.1.2 kinds and vehicles.
-  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  // The scenery tray offers every kind, theme by theme, and the consist dialog every vehicle.
   await page.getByRole('button', { name: /^Scenery/ }).click()
-  const kinds = await page
-    .locator('[data-action^=ed-kind-]')
-    .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-action')?.slice(8)))
-  expect([...kinds].sort()).toEqual([...FORMAT_1.kinds].sort())
+  const kinds = () =>
+    page
+      .locator('[data-action^=ed-kind-]')
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-action')?.slice(8)))
+  expect((await kinds()).sort()).toEqual([...FORMAT_1.kinds].sort())
+  await page
+    .getByRole('group', { name: 'Scenery theme' })
+    .getByRole('button', { name: 'Appalachian' })
+    .click()
+  const appalachian = objects.filter((k) => ['appalachian', 'shared'].includes(SCENERY[k].theme))
+  expect((await kinds()).sort()).toEqual([...appalachian].sort())
   await page.getByRole('button', { name: /^Trains/ }).click()
   await page.locator('[data-action=ed-consist]').click()
   const offered = (choice: string) =>
@@ -188,10 +188,16 @@ test('the production build offers only what 1.1.2 offered and refuses what is no
       .locator(`#modal [data-choice=${choice}]`)
       .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-kind')))
   await expect(page.locator('#modal [data-choice=add]').first()).toBeVisible()
-  expect(await offered('add')).toEqual(FORMAT_1.vehicles)
-  expect(await offered('lead')).toEqual(['electric', 'diesel'])
+  // The tender comes with its engine, so it has no button of its own.
+  expect(await offered('add')).toEqual(Object.keys(STOCK).filter((v) => v !== 'northerntender'))
+  expect(await offered('lead')).toEqual(['electric', 'diesel', 'northern', 'widecab'])
   await page.keyboard.press('Escape')
   await expect(page.locator('#modal')).toBeHidden()
+
+  // A format 2 file with the expansion's stock opens.
+  await importFile(page, { name: 'steam.json', buffer: Buffer.from(encodeLayout(steamBoard())) })
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
+  await expect(page.locator('#world')).toHaveText('Steam special')
 
   // A layout that 1.1.2 exported opens as before.
   await importFile(page, fixture('built.json'))

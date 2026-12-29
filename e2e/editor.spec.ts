@@ -579,6 +579,19 @@ for (const width of [390, 540])
       await tabs.nth(1).tap()
       await expect(lit).toHaveText('Buildings')
       await clear('station')
+      // The rule before the group parks under the arrow, so it is not drawn there.
+      await expect
+        .poll(() =>
+          shelf.evaluate((s) => {
+            const view = s.getBoundingClientRect()
+            return [...s.querySelectorAll('.rule')].filter((rule) => {
+              const r = rule.getBoundingClientRect()
+              const near = r.left - view.left
+              return getComputedStyle(rule).visibility === 'visible' && near > 0 && near < 60
+            }).length
+          }),
+        )
+        .toBe(0)
       await tabs.nth(2).tap()
       await expect(lit).toHaveText('Details')
       // Another theme opens on the same group.
@@ -645,5 +658,37 @@ test('a mouse drags the selected tree by its crown and still grabs another at on
   expect((await pieces(page))[1]).toMatchObject({ x: second.x, z: second.z })
   await drag(...spots[1])
   await expect.poll(async () => (await pieces(page))[1].x).toBeLessThan(second.x - 1)
+  expect(errors).toEqual([])
+})
+
+test('the piece the Scenery tray is showing drags instead of dropping another', async ({
+  page,
+  errors,
+}) => {
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await page.locator('[data-action=ed-kind-pine]').click()
+  await spread(page, [0, 0, 0], [0, 0, 6], 40)
+  await frames(page, 12)
+  const [x, y] = await at(page, 0, 0, 0)
+  await page.mouse.click(x, y)
+  await idle(page)
+  await expect.poll(async () => (await pieces(page)).length).toBe(1)
+  // Shift + click selects without leaving the Scenery tool.
+  await page.keyboard.down('Shift')
+  await page.mouse.click(x, y)
+  await page.keyboard.up('Shift')
+  await expect(page.locator('.ed-head h3')).toHaveText('Pine')
+  await expect(page.locator('.ed-tray .ed-hint')).toHaveText('Drag it to move it.')
+  await frames(page, 4)
+  const [before] = await pieces(page)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 60, y + 45, { steps: 6 })
+  await page.mouse.up()
+  await idle(page)
+  await expect.poll(async () => (await pieces(page))[0].x).not.toBe(before.x)
+  expect(await pieces(page)).toHaveLength(1)
   expect(errors).toEqual([])
 })

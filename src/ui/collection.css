@@ -65,6 +65,11 @@
   .gauge-pick [role="radio"] {
     min-height: 44px;
   }
+  .consist .cars li button,
+  .consist .swatches [role="radio"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 @media (forced-colors: active) {
   .gauge-pick [role="radio"][aria-checked="true"] {
@@ -387,7 +392,14 @@ button.loading .card-title::before {
 }
 .tile span {
   display: grid;
+  flex: none;
   line-height: 1.25;
+}
+/* A long engine's drawing gives way to its name. */
+.tile svg {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
 }
 .tile small {
   color: var(--hint);
@@ -425,6 +437,11 @@ button.loading .card-title::before {
   flex: none;
   display: flex;
   justify-content: center;
+}
+/* The American coaches are longer than the column. */
+.car-art svg {
+  max-width: 100%;
+  height: auto;
 }
 .car-name {
   flex: 1;
