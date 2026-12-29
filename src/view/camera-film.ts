@@ -12,6 +12,7 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  SRGBColorSpace,
   type Texture,
   UnsignedIntType,
   Vector2,
@@ -307,8 +308,8 @@ export class Film {
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
   private page: Mesh<PlaneGeometry, ShaderMaterial>
-  /** The same print with a valley's air in it, by day and with the lamps lit, each to be enlarged or not. */
-  private prints = new Map<string, ShaderMaterial>()
+  /** The same print with a valley's air in it, by day and with the lamps lit. */
+  private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
   /** A brisk picture's print, at the size of the scene, and the pass that enlarges it. */
   private proof?: WebGLRenderTarget
   private enlarger?: ShaderMaterial
@@ -375,9 +376,6 @@ export class Film {
       uniform vec2 clip,pixel;
       uniform sampler2D photo,depths;
       uniform float focus,blur,darken,filmGrain;
-      #ifdef PROOF
-      #include <tonemapping_pars_fragment>
-      #endif
       #ifdef AIR
       uniform vec3 air;
       uniform sampler2D soft;
@@ -453,17 +451,10 @@ export class Film {
         c=mix(grey*vec3(.93,.99,1.09),c,mix(1.,.3+.7*smoothstep(.012,.15,grey),dark));
         #endif
         gl_FragColor=vec4(c,1.);
-        #ifdef PROOF
-        // three.js grades only what goes straight to the page.
-        gl_FragColor=sRGBTransferOETF(vec4(ACESFilmicToneMapping(gl_FragColor.rgb),1.));
-        #else
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        #endif
         gl_FragColor.rgb=mix(vec3(dot(gl_FragColor.rgb,vec3(.22,.67,.11))),gl_FragColor.rgb,1.07);
-        #ifndef PROOF
         gl_FragColor.rgb+=(seed-.5)*(.008*filmGrain);
-        #endif
       }`,
     })
     this.page = new Mesh(this.screen, this.material)
@@ -546,7 +537,13 @@ export class Film {
     const r = this.renderer
     r.info.reset()
     // Only a print with air looks at smaller copies of the picture.
-    if (this.target && this.copied !== !!this.air) this.resize(true)
+    if (this.target && this.copied !== !!this.air) {
+      this.resize(true)
+      // Nor does either kind of land use the other's programs. They are small and quick to make again.
+      const { AIR, LAMPS } = this.prints
+      for (const m of this.air ? [this.material] : [AIR, LAMPS, this.melt, this.enlarger])
+        m?.dispose()
+    }
     const blur = this.target ? aperture * clamp(this.target.height / 950, 0.6, 2) : 0
     if (this.target && this.copied) {
       // And only where the lens is soft enough to look past the picture itself. A new picture makes
@@ -574,7 +571,6 @@ export class Film {
           extra.shade.value = lamps.shade
         }
         extra.soft.value = u.blur.value ? this.gather(this.target) : null
-        extra.toneMappingExposure.value = r.toneMappingExposure
         this.page.material = this.print(lamps?.power ? 'LAMPS' : 'AIR')
         if (this.hurried) this.page.material = this.enlarge(this.target)
       }
@@ -591,32 +587,39 @@ export class Film {
     soft: { value: null as Texture | null },
     shade: { value: new Color() },
     dark: { value: 0 },
-    toneMappingExposure: { value: 1 },
   }
-  private print(land: 'AIR' | 'LAMPS') {
+  private print(kind: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
-    const kind = this.hurried ? `${land} PROOF` : land
-    let print = this.prints.get(kind)
-    if (!print) {
-      print = new ShaderMaterial({
-        depthWrite: false,
-        depthTest: false,
-        defines: { AIR: '', [land]: '', ...(this.hurried && { PROOF: '' }) },
-        uniforms: { ...uniforms, ...this.extra },
-        vertexShader,
-        fragmentShader,
-      })
-      this.prints.set(kind, print)
-    }
-    return print
+    this.prints[kind] ??= new ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      defines: { AIR: '', [kind]: '' },
+      uniforms: { ...uniforms, ...this.extra },
+      vertexShader,
+      fragmentShader,
+    })
+    return this.prints[kind]
   }
   /** Make the print at the size of the scene, for the pass this returns to enlarge onto the page. */
   private enlarge({ width, height }: WebGLRenderTarget) {
     const { uniforms, vertexShader } = this.material
-    this.proof ??= new WebGLRenderTarget(width, height, { depthBuffer: false })
+    // three.js grades and encodes only what goes to the page or to a headset, and compiles a second
+    // program for anything else. Passing for a headset's picture keeps this to the one print, and
+    // the plain format keeps the card from encoding it again.
+    this.proof ??= Object.assign(
+      new WebGLRenderTarget(width, height, {
+        depthBuffer: false,
+        colorSpace: SRGBColorSpace,
+        internalFormat: 'RGBA8',
+      }),
+      { isXRRenderTarget: true },
+    )
     this.proof.setSize(width, height)
+    // The grain belongs to the page, so it is laid on after the enlarging.
+    uniforms.filmGrain.value = 0
     this.renderer.setRenderTarget(this.proof)
     this.renderer.render(this.output, this.projection)
+    uniforms.filmGrain.value = 1
     this.enlarger ??= new ShaderMaterial({
       depthWrite: false,
       depthTest: false,
@@ -660,7 +663,8 @@ export class Film {
   dispose() {
     this.target?.dispose()
     this.material.dispose()
-    for (const print of this.prints.values()) print.dispose()
+    this.prints.AIR?.dispose()
+    this.prints.LAMPS?.dispose()
     this.proof?.dispose()
     this.enlarger?.dispose()
     this.soft?.dispose()

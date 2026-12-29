@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AutoResolution } from '../src/view/camera-film.ts'
+import { AutoResolution, BRISK, sizes } from '../src/view/camera-film.ts'
 import { random } from '../src/world/math.ts'
 
 function frames(budget: AutoResolution, n: number, dt: number) {
@@ -190,4 +190,26 @@ test('a hidden tab or a long load wipes the record of missed frames', () => {
     auto.sample(0)
   }
   assert.equal(auto.scale, 1)
+})
+
+test('a brisk picture keeps to its pixels, loses less on a small screen and never undoes Auto', () => {
+  const drawn = (pixels: number, scale: number) => {
+    const { page, share } = sizes(pixels, scale, true)
+    return { page: pixels * page ** 2, scene: pixels * (page * share) ** 2, scale: page, share }
+  }
+  // The Retina laptop at Auto's usual size: 0.8 of the page's width, and 0.65 for the scene.
+  const laptop = drawn(2200000, 1)
+  assert.ok(Math.abs(laptop.scale - 0.8) < 0.005)
+  assert.ok(Math.abs(laptop.scale * laptop.share - 0.65) < 0.005)
+  // A screen with fewer pixels keeps more of them, up to all.
+  const desktop = drawn(1460000, 1)
+  assert.ok(desktop.scale > 0.98 && desktop.scale * desktop.share > 0.79)
+  assert.deepEqual(sizes(900000, 1, true), { page: 1, share: 1 })
+  for (const pixels of [500000, 1460000, 2200000])
+    for (const scale of [1, 0.93, 0.85, 0.75, 0.65]) {
+      const { page, scene, scale: width, share } = drawn(pixels, scale)
+      assert.ok(page <= BRISK.page + 1 && scene <= BRISK.scene + 1 && share <= 1)
+      assert.ok(width <= scale, 'the page is no larger than Auto allows')
+      assert.deepEqual(sizes(pixels, scale, false), { page: scale, share: 1 })
+    }
 })

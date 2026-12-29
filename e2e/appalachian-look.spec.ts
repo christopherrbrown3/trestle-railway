@@ -275,6 +275,129 @@ const throughTheLens = (page: Page) =>
     return { elsewhere, here, inside, outside, across, radius }
   })
 
+/**
+ * Which views of a board draw the brisk picture, and what that print makes of two cards: a dark one
+ * with a slanted edge, in focus, before a bright wall. The full print of the same cards is beside it.
+ */
+const brisk = (page: Page, layout: Layout) =>
+  page.evaluate(async (layout) => {
+    type Made = {
+      position: { set(x: number, y: number, z: number): void }
+      rotation: { z: number }
+    }
+    type Make<T, A extends unknown[]> = { constructor: new (...a: A) => T }
+    const game = window.trestle.game as unknown as {
+      closed: boolean
+      replace(layout: unknown, reset?: boolean): Promise<boolean>
+      setQuality(quality: string): void
+      draw(dt: number): void
+      photo(): Promise<Blob>
+      rig: { view: string; inCab: boolean; update?: unknown }
+      scene: Make<{ add(...things: unknown[]): void }, []>
+      camera: Make<unknown, [number, number, number, number]>
+      sky: {
+        air: { clone(): { set(x: number, y: number, z: number): unknown } }
+        back: unknown
+        sun: { shadow: { mapSize: { x: number } } }
+      }
+      film: {
+        brisk: boolean
+        air?: unknown
+        lamps?: unknown
+        screen: unknown
+        material: unknown
+        target: { width: number; samples: number }
+        draw(scene: unknown, camera: unknown, focus: number, aperture: number): void
+      }
+    }
+    const { film, sky, rig } = game
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement
+    const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
+    game.closed = true
+    // Only the choice is under test here, not the pictures, which take a software renderer long.
+    const real = Object.getPrototypeOf(film).draw as typeof film.draw
+    film.draw = () => {}
+    rig.update = () => {}
+    const chosen = (quality: string, view: string, inCab = false) => {
+      game.setQuality(quality)
+      Object.assign(rig, { view, inCab })
+      game.draw(0)
+      return `${film.brisk} ${sky.sun.shadow.mapSize.x}`
+    }
+    const alpine = chosen('auto', 'follow')
+    await game.replace(layout, true)
+    const views = {
+      alpine,
+      follow: chosen('auto', 'follow'),
+      cab: chosen('auto', 'follow', true),
+      overview: chosen('auto', 'overview'),
+      trackside: chosen('auto', 'trackside'),
+      fine: chosen('fine', 'follow'),
+      economy: chosen('economy', 'follow'),
+      again: chosen('auto', 'follow'),
+    }
+    let posed = true
+    film.draw = () => {
+      posed = film.brisk
+    }
+    await game.photo()
+
+    // A screen this dense gives the picture the pixels it has on a laptop.
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
+    game.setQuality('auto')
+    const Mesh = (sky.back as Make<Made, [unknown, unknown]>).constructor,
+      Card = (film.screen as Make<unknown, [number, number]>).constructor,
+      Paint = (film.material as Make<unknown, [object]>).constructor
+    const scene = new game.scene.constructor()
+    const card = (size: number, x: number, z: number, tone: number, lean = 0) => {
+      const mesh = new Mesh(
+        new Card(size, size),
+        new Paint({
+          vertexShader:
+            'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+          fragmentShader: `void main(){ gl_FragColor=vec4(vec3(${tone.toFixed(3)}),1.); }`,
+        }),
+      )
+      mesh.position.set(x, 0, -z)
+      mesh.rotation.z = lean
+      scene.add(mesh)
+    }
+    card(20, 10, 10, 0.03, 0.12)
+    card(60, 0, 10.4, 0.5)
+    const camera = new game.camera.constructor(40, canvas.width / canvas.height, 0.1, 1000)
+    const take = (hurry: boolean) => {
+      film.brisk = hurry
+      film.air = sky.air.clone().set(500, 900, 0)
+      film.lamps = undefined
+      real.call(film, scene, camera, 10, 0)
+      const { width, height } = canvas
+      const row = new Uint8Array(width * 4)
+      // Where the slanted edge crosses each of many lines, count the tones between dark and bright.
+      let between = 0
+      let wall = 0
+      let post = 0
+      for (let i = 0; i < 40; i++) {
+        gl.readPixels(0, Math.round(height * 0.3) + i, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, row)
+        wall = row[Math.round(width * 0.3) * 4 + 1]
+        post = row[Math.round(width * 0.7) * 4 + 1]
+        for (let x = Math.round(width * 0.3); x < width * 0.7; x++) {
+          const tone = row[x * 4 + 1]
+          if (tone > post + 25 && tone < wall - 25) between++
+        }
+      }
+      return {
+        wall,
+        post,
+        between: between / 40,
+        page: width,
+        scene: film.target.width,
+        samples: film.target.samples,
+        error: gl.getError(),
+      }
+    }
+    return { views, posed, full: take(false), quick: take(true) }
+  }, layout)
+
 test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
   page,
   errors,
@@ -327,6 +450,39 @@ test('out of focus a far lamp melts into an even disc, and the subject before it
     post = across.slice(15)
   expect(Math.min(...wall), 'the wall is as bright beside the post').toBeGreaterThan(across[0] * 0.92)
   expect(Math.max(...post), 'and nothing of it leaks over the edge').toBeLessThan(across[0] * 0.25)
+  expect(errors).toEqual([])
+})
+
+test('only the following view on Auto draws a smaller scene, and its print keeps the tones and clean edges', async ({
+  page,
+  errors,
+}) => {
+  await page.setViewportSize({ width: 1680, height: 871 })
+  await expect(page.locator('#loading')).toBeHidden()
+  const { views, posed, full, quick } = await brisk(page, hollow())
+  const whole = 'false 2048'
+  expect(views).toEqual({
+    alpine: whole,
+    follow: 'true 1024',
+    cab: whole,
+    overview: whole,
+    trackside: whole,
+    fine: whole,
+    economy: 'false 1024',
+    again: 'true 1024',
+  })
+  expect(posed, 'a photograph is drawn whole').toBe(false)
+  expect(full.scene).toBe(full.page)
+  expect(quick.page / full.page).toBeLessThan(0.86)
+  expect(quick.scene / full.page).toBeLessThan(0.7)
+  expect(quick.samples).toBe(0)
+  expect(Math.abs(quick.wall - full.wall), 'the wall has the same tone').toBeLessThanOrEqual(3)
+  expect(Math.abs(quick.post - full.post), 'and so has the post').toBeLessThanOrEqual(3)
+  expect(full.wall).toBeGreaterThan(full.post + 80)
+  // Without smoothing a slanted edge steps from dark to bright with little between.
+  expect(quick.between, 'the edge is blended').toBeGreaterThan(0.9)
+  expect(quick.between, 'and still sharp').toBeLessThan(4)
+  expect([full.error, quick.error]).toEqual([0, 0])
   expect(errors).toEqual([])
 })
 
