@@ -55,7 +55,7 @@ jobs:
   # levels test passed 4 tests in 8.8 minutes, at the edge of the limit, and slow runners time
   # it out. Three shards put the heavy test beside only quick ones, near 5 minutes at most.
   # The Laurel Gap test of 2.0.0 draws the largest board, and with it one shard of three ran past
-  # the limit again. Six pair the 11 tests and put that one beside a quick one.
+  # the limit again. Six pair the 12 tests and put its two beside quick ones.
   webkit:
     name: webkit (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
