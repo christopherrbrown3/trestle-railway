@@ -204,9 +204,9 @@ export function pickAt(
 }
 
 /**
- * The piece drawn under a tap or cursor, by its whole wire box, so a tree counts by its crown and a
- * house by its roof. Of several, the one standing nearest the viewer. `reach` widens the box for a
- * finger.
+ * The piece drawn under a tap or cursor. A tree counts by the outline of its crown, narrowing to the
+ * top, so another can be planted close beside it. Anything else counts by its whole wire box. Of several, the one standing nearest the viewer. `reach` widens the box for a
+ * finger, and `counts` can leave pieces out.
  */
 export function pieceAt(
   layout: Layout,
@@ -215,6 +215,7 @@ export function pieceAt(
   x: number,
   y: number,
   reach = 0,
+  counts: (piece: Placement) => boolean = () => true,
 ): Target | undefined {
   let best: Target | undefined
   let front = -Infinity
@@ -222,7 +223,7 @@ export function pieceAt(
     const ground = surfaceY(field, piece)
     const info = SCENERY[piece.kind]
     const foot = project({ x: piece.x, y: ground, z: piece.z })
-    if (!foot.visible || foot.y <= front) continue
+    if (!foot.visible || foot.y <= front || !counts(piece)) continue
     // Most of a wood is nowhere near the tap. A box is never wider on the screen than its size here.
     const top = project({ x: piece.x, y: ground + info.height * piece.scale, z: piece.z })
     const side = project({ x: piece.x + 1, y: ground, z: piece.z })
@@ -231,9 +232,12 @@ export function pieceAt(
       hypot(side.x - foot.x, side.y - foot.y),
       hypot(deep.x - foot.x, deep.y - foot.y),
     )
-    const near = hypot(...info.half) * piece.scale * metre * 2 + reach + 4
-    if (segment(x, y, foot, top).d > near) continue
-    if (!boxed(piece, ground, project, x, y, reach)) continue
+    const wide = piece.scale * metre
+    const { d, t } = segment(x, y, foot, top)
+    if (isTree(piece.kind)) {
+      if (d > max(...info.half) * wide * (1 - 0.8 * t) + reach) continue
+    } else if (d > hypot(...info.half) * wide * 2 + reach + 4) continue
+    else if (!boxed(piece, ground, project, x, y, reach)) continue
     front = foot.y
     best = { kind: 'piece', id: piece.id }
   }

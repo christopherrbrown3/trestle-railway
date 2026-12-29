@@ -617,6 +617,8 @@ export class Editor {
     }
     if (mod || e.altKey) return false
     if (e.key === 'Escape') {
+      // An open menu closes first.
+      if (!this.panels.pop.hidden) return false
       if (this.press || this.anchor) this.cancel()
       else if (this.selection) this.select(undefined)
       else if (this.tool === 'scenery' && this.placing) this.stopPlacing()
@@ -941,7 +943,14 @@ export class Editor {
   private standing(x: number, y: number) {
     const { game } = this
     const reach = this.modifiers.mouse || this.keyboard ? 0 : 10
-    return pieceAt(game.layout, game.field, this.view().project, x, y, reach)
+    // A bench or a mail cart belongs on a platform, so there the platform is ground to place it on.
+    const g =
+      this.placing && !this.selection && SCENERY[this.kind].group === 'details'
+        ? game.ground(x, y)
+        : undefined
+    const paved = !!g && restingLift(game.layout, this.kind, g.x, g.z, game.field) > 0
+    const counts = (p: Placement) => !paved || (p.kind !== 'platform' && p.kind !== 'depot')
+    return pieceAt(game.layout, game.field, this.view().project, x, y, reach, counts)
   }
 
   private finish(press: Press) {
