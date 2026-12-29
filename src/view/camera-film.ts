@@ -243,8 +243,8 @@ const MELT = `
 
 /**
  * The most pixels a brisk picture has on the page, and the most its scene is drawn with. The laptop
- * this is tuned on holds 60 pictures a second with these when it is hot, and the next finer pair
- * does not (docs/laurelgap.md). There they come to 0.8 and 0.65 of the page's usual width. A screen
+ * this is tuned on holds 60 pictures a second in Chrome with these when it is hot, and the next
+ * finer pair does not (docs/laurelgap.md). There they come to 0.8 and 0.65 of the page's usual width. A screen
  * that shows fewer pixels gives up less, and a device that Auto has slowed further keeps what it had.
  */
 export const BRISK = { page: 1410000, scene: 930000 }

@@ -484,7 +484,7 @@ export class Railway {
   }
   /**
    * Following a train through Laurel Gap is the costliest view there is, and on Auto it gives up some
-   * sharpness to keep moving on a hot laptop. The owner chose that trade for this view alone. A
+   * sharpness to keep moving on a hot laptop. That trade is made for this view alone. A
    * phone already draws fewer lines than its screen has, and a photograph has all the time it needs.
    */
   private get brisk() {
