@@ -18,18 +18,19 @@ import {
 } from '../src/ui/tray-model.ts'
 import { type Kind, LANDS, type Landscape, objects } from '../src/world/types.ts'
 
-// The scenery tray groups kinds by theme. Dev builds, e2e builds and these tests offer every kind;
-// production builds offer only the ready ones, and `offered(..., false)` stands in for them here.
+// The scenery tray groups kinds by theme. `everything` is what dev builds, e2e builds and these
+// tests offer, and `production` what a player gets. `swiss` stands in for a palette of one theme.
 
 const everything: Kind[] = offered([...objects], (k) => SCENERY[k].ready, true)
 const production: Kind[] = offered([...objects], (k) => SCENERY[k].ready, false)
+const swiss: Kind[] = [...FORMAT_1.kinds]
 const shelf = (palette: readonly Kind[], theme: TrayTheme) =>
   GROUPS.flatMap((group) => themeKinds(palette, theme, group))
 
 test('the tray lists only the themes that have kinds of their own', () => {
   assert.deepEqual(trayThemes(everything), ['alpine', 'appalachian'])
-  // The Appalachian kinds stay hidden in production until L2, so only Alpine is offered.
-  assert.deepEqual(trayThemes(production), ['alpine'])
+  assert.deepEqual(trayThemes(production), ['alpine', 'appalachian'])
+  assert.deepEqual(trayThemes(swiss), ['alpine'])
   // Shared kinds alone make no theme.
   assert.deepEqual(trayThemes(everything.filter((k) => SCENERY[k].theme === 'shared')), [])
   // Old West and City have no kinds yet.
@@ -52,7 +53,7 @@ test('each theme shows its own kinds and the shared ones, never another theme’
   assert.ok(shelf(everything, 'appalachian').includes('oak'))
   assert.ok(!shelf(everything, 'appalachian').includes('pine'))
   assert.ok(!shelf(everything, 'alpine').includes('oak'))
-  assert.ok(!shelf(production, 'alpine').includes('oak'))
+  assert.ok(shelf(production, 'appalachian').includes('oak'))
 })
 
 test('shared kinds come at the end of their group in every theme', () => {
@@ -96,7 +97,7 @@ test('the tray opens on the layout’s own theme', () => {
   assert.equal(opens('winter', both), 'alpine')
   assert.equal(opens('appalachian', both), 'appalachian')
   // A build that does not offer the land's theme opens on the first one it does offer.
-  assert.equal(opens('appalachian', trayThemes(production)), 'alpine')
+  assert.equal(opens('appalachian', trayThemes(swiss)), 'alpine')
   for (const land of Object.keys(LANDS) as Landscape[])
     assert.ok(both.includes(opens(land, both)), land)
 })
@@ -109,7 +110,7 @@ test('a plate beyond the loaded strip falls back to its drawn mark', () => {
   assert.equal(plateCount(160, 120), 1)
   assert.equal(plateCount(159, 120), 0)
   assert.equal(plateCount(0, 0), 0)
-  // The complete strip covers every kind, even those still hidden in production.
+  // The complete strip covers every kind.
   assert.equal(plateCount(160 * objects.length, 120), objects.length)
   for (const kind of objects) {
     assert.equal(plated(kind, cached), FORMAT_1.kinds.includes(kind), kind)

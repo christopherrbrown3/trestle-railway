@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
 import { expect, frames, test } from './fixture.ts'
 
-// Choosing the gauge for a blank board. The picker shows in browser-test builds and stays hidden
-// in production until standard gauge is ready, where the dialog and the board are as they were.
+// Choosing the gauge for a blank board. Metre comes first, and a board started without touching
+// the choice is the plain metre board that Trestle has always made.
 
 test.setTimeout(240_000)
 
@@ -134,20 +134,19 @@ test.describe('on a phone', () => {
   })
 })
 
-test('production shows no gauge choice and starts a metre board', { tag: '@smoke' }, async ({
-  page,
-}) => {
+test('production offers both gauges and starts a metre board unless told otherwise', {
+  tag: '@smoke',
+}, async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto('/')
   await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   await expect(page.locator('#modal [data-choice=blank]')).toBeVisible()
-  await expect(page.locator('#modal [data-choice=gauge], #modal .gauge-pick')).toHaveCount(0)
-  await expect(page.getByRole('radiogroup')).toHaveCount(0)
-  await expect(page.locator('#about-blank')).toHaveText(
-    'An empty meadow, 320 × 224 m, ready for track. Opens in Build.',
-  )
+  const gauges = page.getByRole('radiogroup', { name: 'Track gauge' })
+  await expect(gauges.getByRole('radio')).toHaveText(['Metre', 'Standard'])
+  await expect(gauges.getByRole('radio', { name: 'Metre' })).toBeChecked()
+  await expect(page.locator('#about-blank')).toContainText('An empty meadow, 320 × 224 m')
   await page.locator('[data-choice=blank]').click()
   await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
   await expect(page.getByText('Blank board ready for track')).toBeVisible()

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { encodeLayout, LIMITS, PREFIX, parseLayout, Shelf } from '../src/library/index.ts'
-import { GAUGES } from '../src/rail/types.ts'
 import {
   blankGauges,
   blankText,
@@ -148,10 +147,8 @@ test('a blank board starts in either gauge, and metre stays a format 1 board', (
   assert.equal(boardSummary(metre), 'Meadow board 320 × 224 m · no track yet')
 })
 
-test('production offers the gauge choice only when standard gauge is ready', () => {
-  // Production gets the gauges that are ready. While standard is not, that is metre and no choice.
-  const ready = (['metre', 'standard'] as const).filter((g) => GAUGES[g].ready)
-  assert.deepEqual(blankGauges(false), ready)
+test('production offers both gauges for a blank board, metre first', () => {
+  assert.deepEqual(blankGauges(false), ['metre', 'standard'])
   assert.deepEqual(blankGauges(true), ['metre', 'standard'])
   assert.equal(blankText(['metre']), 'An empty meadow, 320 × 224 m, ready for track. Opens in Build.')
   assert.match(

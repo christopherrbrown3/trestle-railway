@@ -1,6 +1,6 @@
 # Laurel Gap
 
-Laurel Gap is the Appalachian layout of the [expansion plan](expansions/appalachian.md#35-laurel-gap-targets-l1): a late October afternoon in the southern West Virginia coalfield, on a 600 × 420 m standard-gauge board with no catenary. `laurelgap()` in `src/world/laurelgap.ts` builds it as plain data, and `laurelgapHeight` is the ground of Appalachian land. It stays hidden in production builds until L2 opens it.
+Laurel Gap is the Appalachian layout of the [expansion plan](expansions/appalachian.md#35-laurel-gap-targets-l1): a late October afternoon in the southern West Virginia coalfield, on a 600 × 420 m standard-gauge board with no catenary. `laurelgap()` in `src/world/laurelgap.ts` builds it as plain data, and `laurelgapHeight` is the ground of Appalachian land. Players have it since version 2.0.0.
 
 ## The railway
 

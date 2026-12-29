@@ -155,7 +155,7 @@ export function hasTightCurveOverhang(vehicles: readonly Vehicle[], gauge: Gauge
 
 export function summary(vehicles: readonly Vehicle[]) {
   const n = vehicles.length
-  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${consistLength(vehicles)} m · up to ${topSpeed(vehicles)} km/h`
+  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${Number(consistLength(vehicles).toFixed(1))} m · up to ${topSpeed(vehicles)} km/h`
 }
 
 /** A copy with one vehicle moved by delta places, kept within the cars behind the locomotive. */
@@ -236,6 +236,19 @@ function shade(hex: string, amount: number) {
 const BOGIE = '#1d2422'
 const ROOF = '#5d6461'
 const GLASS = '#d9e6dc'
+/** Black stock, and the edge that lifts it off the dark panel behind it. */
+const COAL = '#1d1e20'
+const EDGE = '#566460'
+const GOLD = '#c6a45b'
+const STEEL = '#8d9893'
+
+const wheels = (at: readonly number[], r: number) =>
+  at
+    .map(
+      (x) =>
+        `<circle cx="${x}" cy="${4.85 - r}" r="${r}" fill="${BOGIE}" stroke="${EDGE}" stroke-width=".07"/>`,
+    )
+    .join('')
 
 function bogies(kind: Vehicle) {
   const { length, wheelbase } = STOCK[kind]
@@ -302,30 +315,69 @@ ${windows}<rect x=".3" y="2.5" width="${L - 0.6}" height=".14" fill="${light}"/>
 <rect x="1.1" y="1.5" width="1.4" height=".65" rx=".08" fill="${color}"/>`
       break
     }
-    case 'northern':
-      body = `<path d="M.25 3.6V1.25L1.2.6H${L - 3.8}L${L - 2.5}1.4V3.6Z" fill="${color}"/><rect x="1.3" y="1.35" width="1.1" height=".65" fill="${GLASS}"/><rect x="${L - 3.1}" y=".2" width=".38" height=".8" fill="${BOGIE}"/><path d="M.3 3.05H${L - 2.4}" stroke="#c6a45b" stroke-width=".12"/>`
-      break
+    case 'northern': {
+      // Black streamlining over the boiler, the livery on the skirt, and the cab at the back.
+      const spokes = [6.9, 8.87, 10.84, 12.81]
+      const drivers = spokes
+        .map(
+          (x) =>
+            `<circle cx="${x}" cy="3.96" r=".84" fill="${BOGIE}" stroke="${STEEL}" stroke-width=".13"/><circle cx="${x}" cy="3.96" r=".2" fill="${STEEL}"/>`,
+        )
+        .join('')
+      return `<path d="M1.5 4.15H18.6V3.5H1.5Z" fill="${BOGIE}"/>${wheels([2.3, 4.2, 14.7, 16.4], 0.5)}
+<path d="M.3 3.9Q.2 1.1 2.6 .75H14.6V.5H18.3V3.3H5.6Q4.4 3.3 3.9 3.9Z" fill="${COAL}" stroke="${EDGE}" stroke-width=".07"/>
+<path d="M.32 3.55Q3.4 3.5 4.3 2.1H18.3V2.85H5.2Q4 3.9 3.9 3.9H.3Z" fill="${color}"/>
+<path d="M.32 3.55Q3.4 3.5 4.3 2.1H18.3M18.3 2.85H5.2Q4.4 3.3 3.9 3.9" fill="none" stroke="${GOLD}" stroke-width=".1"/>
+<path d="M4.2 .75V.45H5.6V.75M9.4 .75Q9.5 .45 10 .45H11Q11.5 .45 11.6 .75" fill="${COAL}" stroke="${EDGE}" stroke-width=".07"/>
+<circle cx=".95" cy="1.75" r=".26" fill="#ffe9b0"/><rect x="15.7" y=".95" width=".95" height=".85" rx=".08" fill="${GLASS}"/><rect x="16.85" y=".95" width=".95" height=".85" rx=".08" fill="${GLASS}"/>
+${drivers}<rect x="3.3" y="3.55" width="1.7" height=".8" rx=".15" fill="${STEEL}"/><path d="M5 3.96H8.87M6.9 4.3H12.81" stroke="#d5dad4" stroke-width=".15"/><rect x="18.5" y="3.6" width=".7" height=".3" fill="${BOGIE}"/>`
+    }
     case 'northerntender':
-      body = `<path d="M.3 3.6V1.1H${L - 0.3}V3.6Z" fill="${color}"/><path d="M.3 1.1H${L - 0.3}" stroke="#c6a45b" stroke-width=".16"/><path d="M1.2 1.2Q${L / 2} .2 ${L - 1.2} 1.2Z" fill="${BOGIE}"/>`
-      break
+      return `<path d="M.8 1Q3 .1 5.6 .55T8.6 1Z" fill="#0f1112"/><path d="M.3 3.6V.85H8.8L9.6 1.2H13.4Q13.8 1.2 13.8 1.6V3.6Z" fill="${COAL}" stroke="${EDGE}" stroke-width=".07"/>
+<rect x=".3" y="2.1" width="13.5" height=".75" fill="${color}"/><path d="M.3 2.1H13.8M.3 2.85H13.8" stroke="${GOLD}" stroke-width=".1"/>
+<rect x="0" y="3.55" width="${L}" height=".4" fill="${BOGIE}"/>${wheels([1.5, 2.9, 4.3, 9.8, 11.2, 12.6], 0.46)}`
     case 'daycoach':
     case 'observation': {
+      const tail = kind === 'observation'
+      // The observation car ends in a rounded glass lounge.
+      const end = tail ? `Q${L - 0.3} .95 ${L - 0.3} 2.4V3.6Z` : `Q${L - 0.3} .55 ${L - 0.3} 1V3.6Z`
+      const crown = tail ? L - 3 : L - 0.8
+      const count = tail ? 11 : 12
       const windows = Array.from(
-        { length: 9 },
+        { length: count },
         (_, i) =>
-          `<rect x="${1 + (i * (L - 2)) / 9}" y="1.35" width="${(L - 2) / 14}" height=".75" fill="${GLASS}"/>`,
+          `<rect x="${(2.6 + i * 1.75).toFixed(2)}" y="1.35" width="1.25" height=".8" rx=".12" fill="${GLASS}"/>`,
       ).join('')
-      body = `<path d="M.25 3.6V1Q.25.6.8.6H${L - 0.8}Q${L - 0.25}.6 ${L - 0.25}1V3.6Z" fill="${color}"/><path d="M.3 1.05H${L - 0.3}" stroke="#c6a45b" stroke-width=".12"/>${windows}<path d="M.3 2.45H${L - 0.3}" stroke="#c6a45b" stroke-width=".1"/>`
+      const lounge = tail
+        ? `<path d="M22.1 1.35H24.2Q25.05 1.55 25.2 2.15H22.1Z" fill="${GLASS}"/>`
+        : `<rect x="${L - 1.5}" y="1.2" width=".8" height="2.2" rx=".08" fill="${dark}"/>`
+      body = `<path d="M.3 3.6V1Q.3 .55 .8 .55H${crown}${end}" fill="${color}"/><path d="M.3 1Q.4 .2 1.3 .2H${crown}Q${crown + (tail ? 1.7 : 0.4)} .25 ${tail ? L - 0.9 : L - 0.3} 1Z" fill="${COAL}" stroke="${EDGE}" stroke-width=".07"/>
+<rect x=".7" y="1.2" width=".8" height="2.2" rx=".08" fill="${dark}"/>${windows}${lounge}<path d="M.3 2.45H${L - 0.3}M.3 3.2H${L - 0.3}" stroke="${GOLD}" stroke-width=".1"/>`
       break
     }
-    case 'widecab':
-      body = `<path d="M.3 3.6V1.4L1 .75H4.4L5.2 1.4H${L - 0.5}V3.6Z" fill="${color}"/><rect x="1.5" y=".9" width="1.2" height=".7" fill="${GLASS}"/><rect x="3" y=".9" width="1.1" height=".7" fill="${GLASS}"/><path d="M.3 2.9H${L - 0.3}" stroke="#eee" stroke-width=".12"/>`
-      break
+    case 'widecab': {
+      const doors = Array.from(
+        { length: 8 },
+        (_, i) =>
+          `<path d="M${(6.6 + i * 1.25).toFixed(2)} 1.45V2.75" stroke="${EDGE}" stroke-width=".08"/>`,
+      ).join('')
+      return `<path d="M.4 3.55V1.75L1.7 1.45L2.3 .55H5.4V1.1H17.4V.6H21.4L21.9 1V3.55Z" fill="${color}" stroke="${EDGE}" stroke-width=".08"/>
+<path d="M2 1.4L2.5 .8H3.3V1.4Z" fill="${GLASS}"/><rect x="3.7" y=".8" width="1.2" height=".7" rx=".08" fill="${GLASS}"/>${doors}
+<rect x="7.4" y=".7" width="1.1" height=".4" fill="${EDGE}"/><rect x="11" y=".75" width="2.4" height=".35" fill="${EDGE}"/><path d="M18 1H21M18 1.3H21M18 1.6H21" stroke="${EDGE}" stroke-width=".12"/>
+<rect x=".35" y="3.1" width="${L - 0.7}" height=".18" fill="#e9ebe4"/><rect x="8.6" y="3.55" width="5" height=".85" rx=".2" fill="${BOGIE}"/>
+<rect x="0" y="3.5" width="${L}" height=".4" fill="${BOGIE}"/>${wheels([1.2, 2.85, 4.5, 17.8, 19.45, 21.1], 0.5)}`
+    }
     case 'hopper':
     case 'emptyhopper': {
       const load =
-        kind === 'hopper' ? `<path d="1.4 1.2Q${L / 2} .15 ${L - 1.4} 1.2Z" fill="#393b38"/>` : ''
-      body = `<path d="M.4 1H${L - 0.4}L${L - 1.2}3.25H1.2Z" fill="${color}" stroke="${dark}" stroke-width=".12"/>${load}<path d="M.7 1.2H${L - 0.7}M1 2H${L - 1}M1.3 2.8H${L - 1.3}" stroke="${light}" stroke-width=".1"/>`
+        kind === 'hopper'
+          ? `<path d="M.8 1.05Q2.6 .2 4.6 .5T8.4 .35T12.2 .45T${L - 0.8} 1.05Z" fill="#101213" stroke="${EDGE}" stroke-width=".06"/>`
+          : ''
+      const posts = Array.from({ length: 9 }, (_, i) => {
+        const x = (1.75 + i * 1.5).toFixed(2)
+        return `<path d="M${x} 1.05V3.1" stroke="${EDGE}" stroke-width=".13"/>`
+      }).join('')
+      body = `${load}<path d="M.4 1.05H${L - 0.4}V2.2L${L - 2.2} 3.1H11.2L10.4 3.9H9.2L8.6 3.1H6.9L6.3 3.9H5.1L4.3 3.1H2.2L.4 2.2Z" fill="${color}" stroke="${EDGE}" stroke-width=".08"/>${posts}<path d="M.3 1.05H${L - 0.3}" stroke="${light}" stroke-width=".16"/><path d="M.55 2.2V3.6M${L - 0.55} 2.2V3.6" stroke="${EDGE}" stroke-width=".12"/>`
       break
     }
     case 'flatbed': {

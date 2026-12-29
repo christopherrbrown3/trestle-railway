@@ -45,7 +45,7 @@ Every build stamps its version from `package.json`, its full commit and its buil
 
 ## Testing
 
-`npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium in eight shards, with the `@smoke` tests in Playwright WebKit in three shards beside them. Run `npm run e2e` locally for the whole suite in Chromium and WebKit.
+`npm run verify` runs Biome, TypeScript, the Node unit tests and the production build with budgets. CI runs the same on every pull request and on `main`, followed by Playwright Chromium in eight shards, with the `@smoke` tests in Playwright WebKit in six shards beside them. Run `npm run e2e` locally for the whole suite in Chromium and WebKit.
 
 A new feature needs behaviour tests. A visible change needs a capture inspected in a real browser. Record the browser, version and hardware, and keep automated WebKit and emulation separate from native Safari and physical devices. The [release checks](release-checks.md) distinguish a normal Safari 27 tab on the M2 from WebKit automation and emulated touch layouts.
 
@@ -70,4 +70,4 @@ The [private project](https://github.com/users/christopherrbrown3/projects/4) tr
 - **First crossing** · #1 to #5. Graphics, rail graph, the electric and coach, the gorge and arches, a complete ride.
 - **The workshop** · #6 to #9. Construction, local saving, the village, Wintertal, consists, audio and atmosphere.
 - **Release** · #10, #11 and #41. Independent tests, visual critique, stabilization, first paint on small screens, the private package, the public site and cleanup.
-- **Appalachian expansion** · #65, planned. Laurel Gap, steam and American diesel stock, bridge styles and a themed scenery tray. The [plan](expansions/appalachian.md) lists the decisions it assumes.
+- **Appalachian expansion** · #65, released as 2.0.0. Laurel Gap, steam and American diesel stock, bridge styles and a themed scenery tray. The [plan](expansions/appalachian.md) lists the decisions it assumes.

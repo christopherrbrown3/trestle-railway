@@ -24,7 +24,7 @@ const page = await browser.newPage({
 const errors = []
 const shots = []
 const held = new Set()
-const optional = /\/(?:routes\/(?:wintertal|lichtensee)\.jpg|scenery\.png)$/
+const optional = /\/(?:routes\/(?:wintertal|lichtensee|laurelgap)\.jpg|scenery\.png)$/
 const { promise: gate, resolve: release } = Promise.withResolvers()
 page.on('pageerror', (e) => errors.push(e.message))
 await page.route('**/*', async (route) => {
@@ -137,9 +137,9 @@ try {
   await page.locator('#loading').waitFor({ state: 'hidden' })
   await tap('layouts')
   await gallery()
-  const entry = await capture('gallery-entry', cards, 3)
+  const entry = await capture('gallery-entry', cards, 4)
   await page.waitForTimeout(350)
-  const pending = await capture('gallery-held', cards, 3)
+  const pending = await capture('gallery-held', cards, 4)
   await closeGallery()
   await tap('build')
   await tap('ed-tool-track')
@@ -179,17 +179,17 @@ try {
   if (!missing)
     await page.waitForFunction(() => {
       const images = [...document.querySelectorAll('#modal .gallery:first-of-type img')]
-      return images.length >= 2 && images.every((i) => i.complete && i.naturalWidth > 0)
+      return images.length >= 3 && images.every((i) => i.complete && i.naturalWidth > 0)
     })
   await page.waitForTimeout(300)
-  const loaded = await capture(`gallery-${missing ? 'fallback' : 'ready'}`, cards, 3)
+  const loaded = await capture(`gallery-${missing ? 'fallback' : 'ready'}`, cards, 4)
   await page.locator('[data-choice=builtin][data-id=wintertal]').tap()
   await page.waitForFunction(
     () =>
       document.querySelector('#world')?.textContent === 'Wintertal' &&
       !document.querySelector('#modal').open,
   )
-  assert.deepEqual(held, new Set(['lichtensee.jpg', 'wintertal.jpg', 'scenery.png']))
+  assert.deepEqual(held, new Set(['lichtensee.jpg', 'wintertal.jpg', 'laurelgap.jpg', 'scenery.png']))
   assert.deepEqual(errors, [])
   for (const sample of [...track, scenery, nextScenery])
     assert(sample.bright > 0.005, 'Build controls painted black')

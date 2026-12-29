@@ -48,7 +48,7 @@ const help = [
   ['A D · ← →', 'Reverse or forward'],
   ['Space', 'Pause or resume'],
   ['B', 'Apply or release brakes'],
-  ['Q', 'Sound the horn'],
+  ['Q', 'Sound the horn or whistle'],
   ['N', 'Ring the bell, on engines that carry one'],
   ['L', 'Headlights on or off'],
   ['M', 'Sound on or off'],
@@ -296,7 +296,7 @@ export class Workbench {
         const rows = game.building ? buildHelp : help
         const tail = game.building
           ? 'Every change can be undone. Run returns to the trains where you left them.'
-          : 'Sound starts when you turn it on or use the horn. Tap a train to drive it, or choose one with Trains and switches at the bottom right, which names the train you drive. In Overview and Close-up, tapping the ground recentres the view. Close this dialog and tap the scene: hidden controls return and the keys answer.'
+          : 'Sound starts when you turn it on or use the horn or whistle. Tap a train to drive it, or choose one with Trains and switches at the bottom right, which names the train you drive. In Overview and Close-up, tapping the ground recentres the view. Close this dialog and tap the scene: hidden controls return and the keys answer.'
         return panels.open(
           game.building ? 'Building' : 'Controls',
           `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>${versionFooter()}`,
