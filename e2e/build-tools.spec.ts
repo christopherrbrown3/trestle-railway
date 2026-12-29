@@ -79,7 +79,7 @@ test.describe('the ground under a brush', () => {
     await idle(page)
     expect(await strokes(page)).toHaveLength(1)
     const after = await picture()
-    // On 2.0.0 one tap changed about one pixel in fourteen here, and nobody could see it.
+    // On 2.0.0 one tap changed an eighth of the pixels here, by so little that nobody saw it.
     const changed = after.filter((v, i) => Math.abs(v - before[i]) > 8).length / after.length
     expect(changed).toBeGreaterThan(0.25)
 
