@@ -124,3 +124,34 @@ export async function steelwork(field: Field, graph: RailGraph) {
   place(await kitOf('abutment'), parts.abutment)
   return all
 }
+
+/** Build the stone viaducts of a layout in the Alps, without the tunnels cut from the same stone. */
+export function stonework(field: Field, graph: RailGraph) {
+  const line = field.layout.network.tracks
+    .filter((track) => track.structure === 'bridge')
+    .flatMap((track) => {
+      const count = Math.ceil(graph.length(track.id))
+      return Array.from(
+        { length: count + 1 },
+        (_, i) =>
+          graph.sample({ track: track.id, s: (graph.length(track.id) * i) / count, dir: 1 }).position,
+      )
+    })
+  const root = structures(field, graph, maps)
+  root.updateMatrixWorld(true)
+  const all = new Steelwork()
+  root.traverse((o) => {
+    if (!(o instanceof Mesh) || o instanceof InstancedMesh) return
+    const position = o.geometry.getAttribute('position')
+    const index = o.geometry.index
+    const corner = (i: number) =>
+      new Vector3()
+        .fromBufferAttribute(position, index ? index.getX(i) : i)
+        .applyMatrix4(o.matrixWorld)
+    for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+      const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)]
+      if (line.some(({ x, z }) => Math.hypot(a.x - x, a.z - z) < 5)) all.add(a, b, c)
+    }
+  })
+  return all
+}

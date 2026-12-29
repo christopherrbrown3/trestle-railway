@@ -11,6 +11,7 @@ import { type Growth, type Mark, Sight } from './sight.ts'
 import { EVENING } from './sky.ts'
 import { Spans } from './spans.ts'
 import { Ways } from './ways.ts'
+import { Wires } from './wires.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -297,8 +298,8 @@ export class Cameras {
       const appalachian = field.layout.land === 'appalachian'
       const ledges =
         this.ledges ?? (appalachian ? new Bedrock(field, new Ways(field, graph)) : undefined)
-      const spans = appalachian ? new Spans(field, graph) : undefined
-      this.sight = new Sight(field, this.woods, ledges, spans)
+      const spans = new Spans(field, graph)
+      this.sight = new Sight(field, this.woods, ledges, spans, new Wires(field, graph))
       this.post = undefined
     }
     return this.sight
@@ -422,11 +423,17 @@ export class Cameras {
       return
     }
     const prior = this.watch?.place
-    this.watch = watch(train, bored, this.watch)
+    // From as near as Close-up the way over the hill shows nothing but grass. It cuts across.
+    const cuts = this.view === 'macro'
+    this.watch = watch(train, bored, this.watch, cuts)
     const { place } = this.watch
     if (place === 'cab') return
     if (prior === 'cab') this.arch = -1
-    else if (prior && prior !== place) {
+    else if (cuts && prior && prior !== place) {
+      this.sight?.rest()
+      this.transition = 0
+      this.arch = -1
+    } else if (prior && prior !== place) {
       this.from.copy(this.camera.position)
       this.fromAim.copy(this.subject)
       this.fromFov = this.camera.fov

@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Line3 } from 'three'
 import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { STOCK } from '../src/rail/types.ts'
 import { Bedrock } from '../src/view/bedrock.ts'
 import { Cameras } from '../src/view/cameras.ts'
-import { asV, v, Y } from '../src/view/parts.ts'
+import { roadbed } from '../src/view/engineering.ts'
+import { asV, at, v, Y } from '../src/view/parts.ts'
 import { Sight } from '../src/view/sight.ts'
+import { mastSides } from '../src/view/track.ts'
 import { Ways } from '../src/view/ways.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { wintertal } from '../src/world/wintertal.ts'
+import { stonework } from './fixtures/bridges.ts'
 
 // Close-up used to stay where the train stood when it was chosen, often in a hillside (#168), and
 // Follow took a newly chosen train on the arm it had for the last one, through rock (#166).
@@ -33,6 +37,7 @@ function valley(aspect: number, make = laurelgap) {
   const ride = {
     rig,
     field,
+    graph,
     trains,
     on: 0,
     step(dt: number) {
@@ -108,8 +113,8 @@ for (const aspect of [1324 / 810, 540 / 960]) {
         blind = ride.rig.inCab || ride.shown(poses) >= 6 ? 0 : blind + 0.2
         longest = Math.max(longest, blind)
       }
-      // Only the flight over the Hemlock ridge, from mouth to mouth, has no train.
-      const most = make === laurelgap && on === 0 ? 6 : 1
+      // Only the Hemlock tunnel hides the whole of a train, for a moment.
+      const most = make === laurelgap && on === 0 ? 3 : 1
       assert.ok(longest < most, `no train in the picture for ${longest.toFixed(1)} s`)
     })
 }
@@ -146,3 +151,88 @@ test('Close-up keeps its train through a pinch, and lets it go for a spot in the
   ride.step(1 / 30)
   assert.ok(rig.subject.distanceTo(house) < 0.01)
 })
+
+for (const aspect of [1324 / 810, 540 / 960]) {
+  test(`Close-up keeps clear of the masts and their arms all round Lichtensee, ${aspect.toFixed(2)}`, () => {
+    const ride = valley(aspect, lichtensee)
+    const { network } = ride.field.layout
+    const sides = mastSides(network, ride.graph)
+    // Each post, and the arms from it to the wire, as src/view/track.ts puts them up.
+    const metal = network.tracks.flatMap((track) => {
+      const { sample, length } = roadbed(ride.graph, track)
+      return (sides.get(track.id) ?? []).flatMap((side, i, row) => {
+        if (side == null) return []
+        const t = sample((length * i) / row.length)
+        const k = Math.sign(side)
+        return [
+          new Line3(at(t, side, 0), at(t, side, 6.5)),
+          new Line3(at(t, side, 5.8), at(t, 0.27 * k, 6.19)),
+          new Line3(at(t, side, 5.84), at(t, -0.02 * k, 5.1)),
+        ]
+      })
+    })
+    assert.ok(metal.length > 150)
+    ride.rig.set('macro', ride.field, true)
+    const spot = v()
+    for (let i = 0, far = 0; far < 1500; i++) {
+      ride.step(1 / 30)
+      far += Math.abs(ride.trains[0].speed) / 30
+      if (ride.rig.inCab || !i) continue
+      const lens = ride.rig.camera.position
+      for (const bar of metal) {
+        const gap = bar.closestPointToPoint(lens, true, spot).distanceTo(lens)
+        assert.ok(gap > 1.3, `at ${far.toFixed(0)} m the lens is ${gap.toFixed(2)} m from a mast`)
+      }
+    }
+  })
+
+  test(`no pier of Wintertal comes before the engine in Follow or Close-up, ${aspect.toFixed(2)}`, () => {
+    let stone: ReturnType<typeof stonework> | undefined
+    for (const view of ['follow', 'macro'] as const) {
+      const ride = valley(aspect, wintertal)
+      stone ??= stonework(ride.field, ride.graph)
+      ride.rig.set(view, ride.field, true)
+      const under = new Set<string>()
+      for (let i = 0, far = 0; far < 1400; i++) {
+        const [engine] = ride.step(1 / 30)
+        far += Math.abs(ride.trains[0].speed) / 30
+        if (ride.rig.inCab || !i || i % 3) continue
+        under.add(ride.trains[0].cursor.track)
+        for (const along of [-4, 0, 4]) {
+          const mark = asV(engine.position).addScaledVector(asV(engine.tangent), along)
+          const gap = stone.hit(mark.addScaledVector(Y, 2.4), ride.rig.camera.position)
+          assert.equal(gap, Infinity, `${view}, at ${far.toFixed(0)} m: stone hides the engine`)
+        }
+      }
+      assert.ok(under.has('underpass'))
+    }
+  })
+
+  test(`Close-up cuts from mouth to mouth of the Hemlock tunnel, ${aspect.toFixed(2)}`, () => {
+    const ride = valley(aspect)
+    const { rig, graph } = ride
+    const train = ride.trains[0]
+    train.cursor = graph.offset({ track: 'hemlock-tunnel', s: 0, dir: 1 }, -40)
+    rig.set('macro', ride.field, true)
+    const prior = v()
+    let cuts = 0,
+      blind = 0,
+      longest = 0
+    for (let i = 0; i < 30 * 22; i++) {
+      const poses = ride.step(1 / 30)
+      assert.equal(rig.inCab, false)
+      const { position } = rig.camera
+      if (i && position.distanceTo(prior) > 20) cuts++
+      prior.copy(position)
+      const seen = ride.shown(poses) >= 2
+      const down = -rig.camera.getWorldDirection(v()).y
+      const when = `after ${(i / 30).toFixed(1)} s`
+      assert.ok(seen || down < 0.75, `${when} it looks down at nothing but grass, ${down}`)
+      blind = seen ? 0 : blind + 1 / 30
+      longest = Math.max(longest, blind)
+    }
+    assert.ok(train.cursor.track !== 'hemlock-tunnel', 'the train is through')
+    assert.equal(cuts, 1)
+    assert.ok(longest < 2.5, `no train in the picture for ${longest.toFixed(1)} s`)
+  })
+}
