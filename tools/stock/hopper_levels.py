@@ -20,9 +20,10 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import build
 from hopper import (
-    CAGE, CENTRES, END, LENGTH, OFFSET, PAINTED, POSTS, RADIUS, RIB, SIDE, SPACING, STENCILS, UV,
-    artwork,
+    CAGE, CENTRES, END, LENGTH, OFFSET, PAINTED, PATCHES, POSTS, RADIUS, RIB, SIDE, SPACING,
+    STENCILS, STEP, UV, artwork,
 )
+from hopper_marks import mark_sheet
 from geometry import PAINT, parts
 from northern_parts import lod
 from stock_levels import Export, Package
@@ -140,26 +141,52 @@ def skin():
     return color,np.rint(127.5*(normal+1)).astype(np.uint8)
 
 
+def steel(color,s,u,v,w,h,width,height):
+    """Sample the wall behind the ink, including a two-texel filtering margin."""
+    y,x = np.mgrid[-2:height+2,-2:width+2]
+    x = u-.5+s*((x+.5)/width-.5)*w
+    y = v-.5+((y+.5)/height-.5)*h+(222 if s<0 else 0)
+    i,j = x.astype(int),y.astype(int)
+    a,b = (x-i)[:,:,None],(y-j)[:,:,None]
+    top = (1-a)*color[j,i]+a*color[j,i+1]
+    bottom = (1-a)*color[j+1,i]+a*color[j+1,i+1]
+    return np.rint((1-b)*top+b*bottom).astype(np.uint8)
+
+
 def print_atlas(color):
-    """Keep the number boards in register when the detail file arrives."""
+    """Register the last digit and the two marks per side on the same serial step."""
     image = color.copy()
-    scale = len(image)//512
     # The stencilled panels match the sheet they stand on.
-    image[334*scale:384*scale] = np.median(
-        image[50*scale:80*scale,122*scale:138*scale].reshape(-1,4),axis=0)*(.88,.88,.88,.95)
-    if scale==1:
-        # The bed has its own colour map at this level.
-        image[384:,:477] = [255,255,255,0]
+    image[668:768] = np.median(
+        image[100:160,244:276].reshape(-1,4),axis=0)*(.88,.88,.88,.95)
     for label,tile in STENCILS.items():
-        a,b,c,d = [q*scale for q in tile]
+        a,b,c,d = tile
         y,x = np.mgrid[b:d,a:c]
         u,v = (x+.5-a)/(c-a),1-(y+.5-b)/(d-b)
+        if label.startswith("0"):
+            u = .5+.5*u
         for path in artwork(label):
             ink = np.zeros_like(u,dtype=bool)
             for (i,j),(k,l) in zip(path,path[1:]+path[:1]):
                 if j!=l:
                     ink ^= ((j>v)!=(l>v)) & (u<i+(v-j)*(k-i)/(l-j))
             image[b:d,a:c][ink] = [238,233,217,0]
+    for s,patches in PATCHES.items():
+        impressions = [bytearray() for _ in range(6)]
+        for spot,(u,v,w,h,turn,(a,b,c,d)) in enumerate(patches):
+            width,height = (d-b,c-a) if turn else (c-a,d-b)
+            blank = steel(color,s,u,v,w,h,width,height)
+            for i,impression in enumerate(impressions):
+                left = a+i*STEP
+                target = image[b-2:d+2,left-2:c+i*STEP+2]
+                if turn:
+                    target = np.rot90(target,-1)
+                target[:] = blank
+                mark_sheet(target[2:-2,2:-2],3001+i,s,spot)
+                # Compare the shapes, ignoring ink colour and the underlying steel.
+                impression.extend(np.any(target!=blank,axis=2).tobytes())
+        if not all(map(any,impressions)) or len(set(map(bytes,impressions)))!=6:
+            raise ValueError("Each hopper needs different marks on both sides")
     return image
 
 
@@ -182,15 +209,17 @@ def maps(folder):
     """Save both editable scenes' PNGs. The packer resizes the shared originals."""
     textures = {}
     for name,texture in zip(("Tinplate","Relief"),skin(),strict=True):
+        if name=="Tinplate":
+            texture = print_atlas(texture)
         n = len(texture)//2
         half = np.rint(texture.reshape(n,2,n,2,-1).mean(axis=(1,3))).astype(np.uint8)
         if name=="Relief":
             textures[name] = encode(folder,name,texture,True,png=True)
             encode(folder,name,half,True,png=True)
             continue
-        textures[name] = save(folder,name,print_atlas(texture))
+        textures[name] = save(folder,name,texture)
         save(folder,name,half)
-        textures["Boards"] = save(folder,"Boards",print_atlas(half))
+        textures["Boards"] = save(folder,"Boards",half)
     return textures
 
 
@@ -199,8 +228,6 @@ def coordinates(point,finish,color):
     x,y,z = point
     if finish=="Coal":
         return .468+x*.063,.867+z*.065
-    if point in UV:
-        return UV[point]
     if abs(abs(x)-END)<.0001 and min(abs(y-1.199),abs(y-3.765))<.0001:
         strip = (0 if z>0 else 1) if abs(abs(z)-SIDE)<.0001 else 2
         return (512+492*x/END)/1024,(15+strip*222+198*(3.765-y)/2.566)/1024
@@ -296,9 +323,13 @@ def finish_scene(folder,path,scenes,fast):
         if finish=="Chassis" or not lod.near:
             continue
         points = [(v.co.x,v.co.z,-v.co.y) for v in mesh.vertices]
-        found.update(UV.keys() & set(points))
         paint = colors[mesh.name.split("_")[0]] if finish=="Enamel" else [None]*len(points)
         uv = [coordinates(p,finish,color) for p,color in zip(points,paint,strict=True)]
+        if finish=="Enamel":
+            for index,(point,coord) in UV.items():
+                uv[index] = coord
+                if points[index]==point:
+                    found.add(index)
         layer = mesh.uv_layers.new(name="Sheet")
         for loop in mesh.loops:
             u,v = uv[loop.vertex_index]
