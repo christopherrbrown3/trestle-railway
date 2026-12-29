@@ -6,7 +6,7 @@ import { clamp, max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
 import { addMesh, at, type Frame, material, Surface, v, Y } from '../parts.ts'
-import { basis, type Parts } from './kit.ts'
+import { basis, type Parts, sheets } from './kit.ts'
 
 type Guide = ReturnType<typeof roadbed>
 type Span = { a: number; b: number; tall: boolean }
@@ -646,11 +646,13 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
         abutment(parts, t, field)
     detail()
   }
-  addMesh(root, kit.main.geometry(), mat).name = 'Steel trestles'
+  const steel = addMesh(root, kit.main.geometry(), mat)
+  steel.name = 'Steel trestles'
+  sheets(steel)
   if (!parts) return
   const concrete = new Group()
   concrete.name = 'Concrete abutments'
-  addMesh(concrete, ends.geometry(), finish(maps))
+  sheets(addMesh(concrete, ends.geometry(), finish(maps)))
   root.add(concrete)
   parts.concrete = concrete
 }

@@ -601,7 +601,7 @@ export class Railway {
     this.table.weather.frame(
       this.seconds,
       this.sky,
-      this.film.renderer.domElement.height,
+      this.film.lines,
       this.snowfall && !this.building ? (1 - coverage) * smooth(190, 75, this.rig.radius) : 0,
       this.film.quality,
       pointCap(this.film.quality, phoneLike(), this.film.adaptive),

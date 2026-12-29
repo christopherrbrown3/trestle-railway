@@ -306,8 +306,13 @@ const brisk = (page: Page, layout: Layout) =>
         lamps?: unknown
         screen: unknown
         material: unknown
-        target: { width: number; samples: number }
+        target?: { width: number; height: number; samples: number }
+        prints: Record<string, unknown>
+        print(kind: string): unknown
         draw(scene: unknown, camera: unknown, focus: number, aperture: number): void
+      }
+      table: {
+        weather: { frame(seconds: number, sky: unknown, lines: number, ...rest: unknown[]): void }
       }
     }
     const { film, sky, rig } = game
@@ -324,8 +329,21 @@ const brisk = (page: Page, layout: Layout) =>
       game.draw(0)
       return `${film.brisk} ${sky.sun.shadow.mapSize.x}`
     }
+    // A screen this dense gives the picture the pixels it has on a laptop.
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
     const alpine = chosen('auto', 'follow')
     await game.replace(layout, true)
+    // Smoke and snow are as wide as the picture they are drawn in says.
+    const { weather } = game.table
+    const blow = weather.frame
+    const smoke: boolean[] = []
+    let fewer = 0
+    weather.frame = (seconds, light, lines, ...rest) => {
+      // Economy has no print, and draws straight onto the page.
+      smoke.push(lines === (film.target?.height ?? canvas.height))
+      if (lines < canvas.height) fewer++
+      blow.call(weather, seconds, light, lines, ...rest)
+    }
     const views = {
       alpine,
       follow: chosen('auto', 'follow'),
@@ -342,8 +360,6 @@ const brisk = (page: Page, layout: Layout) =>
     }
     await game.photo()
 
-    // A screen this dense gives the picture the pixels it has on a laptop.
-    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
     game.setQuality('auto')
     const Mesh = (sky.back as Make<Made, [unknown, unknown]>).constructor,
       Card = (film.screen as Make<unknown, [number, number]>).constructor,
@@ -390,12 +406,19 @@ const brisk = (page: Page, layout: Layout) =>
         post,
         between: between / 40,
         page: width,
-        scene: film.target.width,
-        samples: film.target.samples,
+        scene: film.target?.width ?? width,
+        samples: film.target?.samples,
         error: gl.getError(),
       }
     }
-    return { views, posed, full: take(false), quick: take(true) }
+    const full = take(false),
+      quick = take(true)
+    // The print by day makes way for the one by lamplight.
+    const prints = ['LAMPS', 'AIR'].map((kind) => {
+      film.print(kind)
+      return Object.keys(film.prints).filter((k) => film.prints[k])
+    })
+    return { views, posed, full, quick, smoke, fewer, prints }
   }, layout)
 
 test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
@@ -403,6 +426,20 @@ test('an Appalachian board opens at golden hour under its own sky, and Lichtense
   errors,
 }) => {
   await expect(page.locator('#loading')).toBeHidden()
+  // The first picture leaves no shadow programs behind that were made before its lights were counted.
+  await frames(page, 4)
+  const shadows = await page.evaluate(() => {
+    const { film } = window.trestle.game as unknown as {
+      film: { renderer: { info: { programs: { type: string; cacheKey: string }[] } } }
+    }
+    return film.renderer.info.programs
+      .filter(({ type }) => type === 'MeshDepthMaterial')
+      .map(({ cacheKey }) => cacheKey.split(','))
+  })
+  expect(shadows.length).toBeGreaterThan(0)
+  // Places 34 to 46 of a key count the lights and their shadows.
+  const apart = (key: string[]) => key.filter((_, i) => i < 34 || i > 46).join()
+  expect(new Set(shadows.map(apart)).size, 'each is made once').toBe(shadows.length)
   const alpine = await look(page)
   expect(alpine).toMatchObject({ land: 'alpine', time: 0.15, ridges: false, environment: 'alps' })
 
@@ -459,7 +496,7 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
 }) => {
   await page.setViewportSize({ width: 1680, height: 871 })
   await expect(page.locator('#loading')).toBeHidden()
-  const { views, posed, full, quick } = await brisk(page, hollow())
+  const { views, posed, full, quick, smoke, fewer, prints } = await brisk(page, hollow())
   const whole = 'false 2048'
   expect(views).toEqual({
     alpine: whole,
@@ -472,6 +509,10 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
     again: 'true 1024',
   })
   expect(posed, 'a photograph is drawn whole').toBe(false)
+  expect(smoke.length).toBeGreaterThanOrEqual(7)
+  expect(smoke, 'smoke is sized for the scene it is drawn in').not.toContain(false)
+  expect(fewer, 'which has fewer lines than the page in the following view').toBe(2)
+  expect(prints, 'only one print is kept').toEqual([['LAMPS'], ['AIR']])
   expect(full.scene).toBe(full.page)
   expect(quick.page / full.page).toBeLessThan(0.86)
   expect(quick.scene / full.page).toBeLessThan(0.7)

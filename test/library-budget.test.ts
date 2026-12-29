@@ -228,10 +228,13 @@ function crossing(style?: Track['style'], height = 25, gauge: Gauge = 'standard'
   return { root, field, graph, guide: roadbed(graph, track) }
 }
 
+/** A mesh that only the shadow map draws casts in place of its model, with the same vertices. */
+const seen = (o: Object3D): o is Mesh => o instanceof Mesh && o.layers.isEnabled(0)
+
 function vertices(root: Object3D) {
   let total = 0
   root.traverse((o) => {
-    if (o instanceof Mesh)
+    if (seen(o))
       total += o.geometry.getAttribute('position').count * (o instanceof InstancedMesh ? o.count : 1)
   })
   return total
@@ -287,7 +290,7 @@ test('steel weight follows the full detail vertex cost per metre at a rail heigh
     })
     let count = 0
     root.traverseVisible((o) => {
-      if (o instanceof Mesh) count += o.geometry.getAttribute('position').count
+      if (seen(o)) count += o.geometry.getAttribute('position').count
     })
     return count
   }

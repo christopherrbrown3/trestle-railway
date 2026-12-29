@@ -234,6 +234,8 @@ The script still reports the texture row as a failure, against 56. It adds 12 to
 
 Objects stayed flat across 24 switches, and the heap ended at 16.9 MB from 14.6 MB. The phone profile in Playwright WebKit 27.2, which is emulation and not a phone, passed every row: 56 textures, 597 buffers and 51 programs, at most 1.25 × on calls and triangles, and medians of 52.6 to 58.8 fps against 45.
 
+The program count was taken by day. A night view added more, up to 55 after a tour of every view, and how many depends on the order in which layouts and views are seen. On 29 December 2026 three kinds of leftover were removed: the print by day once the lamps are lit, the shadow programs of bridges with two sides or without normals, and four that three.js made for the first picture before it had counted the lights. In Chrome, three tours of Lichtensee, Wintertal and Laurel Gap in different orders, by day, by night and with either train, then read at most 48 in the first daylight and 50 at any time. Wintertal itself fell to between 38 and 43, so the script's own limit of eight above it is now stricter than the recorded 52.
+
 Laptop frame rates were not settled by this run. Load averages were 30 to 165, all medians in the follow and overview views read 59.9 fps, and their p95 read 33 to 50 ms against the limit of 25. Wintertal's overview also read a p95 of 50 ms in an earlier run that day. They need a quiet machine.
 
 ### Failures, likely causes and owner files

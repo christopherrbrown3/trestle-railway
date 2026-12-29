@@ -6,6 +6,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
+  Object3D,
   OrthographicCamera,
   PCFShadowMap,
   type PerspectiveCamera,
@@ -308,6 +309,8 @@ export class Film {
   private target?: WebGLRenderTarget
   private material: ShaderMaterial
   private page: Mesh<PlaneGeometry, ShaderMaterial>
+  /** The scene whose lights three.js has counted. */
+  private counted?: Scene
   /** The same print with a valley's air in it, by day and with the lamps lit. */
   private prints: Partial<Record<'AIR' | 'LAMPS', ShaderMaterial>> = {}
   /** A brisk picture's print, at the size of the scene, and the pass that enlarges it. */
@@ -460,6 +463,10 @@ export class Film {
     this.page = new Mesh(this.screen, this.material)
     this.output.add(this.page)
   }
+  /** How many lines the scene is drawn with, which are fewer than the page's when it is brisk. */
+  get lines() {
+    return this.target?.height ?? this.renderer.domElement.height
+  }
   /** Auto's adaptive resolution scale, which the stock level picker reads (plan 2.7.2). */
   get adaptive() {
     return this.auto.scale
@@ -535,6 +542,12 @@ export class Film {
   }
   draw(scene: Scene, camera: PerspectiveCamera, focus: number, aperture: number) {
     const r = this.renderer
+    if (this.counted !== scene) {
+      // three.js draws a new scene's shadows before it counts the lights, and would keep the programs
+      // it made for no lights beside the right ones for good. This counts them and compiles nothing.
+      r.compile(new Object3D(), camera, scene)
+      this.counted = scene
+    }
     r.info.reset()
     // Only a print with air looks at smaller copies of the picture.
     if (this.target && this.copied !== !!this.air) {
@@ -590,6 +603,10 @@ export class Film {
   }
   private print(kind: 'AIR' | 'LAMPS') {
     const { uniforms, vertexShader, fragmentShader } = this.material
+    // Only one of the two is ever in use, and a layout may hold few programs (plan 5.2).
+    const other = kind === 'AIR' ? 'LAMPS' : 'AIR'
+    this.prints[other]?.dispose()
+    this.prints[other] = undefined
     this.prints[kind] ??= new ShaderMaterial({
       depthWrite: false,
       depthTest: false,
