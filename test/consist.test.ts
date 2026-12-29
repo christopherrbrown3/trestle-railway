@@ -127,6 +127,20 @@ test('every roster kind has a side profile and the new liveries are available', 
     const drawing = profile(kind, '#6f2a20')
     assert.match(drawing, /<path|<rect/)
     assert.doesNotMatch(drawing, /NaN|undefined/)
+    // Numbers that run together, such as 25.651, still parse as fewer, wrong points, and the
+    // browser drops the rest of the shape. Every command must have all of its numbers.
+    const takes: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, Q: 4, T: 2, C: 6, Z: 0 }
+    for (const [, d] of drawing.matchAll(/ d="([^"]*)"/g)) {
+      assert.match(d, /^M/, `${kind}: ${d}`)
+      for (const [, command, rest] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+        const numbers = rest.match(/-?(?:\d+\.?\d*|\.\d+)/g) ?? []
+        const each = takes[command.toUpperCase()]
+        assert.ok(each === 0 ? !numbers.length : numbers.length % each === 0, `${kind}: ${d}`)
+        assert.ok(each === 0 || numbers.length > 0, `${kind}: ${d}`)
+        // Nothing is drawn beyond the couplers or below the rail.
+        for (const n of numbers) assert.ok(Math.abs(Number(n)) <= STOCK[kind].length, `${kind}: ${d}`)
+      }
+    }
   }
   assert.ok(LIVERIES.some((l) => l.name === 'Tuscan red' && l.color === '#6f2a20'))
   assert.ok(LIVERIES.some((l) => l.name === 'Coal black' && l.color === '#1d1e20'))

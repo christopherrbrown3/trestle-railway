@@ -65,6 +65,11 @@
   .gauge-pick [role="radio"] {
     min-height: 44px;
   }
+  .consist .cars li button,
+  .consist .swatches [role="radio"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 @media (forced-colors: active) {
   .gauge-pick [role="radio"][aria-checked="true"] {

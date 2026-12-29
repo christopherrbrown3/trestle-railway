@@ -195,12 +195,12 @@ test('Laurel Gap opens and runs, and trains of either country run on both boards
     'northerntender',
     'coach',
   ])
-  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await page.getByRole('button', { name: 'Operate', exact: true }).click()
   await allMove(page)
 
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.locator('[data-choice=builtin][data-id="laurelgap"]').click()
-  await page.getByRole('button', { name: /without saving|Discard/ }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await expect(page.locator('#modal')).toBeHidden({ timeout: 120_000 })
   await expect(page.locator('#world')).toHaveText('Laurel Gap')
   await allMove(page)
@@ -215,10 +215,10 @@ test('Laurel Gap opens and runs, and trains of either country run on both boards
   await expect(
     page.getByRole('group', { name: 'Scenery theme' }).getByRole('button', { name: 'Appalachian' }),
   ).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await page.getByRole('button', { name: 'Operate', exact: true }).click()
   await relead(page, 'Laurel Gap Limited', /Electric/)
   expect((await places(page))[0].vehicles.slice(0, 2)).toEqual(['electric', 'daycoach'])
-  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await page.getByRole('button', { name: 'Operate', exact: true }).click()
   await allMove(page)
   expect(errors).toEqual([])
 })

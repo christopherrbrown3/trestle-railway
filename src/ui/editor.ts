@@ -256,6 +256,14 @@ const PLURAL: Record<Vehicle, string> = {
   hopper: 'hoppers',
   emptyhopper: 'empty hoppers',
 }
+/** Vehicles whose id does not read as a word. */
+const SINGULAR: Partial<Record<Vehicle, string>> = {
+  northerntender: 'tender',
+  daycoach: 'day coach',
+  observation: 'observation car',
+  widecab: 'wide-cab diesel',
+  emptyhopper: 'empty hopper',
+}
 export const buildHelp = [
   ['1 – 5', 'Select, track, scenery, terrain, trains'],
   ['Drag · tap tap', 'Lay track with a live preview'],
@@ -1804,7 +1812,7 @@ export class Editor {
   private describe(vehicles: readonly Vehicle[]) {
     const counts = new Map<Vehicle, number>()
     for (const v of vehicles) counts.set(v, (counts.get(v) ?? 0) + 1)
-    const parts = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v] : v}`)
+    const parts = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v] : (SINGULAR[v] ?? v)}`)
     return `${parts.join(', ')} · ${trainLength(vehicles)} m`
   }
 
