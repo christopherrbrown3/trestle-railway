@@ -182,8 +182,8 @@ test('a tipple requires room for the complete loading road on level track', () =
 
 test('the outline of the depot fills its site and stays behind the running clearance', () => {
   // The model itself is held to the same lines in test/town.test.ts.
-  assert.equal(SCENERY.depot.ready, false)
-  assert.equal(SCENERY.tipple.ready, false)
+  assert.equal(SCENERY.depot.ready, true)
+  assert.equal(SCENERY.tipple.ready, true)
   const { width, depth, height } = villageFootprints.depot
   assert.deepEqual(clearings.depot, [width / 2, depth / 2])
   const maxZ = depth / 2 + GAUGES.standard.platform - GAUGES.standard.clear

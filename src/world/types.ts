@@ -19,7 +19,7 @@ export const LANDS: Readonly<Record<Landscape, { theme: Theme; ready: boolean }>
   },
   appalachian: {
     theme: 'appalachian',
-    ready: false,
+    ready: true,
   },
 }
 /** Every kind of scenery. The plates in public/scenery.png follow this order, so append new kinds. */

@@ -20,7 +20,7 @@ Trestle needs WebGL 2. Safari on an Apple silicon Mac is the main target. Automa
 | Top centre | Operate · Build | Drive trains or change the layout |
 | Top right | Sun · speaker · eye · menu | Time of day, sound, hide the controls, more |
 | Bottom left | Camera | Choose one of five cameras |
-| Bottom centre | Controller | Pause, speed dial, throttle, direction, brake, lights, horn |
+| Bottom centre | Controller | Pause, speed dial, throttle, direction, brake, lights, horn or whistle, bell |
 | Bottom right | Train name | Choose a train and set the switches |
 
 The menu holds **Save layout**, **Save photograph**, **Hide controls**, **Picture settings**, **Controls** and **About and bug report**. Controls lists every shortcut for the current mode. The foot of the menu and of Controls names the build you are running, such as `Trestle 1.1.0 (ff38ab6)`.
@@ -37,7 +37,7 @@ Tap a train in the scene to drive it. Trestle names the train in a notice and at
 
 Use the same list to change a switch between routes A and B. If a train is on the switch, the row explains why it is locked. You can change the route once the last car clears.
 
-Sound starts off. Tap the speaker to turn it on. Sounding the horn also turns sound on and shows a brief message. The electric and the diesel have different horns.
+Sound starts off. Tap the speaker to turn it on. Sounding the horn also turns sound on and shows a brief message. Every engine has its own voice. On the Northern the horn button reads **Whistle**. The two American engines also carry a bell: **Bell**, or N, starts it ringing and stops it again.
 
 ### Cameras
 
@@ -61,7 +61,8 @@ Close any open dialog and tap the scene to use these shortcuts. When a button ha
 | A D · ← → | Reverse or forward |
 | Space | Pause or resume |
 | B | Brake |
-| Q | Horn |
+| Q | Horn or whistle |
+| N | Bell on or off, on engines that have one |
 | L | Headlights |
 | M | Sound on or off |
 | C | Next camera |
@@ -70,9 +71,9 @@ Close any open dialog and tap the scene to use these shortcuts. When a button ha
 | Esc | Close a menu or restore hidden controls |
 | ? | Show the controls |
 
-## The two routes
+## The three routes
 
-Open the gallery from the layout name at the top left. It starts with the two finished routes and a blank board.
+Open the gallery from the layout name at the top left. It starts with the three finished routes and a blank board.
 
 ![Lichtensee in the gallery](../public/routes/lichtensee.jpg)
 
@@ -82,21 +83,27 @@ Open the gallery from the layout name at the top left. It starts with the two fi
 
 **Wintertal** is a snowy figure eight at dusk. The Wintertal Local, a diesel with a boxcar, a timber flatbed and a coach, crosses its own line on a five-arch viaduct, passes the chestnut market and runs through Black Fell tunnel. A second train, the Firn Shuttle, waits braked in the Firn yard. To run it, choose it from the train button, set the Yard switch towards the shuttle bay, release the brake and apply power. The [Wintertal notes](wintertal.md) describe the passing road and the timber siding.
 
+![Laurel Gap in the gallery](../public/routes/laurelgap.jpg)
+
+**Laurel Gap** is a valley in the Appalachian coalfield on a late October afternoon, the home of the made-up Ridge & Hollow Railroad. The streamlined Northern No. 917 takes the Laurel Gap Limited, two coaches and a round-ended observation car, over a 220 m steel trestle high above the river, through the Hemlock tunnel and past the brick depot. Hollow Coal, a wide-cab diesel with six loaded hoppers, runs a lower loop beside the water. Each train has its own loop, so both run at once without meeting. To take the coal train up to the tipple, choose it from the train button and set the Tipple switch to its other route before the engine gets there. The train climbs over the timber trestle and stops at the end of the siding with its hoppers under the tipple. Reverse until the last car is clear, set the switch back and drive on.
+
+Look for the fire in the Northern's cab and the lamp on the watchman's porch after dark. The [Laurel Gap notes](laurelgap.md) describe the line, the town and the woods. The layout is the largest of the three. Its trains draw at once, and on a computer their closest detail arrives a few moments later.
+
 While the photographs load, the gallery shows a track plan for each route. You can open a line straight from its plan. Opening a route always gives you a fresh copy. To keep your changes, save them as a layout of your own.
 
 Opening a layout clears Pause and restores that route’s light. Saved trains keep the speed, throttle and brake settings in the file. Sound stays on or off as you set it, and the new layout’s soundscape starts fresh. The opening message always says whether sound is on or off.
 
 ## Build a layout
 
-Choose **Blank board** in the gallery. It opens an empty meadow of 320 × 224 m in Build mode. You can also press **Build** on any route to change it.
+Choose **Blank board** in the gallery. It opens an empty meadow of 320 × 224 m in Build mode. **Track gauge** on its card chooses **Metre**, with overhead wire as in the Alps, or **Standard**, without wire as at Laurel Gap. The gauge stays with the board. Any train runs on either, because its wheels follow the rails. You can also press **Build** on any route to change it.
 
 On an empty board the tray offers two starters, **Oval** and **Passing loop**. Either one lays a complete circuit you can drive at once. Press **Run** to return to the trains.
 
 Build has five tools along the bottom. Press 1 to 5 to switch between them.
 
 1. **Select** inspects and moves what you tap. A track shows its length, gradient and structure. You can straighten or curve it, bend it, change it between ground, bridge and tunnel, or remove it. Drag the diamond to bend a curve, a ring to move a joint, or the line itself to move it. A joint or junction shows its height, and a junction can change route here.
-2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A live preview shows the result and explains any problem before you let go.
-3. **Scenery** places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). When the shelf is wider than the screen, tap **Trees**, **Buildings** or **Details** to jump to that group, or an arrow to move along. Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
+2. **Track** lays new line. Drag from one point to another, or tap both ends. Start on an existing line to make a junction and cross one to make a diamond crossing. Choose straight or curve, the structure, and a height step in metres before you draw. A bridge can be a stone **Arch**, a **Steel** trestle or a **Timber** one, and Select changes the style of a bridge you have built. A live preview shows the result and explains any problem before you let go.
+3. **Scenery** has two themes, **Alpine** and **Appalachian**, and opens on the one that suits the layout. You can use both on any board. Alpine places trees (pine, larch, birch, shrub, boulder), buildings (station, platform, chalet, church, inn, goods shed) and details (delivery van, bench, traveller, luggage, lamp, fence). Appalachian adds oak, maple, tulip poplar, laurel and sandstone outcrop, a brick station, coal tipple, company house, company store and clapboard church, and a coal pile, water tank, signal, mail cart and crossing sign. The coal tipple stands over a level, straight track, so trains can run beneath it. When the shelf is wider than the screen, tap **Trees**, **Buildings** or **Details** to jump to that group, or an arrow to move along. Tap or drag to place. Stations and platforms turn to face the nearest line. Turn a piece by hand to fix its facing.
 4. **Terrain** raises, lowers or flattens the ground with a small, medium or large brush. Flatten levels the ground to the height where you start the stroke.
 5. **Trains** shows two groups. **Next train to place** previews a new train. Drag along a line to choose where it goes. **On the layout** lists the trains you already have. Pick one from the list or tap it on the board to edit, turn, move or remove it. On a blank board, start with **Oval** or **Passing loop** to give your trains a line to run on.
 
@@ -109,10 +116,10 @@ Each time you open a layout, the next design starts as **Valley local**, an elec
 **Change** in the Trains tool opens **New train** with the next design loaded. **Edit** on a selected train opens **Edit train** with that train loaded. Opening either one places nothing and leaves the trains on the layout as they are. The picture at the top redraws the whole train as you work.
 
 - **Name** the train. Every train needs a name of up to 120 characters.
-- Choose the **Locomotive**. The red electric No. 614 and the blue diesel No. 241 can lead any train.
-- Add **Cars behind the locomotive**. The choices are a further electric or diesel, coach B 214, covered wagon G 412 and timber flatbed R 126. A train holds up to 40 vehicles including the locomotive.
+- Choose the **Locomotive**. The red electric No. 614, the blue diesel No. 241, the steam Northern No. 917 and the wide-cab diesel No. 515 can lead any train. The Northern always brings its tender.
+- Add **Cars behind the locomotive**. The choices are a further locomotive, coach B 214, covered wagon G 412, timber flatbed R 126, the American day coach and observation car, and coal hoppers, loaded or empty. Long American cars overhang on tight curves, and the dialog says so. They still run. A train holds up to 40 vehicles including the locomotive.
 - Reorder the cars with the up and down arrows beside each one, or press Alt with ↑ or ↓ on a focused car. The bin removes a car. The locomotive always stays at the front.
-- Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre and slate are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
+- Pick a **Livery**. Signal red, lake blue, pine green, chestnut, ochre, slate, Tuscan red and coal black are ready, and **Custom** opens the system colour picker. The colour paints the bodywork of every vehicle in the train.
 
 **Add train** keeps the design as the next train to place. Tap a line to set it down. **Save train** applies the changes to the selected train. **Cancel** leaves everything as it was, and saving a train without a change leaves the undo history alone. An edited train stays on the line and slides along to make room if it grew. If there is no room, Trestle explains why and leaves the train unchanged. Editing a train is one step in the undo history.
 
@@ -183,5 +190,7 @@ A version such as `1.1.0` is a published build. A version ending in `-dev` is a 
 - Each layout can have up to 4,000 track pieces and 20,000 scenery pieces. Trestle also limits the total length of track and the number of detailed buildings. Bridges and tunnels cost more to draw than ordinary track. See [layout limits](library.md#render-budget) for the exact weights.
 - Falling snow stops while you build and when the system asks for reduced motion.
 - Safari 27 on an Apple M2 Mac, Chrome and Playwright WebKit have been tested. Phone and iPad testing used emulated screens and touch input. A physical phone or tablet may behave differently.
+- On Auto, following a train at Laurel Gap draws a slightly softer picture to keep the movement smooth. Choose Fine for full sharpness, or Economy if the picture still stutters.
+- A layout that uses anything new in version 2.0, such as American trains, standard gauge or steel bridges, cannot be opened by an older copy of Trestle. Everything saved by earlier versions opens in 2.0.
 - Fine overhead wires and foliage can shimmer at lower quality. Studio gives the cleanest result.
 - The website and source are public. Keep the portable package and test builds within the project.

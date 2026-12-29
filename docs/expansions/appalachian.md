@@ -1,6 +1,6 @@
 # Laurel Gap, the Appalachian expansion
 
-This is the working contract for [#65](https://github.com/christopherrbrown3/trestle-railway/issues/65). Nothing in it is built yet. Astra 6.3 (in Codex) builds every Blender asset in `tools/stock` and its sibling `tools/scenery`. Claude workers write the TypeScript. Every number here comes from the code on `main` at `a65613f` (1.1.2): 16.38 MiB build, 265 KiB of gzipped JavaScript, 215 Node tests. Change this file only with the producer's approval, in its own pull request.
+This is the working contract for [#65](https://github.com/christopherrbrown3/trestle-railway/issues/65). It is built, and L2 opens it in 2.0.0. Astra 6.3 (in Codex) builds every Blender asset in `tools/stock` and its sibling `tools/scenery`. Claude workers write the TypeScript. Every number here comes from the code on `main` at `a65613f` (1.1.2): 16.38 MiB build, 265 KiB of gzipped JavaScript, 215 Node tests. Change this file only with the producer's approval, in its own pull request.
 
 ## Decisions
 

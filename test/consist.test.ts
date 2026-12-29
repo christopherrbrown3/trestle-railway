@@ -118,6 +118,8 @@ test('length and speed follow STOCK', () => {
   assert.equal(topSpeed(v), Math.round(16 * 3.6))
   assert.equal(summary(v), '3 vehicles · 31 m · up to 58 km/h')
   assert.equal(summary(['electric']), '1 vehicle · 12 m · up to 76 km/h')
+  // The American lengths have hundredths, whose sums a float cannot always hold.
+  assert.equal(summary(['northern', 'northerntender']), '2 vehicles · 33.3 m · up to 79 km/h')
 })
 
 test('every roster kind has a side profile and the new liveries are available', () => {

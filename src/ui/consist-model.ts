@@ -155,7 +155,7 @@ export function hasTightCurveOverhang(vehicles: readonly Vehicle[], gauge: Gauge
 
 export function summary(vehicles: readonly Vehicle[]) {
   const n = vehicles.length
-  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${consistLength(vehicles)} m · up to ${topSpeed(vehicles)} km/h`
+  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${Number(consistLength(vehicles).toFixed(1))} m · up to ${topSpeed(vehicles)} km/h`
 }
 
 /** A copy with one vehicle moved by delta places, kept within the cars behind the locomotive. */

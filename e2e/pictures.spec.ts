@@ -96,9 +96,8 @@ test.describe('layout card pictures', () => {
   }
 })
 
-// Laurel Gap's card is on main for review builds before the layout is released. The review build's
-// three pictures are checked above; this opens the production build.
-test('the production build leaves out a layout that is not ready', async ({ page }) => {
+// The browser-test build's three pictures are checked above; this opens the production build.
+test('the production build offers all three layouts, each with its picture', async ({ page }) => {
   // The production build does not pace its drawing, so software graphics need longer.
   test.setTimeout(180_000)
   const errors: string[] = []
@@ -107,9 +106,11 @@ test('the production build leaves out a layout that is not ready', async ({ page
   await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90000 })
   await page.getByRole('button', { name: 'Layouts' }).click()
   const cards = page.locator('#modal [data-choice=builtin]')
-  await expect(cards).toHaveCount(2)
+  await expect(cards).toHaveCount(3)
   expect(
     await cards.evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.id)),
-  ).toEqual(['lichtensee', 'wintertal'])
+  ).toEqual(['lichtensee', 'wintertal', 'laurelgap'])
+  await expect(page.locator('#modal .frame img[data-photo]')).toHaveCount(3)
+  await expect(page.locator('#modal .frame svg.plan:not(.blank)')).toHaveCount(0)
   expect(errors).toEqual([])
 })

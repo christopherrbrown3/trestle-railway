@@ -58,7 +58,7 @@ const BUILT_IN = [
   },
   {
     id: 'laurelgap',
-    ready: false,
+    ready: true,
     name: 'Laurel Gap',
     image: './routes/laurelgap.jpg',
     draw: laurelgap,

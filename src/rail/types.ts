@@ -107,7 +107,7 @@ export const GAUGES: Readonly<Record<Gauge, Readonly<GaugeProfile>>> = {
   },
   standard: {
     label: 'Standard gauge',
-    ready: false,
+    ready: true,
     gauge: 1.435,
     tie: 2.59,
     switchTie: 2.9,
@@ -131,11 +131,11 @@ export const BRIDGE_STYLES: Readonly<Record<BridgeStyle, { label: string; ready:
   },
   steel: {
     label: 'Steel',
-    ready: false,
+    ready: true,
   },
   timber: {
     label: 'Timber',
-    ready: false,
+    ready: true,
   },
 }
 
@@ -216,7 +216,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 22,
     gauge: 'standard',
     role: 'locomotive',
-    ready: false,
+    ready: true,
     curve: 45,
     tender: 'northerntender',
     offset: -0.26,
@@ -229,7 +229,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 22,
     gauge: 'standard',
     role: 'tender',
-    ready: false,
+    ready: true,
     curve: 45,
   },
   daycoach: {
@@ -238,7 +238,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 22,
     gauge: 'standard',
     role: 'car',
-    ready: false,
+    ready: true,
     curve: 45,
   },
   observation: {
@@ -247,7 +247,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 22,
     gauge: 'standard',
     role: 'car',
-    ready: false,
+    ready: true,
     curve: 45,
   },
   widecab: {
@@ -256,7 +256,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 18,
     gauge: 'standard',
     role: 'locomotive',
-    ready: false,
+    ready: true,
     curve: 40,
     voice: 'chime',
   },
@@ -266,7 +266,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 16,
     gauge: 'standard',
     role: 'car',
-    ready: false,
+    ready: true,
     curve: 30,
   },
   emptyhopper: {
@@ -275,7 +275,7 @@ export const STOCK: Readonly<Record<Vehicle, Readonly<Stock>>> = {
     maxSpeed: 18,
     gauge: 'standard',
     role: 'car',
-    ready: false,
+    ready: true,
     curve: 30,
     model: 'hopper',
     load: false,

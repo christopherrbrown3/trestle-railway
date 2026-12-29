@@ -1,4 +1,6 @@
-# Trestle 1.0 release checks
+# Trestle release checks
+
+The sections up to [Laurel Gap](#laurel-gap-release-checks) record the 1.0 release. The last sections cover 2.0.0, which adds Laurel Gap.
 
 The production game runs at [trestle.christopherbrown.ai](https://trestle.christopherbrown.ai/). The [offline package](package.md) names its source revision. The [44 second film](showcase.md) shows both routes. The [guide](guide.md) explains how to drive and build.
 
