@@ -329,15 +329,19 @@ const brisk = (page: Page, layout: Layout) =>
       game.draw(0)
       return `${film.brisk} ${sky.sun.shadow.mapSize.x}`
     }
+    // A screen this dense gives the picture the pixels it has on a laptop.
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
     const alpine = chosen('auto', 'follow')
     await game.replace(layout, true)
     // Smoke and snow are as wide as the picture they are drawn in says.
     const { weather } = game.table
     const blow = weather.frame
     const smoke: boolean[] = []
+    let fewer = 0
     weather.frame = (seconds, light, lines, ...rest) => {
       // Economy has no print, and draws straight onto the page.
       smoke.push(lines === (film.target?.height ?? canvas.height))
+      if (lines < canvas.height) fewer++
       blow.call(weather, seconds, light, lines, ...rest)
     }
     const views = {
@@ -356,8 +360,6 @@ const brisk = (page: Page, layout: Layout) =>
     }
     await game.photo()
 
-    // A screen this dense gives the picture the pixels it has on a laptop.
-    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
     game.setQuality('auto')
     const Mesh = (sky.back as Make<Made, [unknown, unknown]>).constructor,
       Card = (film.screen as Make<unknown, [number, number]>).constructor,
@@ -416,7 +418,7 @@ const brisk = (page: Page, layout: Layout) =>
       film.print(kind)
       return Object.keys(film.prints).filter((k) => film.prints[k])
     })
-    return { views, posed, full, quick, smoke, prints }
+    return { views, posed, full, quick, smoke, fewer, prints }
   }, layout)
 
 test('an Appalachian board opens at golden hour under its own sky, and Lichtensee gets the Alps back', async ({
@@ -480,7 +482,7 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
 }) => {
   await page.setViewportSize({ width: 1680, height: 871 })
   await expect(page.locator('#loading')).toBeHidden()
-  const { views, posed, full, quick, smoke, prints } = await brisk(page, hollow())
+  const { views, posed, full, quick, smoke, fewer, prints } = await brisk(page, hollow())
   const whole = 'false 2048'
   expect(views).toEqual({
     alpine: whole,
@@ -495,6 +497,7 @@ test('only the following view on Auto draws a smaller scene, and its print keeps
   expect(posed, 'a photograph is drawn whole').toBe(false)
   expect(smoke.length).toBeGreaterThanOrEqual(7)
   expect(smoke, 'smoke is sized for the scene it is drawn in').not.toContain(false)
+  expect(fewer, 'which has fewer lines than the page in the following view').toBe(2)
   expect(prints, 'only one print is kept').toEqual([['LAMPS'], ['AIR']])
   expect(full.scene).toBe(full.page)
   expect(quick.page / full.page).toBeLessThan(0.86)
