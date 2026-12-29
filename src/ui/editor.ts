@@ -61,7 +61,7 @@ import {
   reshapeRail,
   setRailStructure,
 } from '../build/rail-tools.ts'
-import { holds, lengthCentre, pickAt, polyline, type Target } from '../editor/pick.ts'
+import { holds, lengthCentre, pickAt, pieceAt, polyline, type Target } from '../editor/pick.ts'
 import { PRESETS, startCircuit } from '../editor/presets.ts'
 import {
   changePiece,
@@ -81,7 +81,16 @@ import {
   siteProblem,
 } from '../editor/scenery.ts'
 import { Session } from '../editor/session.ts'
-import { BRUSHES, type Brush as BrushKind, SIZES, type Size, sculpt } from '../editor/terrain.ts'
+import {
+  BRUSHES,
+  type Brush as BrushKind,
+  dabs,
+  dwell,
+  type Rest,
+  SIZES,
+  type Size,
+  sculpt,
+} from '../editor/terrain.ts'
 import {
   moveTrain,
   placeTrain,
@@ -104,9 +113,10 @@ import {
   type Vehicle,
 } from '../rail/index.ts'
 import type { Railway } from '../view/railway.ts'
-import { surfaceY } from '../world/field.ts'
+import { surfaceY, type Trial } from '../world/field.ts'
 import { abs, clamp, cos, hypot, PI, sin } from '../world/math.ts'
 import { type Kind, type Layout, objects, type Placement } from '../world/types.ts'
+import { metres } from '../world/units.ts'
 import { control, el, icon, type Panels, safe } from './common.ts'
 import { configureTrain } from './consist.ts'
 import {
@@ -146,8 +156,9 @@ const HINTS: Record<Tool, string> = {
   select: 'Tap track, scenery or a train to inspect it. Drag a selection to move it.',
   track:
     'Drag to lay track, or tap both ends. Start on a line for a junction; cross one for a diamond.',
-  scenery: 'Tap or drag to place. Stations and platforms turn to face the nearest line.',
-  terrain: 'Drag across the ground. Flatten levels to the height where you start.',
+  scenery: 'Choose a piece to place, or tap one on the board to change it.',
+  terrain:
+    'Drag to shape the ground, or hold still to keep going. Flatten levels to where you start.',
   trains: 'Tap or drag along a line to set the next train down. Tap a train to edit it.',
 }
 const STRUCTURES: [Structure, string][] = [
@@ -287,7 +298,7 @@ export const buildHelp = [
   ['C', 'Curved or straight track'],
   ['D · Delete', 'Duplicate or remove the selection'],
   ['⌘Z · ⇧⌘Z', 'Undo and redo'],
-  ['Esc', 'Cancel, then clear the selection'],
+  ['Esc', 'Cancel, clear the selection or stop placing'],
 ]
 
 type Press = {
@@ -295,7 +306,18 @@ type Press = {
   y: number
   moved: boolean
   /** What a drag does once it moves past the tap threshold. */
-  mode: 'orbit' | 'draw' | 'piece' | 'node' | 'bend' | 'shift' | 'train' | 'paint' | 'place' | 'set'
+  mode:
+    | 'orbit'
+    | 'pan'
+    | 'draw'
+    | 'piece'
+    | 'node'
+    | 'bend'
+    | 'shift'
+    | 'train'
+    | 'paint'
+    | 'place'
+    | 'set'
   spot?: RailSpot
   grab?: Point
   /** For a piece: the pixels from its foot on the ground to the finger or cursor. */
@@ -303,6 +325,9 @@ type Press = {
   /** What a press that never moves selects, when it began on the selection but over something else. */
   under?: Target
   trail?: [number, number][]
+  /** For a brush: where it was held still, and for how many seconds it has been so now. */
+  rests?: Rest[]
+  still?: number
   level?: number
   cancelled?: boolean
 }
@@ -310,7 +335,6 @@ type Preview = { marks: Mark[]; label?: { at: Point; text: string; tone: Tone };
 
 const temp = new Vector3()
 const round = (n: number, k = 100) => Math.round(n * k) / k
-const metres = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} m`
 const grid = (n: number, step = 0.5) => Math.round(n / step) * step
 
 /** The builder. Edits are draft transactions on the live layout, previewed through the camera. */
@@ -332,6 +356,8 @@ export class Editor {
   private theme?: TrayTheme
   private level = 0
   private kind: Kind = 'pine'
+  /** Whether a tap with the Scenery tool sets the chosen kind down. It stays so, for planting many. */
+  private placing = true
   /** Where the scenery shelf was left. Unset, it opens at the start of its current group. */
   private shelfOffset?: number
   /** The scenery group on show. */
@@ -362,6 +388,8 @@ export class Editor {
   private preview?: Preview
   private dirty = true
   private keyboard = false
+  /** When the last picture was drawn, in milliseconds, for a brush held still. */
+  private ticked = 0
   private touches = new Set<number>()
   private modifiers = { shift: false, alt: false, button: 0, mouse: true }
   private holding = false
@@ -517,8 +545,17 @@ export class Editor {
     const press = this.press
     if (press?.mode === 'orbit' && this.pointer) {
       this.game.rig.turn(x - this.pointer.x, y - this.pointer.y)
-    } else if (press && !press.moved && hypot(x - press.x, y - press.y) > 6) press.moved = true
+    } else if (press && !press.moved && hypot(x - press.x, y - press.y) > 6) {
+      press.moved = true
+      // Only a tap sets a piece down. A drag over open ground moves the view, as with Select.
+      if (press.mode === 'place') press.mode = 'pan'
+    }
+    if (press?.mode === 'pan' && this.pointer) {
+      const { clientHeight } = this.game.film.renderer.domElement
+      this.game.rig.pan(x - this.pointer.x, y - this.pointer.y, clientHeight)
+    }
     if (press?.mode === 'paint') {
+      press.still = 0
       const g = this.game.ground(x, y)
       if (g) press.trail?.push([g.x, g.z])
     }
@@ -528,10 +565,11 @@ export class Editor {
   end() {
     const press = this.press
     // A quick tap can end before any frame has drawn its preview.
-    if (press && !press.cancelled && press.mode !== 'orbit' && !this.holding) this.refresh()
+    const looking = press?.mode === 'orbit' || press?.mode === 'pan'
+    if (press && !press.cancelled && !looking && !this.holding) this.refresh()
     this.press = undefined
     this.dirty = true
-    if (!press || press.cancelled || press.mode === 'orbit') {
+    if (!press || press.cancelled || looking) {
       this.preview = undefined
       return
     }
@@ -544,12 +582,27 @@ export class Editor {
   }
 
   frame() {
+    this.game.surveying = this.active && this.tool === 'terrain'
+    const now = performance.now()
+    const passed = (now - this.ticked) / 1000
+    this.ticked = now
     if (!this.active) return
+    this.hold(passed)
     if (this.dirty && !this.holding) {
       this.dirty = false
       this.refresh()
     }
     this.overlay.render(this.view(), true)
+  }
+
+  /** A raising or lowering brush held in one place goes on working there. */
+  private hold(dt: number) {
+    const press = this.press
+    const spot = press?.trail?.at(-1)
+    if (press?.mode !== 'paint' || press.cancelled || !spot || this.brush === 'flatten') return
+    press.rests ??= []
+    press.still = dwell(press.rests, press.still ?? 0, dt, ...spot)
+    this.dirty = true
   }
 
   key(e: KeyboardEvent): boolean {
@@ -566,6 +619,7 @@ export class Editor {
     if (e.key === 'Escape') {
       if (this.press || this.anchor) this.cancel()
       else if (this.selection) this.select(undefined)
+      else if (this.tool === 'scenery' && this.placing) this.stopPlacing()
       else if (this.keyboard) this.keyboard = false
       else return false
       this.dirty = true
@@ -623,6 +677,7 @@ export class Editor {
       case 'tool':
         this.cancel()
         this.tool = arg as Tool
+        this.placing = true
         this.selection = undefined
         this.yaw = undefined
         return this.render()
@@ -684,8 +739,16 @@ export class Editor {
         )
       case 'kind':
         this.kind = arg as Kind
+        this.placing = true
         this.yaw = undefined
         return this.render()
+      case 'stop': {
+        // The button goes with the state it ends, so a keyboard carries on from the chosen plate.
+        const keyed = trigger?.matches(':focus-visible')
+        this.stopPlacing()
+        if (keyed) this.tray.querySelector<HTMLElement>(`[data-action=ed-kind-${this.kind}]`)?.focus()
+        return
+      }
       case 'brush':
         this.brush = arg as BrushKind
         return this.render()
@@ -868,6 +931,19 @@ export class Editor {
     return grab && { x, y, moved: false, mode: 'piece', grab, offset }
   }
 
+  private stopPlacing() {
+    this.placing = false
+    this.preview = undefined
+    this.render()
+  }
+
+  /** The piece a tap with the Scenery tool selects, in place of setting another on top of it. */
+  private standing(x: number, y: number) {
+    const { game } = this
+    const reach = this.modifiers.mouse || this.keyboard ? 0 : 10
+    return pieceAt(game.layout, game.field, this.view().project, x, y, reach)
+  }
+
   private finish(press: Press) {
     const { game } = this
     const at = this.pointer ?? press
@@ -890,18 +966,19 @@ export class Editor {
         return
       }
       case 'place': {
-        if (!this.preview?.commit) {
-          this.select(this.pick(at.x, at.y, { pieces: true }))
-          return
-        }
-        this.preview.commit()
+        const there = this.standing(at.x, at.y)
+        // While a piece is being changed, a tap beside it only puts it down again.
+        if (there || this.selection) this.select(there)
+        else if (this.placing) this.preview?.commit?.()
+        else this.select(this.pick(at.x, at.y, { pieces: true }))
         return
       }
       case 'paint': {
         const trail = press.trail ?? []
         const radius = SIZES[this.size]
         const brush = this.brush
-        return this.commit((d) => sculpt(d, game.field, brush, trail, radius, press.level))
+        const { level, rests } = press
+        return this.commit((d) => sculpt(d, game.field, brush, trail, radius, level, rests))
       }
       case 'set':
       case 'piece':
@@ -1042,6 +1119,7 @@ export class Editor {
 
   private cancel() {
     this.press = undefined
+    if (!this.holding) this.game.mould()
     this.anchor = undefined
     this.preview = undefined
     this.dirty = true
@@ -1266,7 +1344,10 @@ export class Editor {
     this.preview = undefined
     const press = this.press
     const at = this.pointer
-    if (press?.mode !== 'orbit') {
+    // The ground rises and sinks under a brush at work, and settles when the stroke is dropped.
+    const trial = press?.mode === 'paint' && !press.cancelled ? this.trial(press) : undefined
+    this.game.mould(trial)
+    if (press?.mode !== 'orbit' && press?.mode !== 'pan') {
       if (
         this.tool === 'track' &&
         at &&
@@ -1280,7 +1361,7 @@ export class Editor {
       )
         this.previewPiece(at.x, at.y)
       else if (this.tool === 'terrain' && at && (press || this.modifiers.mouse || this.keyboard))
-        this.previewBrush(at.x, at.y, press)
+        this.previewBrush(at.x, at.y, press, trial)
       else if (this.tool === 'trains' && at && press?.mode === 'set') this.previewTrain(at.x, at.y)
       else if (press?.moved && at) this.previewDrag(press, at.x, at.y)
     }
@@ -1428,6 +1509,20 @@ export class Editor {
 
   private previewPiece(x: number, y: number) {
     const { game } = this
+    const there = this.standing(x, y)
+    if (there?.kind === 'piece') {
+      // What a tap would pick up here, so nobody expects a second piece.
+      if (this.selection && matches(this.selection, there)) return
+      const piece = pieceOf(game.layout, there.id)
+      const { label, height } = SCENERY[piece.kind]
+      const top = surfaceY(game.field, piece) + height * piece.scale
+      this.preview = {
+        marks: this.box(piece, 'ghost'),
+        label: { at: { x: piece.x, y: top, z: piece.z }, text: `Select ${label}`, tone: 'ghost' },
+      }
+      return
+    }
+    if (!this.placing || this.selection) return
     const g = game.ground(x, y)
     if (!g) return
     const kind = this.kind
@@ -1453,7 +1548,7 @@ export class Editor {
       marks: this.box(piece, problem ? 'bad' : 'ok'),
       label: {
         at: { x: px, y: surfaceY(game.field, piece) + info.height, z: pz },
-        text: problem ?? info.label,
+        text: problem ?? `Place ${info.label}`,
         tone: problem ? 'bad' : 'ok',
       },
       commit: problem
@@ -1462,38 +1557,55 @@ export class Editor {
     }
   }
 
-  private previewBrush(x: number, y: number, press?: Press) {
+  /** The ground as the stroke in hand would leave it. */
+  private trial(press: Press) {
+    const { game } = this
+    const { trail = [], level, rests } = press
+    return game.field.trial(
+      dabs(game.layout, game.field, this.brush, trail, SIZES[this.size], level, rests),
+    )
+  }
+
+  private previewBrush(x: number, y: number, press?: Press, trial?: Trial) {
     const { game } = this
     const g = game.ground(x, y)
     if (!g) return
     const radius = SIZES[this.size]
     const tone = this.brush
+    const height = (px: number, pz: number) => game.field.at(px, pz, trial?.heights)
     const ring = (cx: number, cz: number, r: number) =>
       Array.from({ length: 40 }, (_, i) => {
         const a = (i / 40) * 2 * PI
         const px = cx + cos(a) * r,
           pz = cz + sin(a) * r
-        return { x: px, y: game.field.at(px, pz) + 0.3, z: pz }
+        return { x: px, y: height(px, pz) + 0.3, z: pz }
       })
+    const edge = ring(g.x, g.z, radius)
+    // The label stands above the brush, clear of the ground it is changing.
+    const { project } = this.view()
+    const crest = edge.reduce((top, p) => (project(p).y < project(top).y ? p : top))
     const marks: Mark[] = [
-      { kind: 'line', points: ring(g.x, g.z, radius), tone, closed: true },
+      { kind: 'line', points: edge, tone, closed: true },
       { kind: 'line', points: ring(g.x, g.z, radius * 0.45), tone, closed: true, dashed: true },
     ]
     if (press?.trail && press.trail.length > 1)
       marks.push({
         kind: 'line',
-        points: press.trail.map(([px, pz]) => ({ x: px, y: game.field.at(px, pz) + 0.3, z: pz })),
+        points: press.trail.map(([px, pz]) => ({ x: px, y: height(px, pz) + 0.3, z: pz })),
         tone,
       })
     const level = press?.level ?? game.field.at(g.x, g.z)
+    // How far this stroke has moved the ground under the brush, beside the height it has reached.
+    const change = height(g.x, g.z) - game.field.at(g.x, g.z)
+    const by = trial ? ` (${change < 0 ? '−' : '+'}${metres(abs(change))})` : ''
     this.preview = {
       marks,
       label: {
-        at: { x: g.x, y: g.y, z: g.z },
+        at: crest,
         text:
           tone === 'flatten'
             ? `Level ${metres(level)}`
-            : `${BRUSHES[this.brush]} · ${radius} m · Height ${metres(game.field.at(g.x, g.z))}`,
+            : `${BRUSHES[this.brush]} · Height ${metres(height(g.x, g.z))}${by}`,
         tone: 'ghost',
       },
     }
@@ -1523,7 +1635,7 @@ export class Editor {
         marks: this.trainMarks(graph, train.id, probe, 'ok'),
         label: {
           at: graph.sample(train.cursor).position,
-          text: `${consist.name} · ${trainLength(consist.vehicles)} m`,
+          text: `${consist.name} · ${metres(trainLength(consist.vehicles))}`,
           tone: 'ok',
         },
         commit: () =>
@@ -1701,8 +1813,18 @@ export class Editor {
     if (shelf && mode === 'scenery' && shelf.dataset.theme === this.trayTheme()) {
       // Keep the live strip, including its scroll position and keyboard focus.
       for (const button of shelf.querySelectorAll('button'))
-        button.setAttribute('aria-pressed', String(button.dataset.action === `ed-kind-${this.kind}`))
+        button.setAttribute(
+          'aria-pressed',
+          String(this.placing && button.dataset.action === `ed-kind-${this.kind}`),
+        )
       el('.ed-facing .ed-note', this.tray).textContent = this.facing()
+      const status = el('.ed-placing', this.tray)
+      // Written only when it changes, so it is not read out again and its button keeps focus.
+      if (status.dataset.on !== String(this.placing) || status.dataset.kind !== this.kind) {
+        status.dataset.on = String(this.placing)
+        status.dataset.kind = this.kind
+        status.innerHTML = this.placement()
+      }
     } else {
       if (shelf) {
         // Another theme's shelf opens at the group that was on show.
@@ -1808,6 +1930,12 @@ export class Editor {
     }
   }
 
+  /** What a tap does with the Scenery tool now, and the way out of placing. */
+  private placement() {
+    if (!this.placing) return `<p class="ed-hint">${safe(HINTS.scenery)}</p>`
+    return `<p><i aria-hidden="true"></i><span>Placing <strong>${safe(SCENERY[this.kind].label)}</strong></span></p><p class="ed-hint">Each tap sets one down. Drag to move the view.</p>${control('ed-stop', 'Stop placing (Esc)', X, 'Stop', 'class="ed-plain"')}`
+  }
+
   private facing() {
     return this.yaw === undefined ? 'Automatic facing' : `${Math.round((this.yaw * 180) / PI)}°`
   }
@@ -1840,7 +1968,7 @@ export class Editor {
     const counts = new Map<Vehicle, number>()
     for (const v of vehicles) counts.set(v, (counts.get(v) ?? 0) + 1)
     const parts = [...counts].map(([v, n]) => `${n} ${n > 1 ? PLURAL[v] : (SINGULAR[v] ?? v)}`)
-    return `${parts.join(', ')} · ${trainLength(vehicles)} m`
+    return `${parts.join(', ')} · ${metres(trainLength(vehicles))}`
   }
 
   private presetButtons() {
@@ -1881,7 +2009,7 @@ export class Editor {
               `<div class="ed-palette" role="group" aria-label="${group}" data-group="${group}">${kinds
                 .map(
                   (k) =>
-                    `<button type="button" data-action="ed-kind-${k}" aria-pressed="${k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
+                    `<button type="button" data-action="ed-kind-${k}" aria-pressed="${this.placing && k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
                 )
                 .join('')}</div>`,
           )
@@ -1906,7 +2034,7 @@ export class Editor {
           )
         return `<div class="ed-shelf-head">${themes}<div class="ed-groups" role="group" aria-label="Scenery groups">${tabs}</div></div>
 <div class="ed-strip"><div class="ed-shelf" data-theme="${theme}">${groups.join('<i class="rule"></i>')}</div>${more('left', ChevronLeft)}${more('right', ChevronRight)}</div>
-<div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div>${hint}`
+<div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div><div class="ed-placing" data-on="${this.placing}" data-kind="${this.kind}" role="status">${this.placement()}</div>`
       }
       case 'terrain':
         return `<div class="ed-row"><div class="ed-seg" role="group" aria-label="Brush">${Object.entries(
