@@ -713,8 +713,9 @@ export class Sky {
   get elevation() {
     return (Math.asin(this.direction.y) * 180) / PI
   }
-  setQuality(quality: Quality) {
-    const size = quality === 'economy' ? 1024 : quality === 'studio' ? 4096 : 2048
+  /** A brisk picture draws the scene with fewer lines, which show no more than the smaller map holds. */
+  setQuality(quality: Quality, brisk = false) {
+    const size = quality === 'economy' || brisk ? 1024 : quality === 'studio' ? 4096 : 2048
     const sh = this.sun.shadow
     if (sh.mapSize.x !== size) {
       sh.mapSize.set(size, size)
