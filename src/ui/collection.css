@@ -431,6 +431,11 @@ button.loading .card-title::before {
   display: flex;
   justify-content: center;
 }
+/* The American coaches are longer than the column. */
+.car-art svg {
+  max-width: 100%;
+  height: auto;
+}
 .car-name {
   flex: 1;
   min-width: 0;

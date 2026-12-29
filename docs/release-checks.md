@@ -71,6 +71,18 @@ The Laurel Gap release is measured against Wintertal in the same run on the same
 - JavaScript heap. The Chrome heap during the churn comes back within 10 MB of where it started.
 - Soak. `scripts/stress.mjs` runs each train for 10 minutes and stays on the track, with no stall and the simulation within 1 % of wall time.
 
+## What ran for 2.0.0
+
+On 29 December 2026 these checks ran on the production build with Laurel Gap open, on an Apple M2 MacBook Air that other work shared. Browsers were headless Google Chrome 159 with Metal and headless Playwright WebKit 27.2.
+
+- **Size.** 44.73 MiB and 411 KiB of gzipped JavaScript, inside the targets of 45 MiB and 415 KiB. `stock-stats` reports every model within its budget.
+- **A lap.** In both browsers each train came round its own loop at full throttle, in 66 s and about 73 s, with no page errors and no request to another origin. All five cameras, night and the three routes in turn were opened afterwards.
+- **Saved layouts.** Lichtensee, Wintertal and a built board were saved on the live 1.1.3 site and put into the new build. All three opened with every value the same except the position of the moving train.
+- **The other layouts.** The data of Lichtensee, Wintertal and the blank board is identical to 1.1.3. Lichtensee's trackside camera stands further along the viaduct than it did.
+- **Touch.** The steps of the phone check below ran at 390 × 844 and 3× with emulated touch, apart from the five minute run and the Northern on Lichtensee, which a browser test covers. They found car drawings with missing halves and 40 pixel buttons in the train editor, which are fixed.
+
+Not tested for this build: native Safari, a physical phone, frame rate on a quiet machine and the 10 minute soak. The follow view missed its Safari limit in 2 of 5 runs when it was last measured, on 29 December ([Laurel Gap notes](laurelgap.md#how-the-land-is-dressed)).
+
 ## The owner's phone check
 
 The producer asks the owner to run Laurel Gap on the owner's own phone and sends a private copy of the release candidate, because previews never go public. The owner reports the phone model, the operating system and the browser version, and anything that failed or felt slow.

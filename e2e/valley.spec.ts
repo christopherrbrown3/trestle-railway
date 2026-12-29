@@ -1,9 +1,14 @@
 import type { Page } from '@playwright/test'
+import { encodeLayout } from '../src/library/index.ts'
+import type { Vehicle } from '../src/rail/types.ts'
+import { laurelgap } from '../src/world/laurelgap.ts'
+import { lichtensee } from '../src/world/lichtensee.ts'
+import type { Layout } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
 // Laurel Gap as a player meets it: its card, its trains, its cab and its tray, and trains of
-// either country on both boards. Two tests, so WebKit's slow software graphics can share them
-// between two shards. The log shows where their time goes.
+// either country on both boards. The smoke tests are two, so WebKit's slow software graphics can
+// share them between two shards. The log shows where their time goes.
 const clock =
   (began = Date.now()) =>
   (step: string) =>
@@ -51,36 +56,51 @@ async function allMove(page: Page) {
     .toBe(true)
 }
 
+/** The board with other vehicles in the first train. */
+function withEngine(layout: Layout, vehicles: Vehicle[]): Layout {
+  const { route: _, ...train } = layout.trains[0]
+  layout.trains[0] = { ...train, vehicles }
+  return { ...layout, name: 'Other engine', version: 2 }
+}
+
+async function importBoard(page: Page, layout: Layout) {
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import file', exact: true }).click()
+  await (await chooser).setFiles({
+    name: 'board.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(encodeLayout(layout)),
+  })
+  await expect(page.locator('#world')).toHaveText(layout.name, { timeout: 180_000 })
+  expect((await places(page))[0].vehicles).toEqual(layout.trains[0].vehicles)
+}
+
+/** From its card, leaving any changes to the open board behind. */
+async function openLaurelGap(page: Page) {
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  await page.locator('[data-choice=builtin][data-id="laurelgap"]').click()
+  const discard = page.getByRole('button', { name: 'Discard changes' })
+  if (await discard.isVisible()) await discard.click()
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 240_000 })
+  await expect(page.locator('#world')).toHaveText('Laurel Gap')
+}
+
 test('the Northern takes the Alpen Express round Lichtensee', {
   tag: '@smoke',
 }, async ({ page, errors }) => {
-  test.setTimeout(420_000)
-  await expect(page.locator('#loading')).toBeHidden()
-  // The Northern leads the Alpen Express round Lichtensee, with its tender.
-  const at = clock()
-  await relead(page, 'Alpen Express', /Northern/)
-  expect((await places(page))[0].vehicles.slice(0, 3)).toEqual([
-    'northern',
-    'northerntender',
-    'coach',
-  ])
-  await page.getByRole('button', { name: 'Operate', exact: true }).click()
-  at('the engine is swapped')
+  test.setTimeout(300_000)
+  await importBoard(page, withEngine(lichtensee(), ['northern', 'northerntender', 'coach']))
   await allMove(page)
-  at('it runs')
   expect(errors).toEqual([])
 })
 
 test('Laurel Gap opens and runs, with its own trains and a Swiss engine', {
   tag: '@smoke',
 }, async ({ page, errors }) => {
-  test.setTimeout(480_000)
-  await expect(page.locator('#loading')).toBeHidden()
+  test.setTimeout(420_000)
   const at = clock()
-  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
-  await page.locator('[data-choice=builtin][data-id="laurelgap"]').click()
-  await expect(page.locator('#modal')).toBeHidden({ timeout: 300_000 })
-  await expect(page.locator('#world')).toHaveText('Laurel Gap')
+  await openLaurelGap(page)
   at('Laurel Gap is open')
   await allMove(page)
   at('both trains run')
@@ -89,7 +109,24 @@ test('Laurel Gap opens and runs, with its own trains and a Swiss engine', {
   await frames(page, 3)
   expect(await page.evaluate(() => window.trestle.game.view)).toBe('cab')
   at('the cab is drawn')
+  await importBoard(page, withEngine(laurelgap(), ['electric', 'daycoach', 'daycoach']))
+  await allMove(page)
+  at('the Swiss engine runs')
+  expect(errors).toEqual([])
+})
 
+// Clicking through Build takes software WebKit six minutes, so CI does this in Chromium.
+test('a player swaps the engines on both boards in Build', async ({ page, errors }) => {
+  test.setTimeout(300_000)
+  await relead(page, 'Alpen Express', /Northern/)
+  expect((await places(page))[0].vehicles.slice(0, 3)).toEqual([
+    'northern',
+    'northerntender',
+    'coach',
+  ])
+  await page.getByRole('button', { name: 'Operate', exact: true }).click()
+  await allMove(page)
+  await openLaurelGap(page)
   // The tray opens on the valley's own scenery, and a Swiss engine takes the Limited.
   await page.getByRole('button', { name: 'Build', exact: true }).click()
   await page.getByRole('button', { name: /^Scenery/ }).click()
@@ -99,9 +136,7 @@ test('Laurel Gap opens and runs, with its own trains and a Swiss engine', {
   await page.getByRole('button', { name: 'Operate', exact: true }).click()
   await relead(page, 'Laurel Gap Limited', /Electric/)
   expect((await places(page))[0].vehicles.slice(0, 2)).toEqual(['electric', 'daycoach'])
-  at('the engine is swapped')
   await page.getByRole('button', { name: 'Operate', exact: true }).click()
   await allMove(page)
-  at('it runs')
   expect(errors).toEqual([])
 })
