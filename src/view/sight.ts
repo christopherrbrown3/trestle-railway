@@ -33,7 +33,7 @@ const MOVE = 0.8
 /** A bridge brings the lens no nearer than this, in metres. That close it passes under the deck. */
 const NEAREST = 9
 /** How far to the side of the line a lens still passes between the piers of a bridge, in metres. */
-const ASIDE = 3.7
+const ASIDE = 2.6
 /** The engine's middle, where the arm hangs, from rail top. */
 const MIDDLE = 1.85
 

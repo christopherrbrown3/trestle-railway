@@ -45,8 +45,10 @@ const RAISE = [0, 3.5, 8]
 const RAIL = 0.4
 /** How far a pan slides Close-up along its train, in metres, before the lens lets the train go. */
 const LEASH = 12
-/** How far ahead of the engine a chase lens makes ready for a bridge over the line, in metres. */
-const APPROACH = [0, 6, 12, 18, 24, 30, 36, 42]
+/** How near a bridge over the line has to be for a chase lens to make ready for it, and how far past
+ * the engine it then looks, so as to be clear until the train is through. In metres. */
+const READY = 60
+const APPROACH = Array.from({ length: 13 }, (_, i) => i * 6)
 /** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
 const CHANGE = 0.88
 const OVER = 15
@@ -570,6 +572,7 @@ export class Cameras {
       }
       // The way through a bridge is planned by the metre, for a slow train takes a while over it.
       const approach = APPROACH.map((metres) => there(target.train.speed < 0 ? -metres : metres))
+      const soon = approach.filter((_, i) => APPROACH[i] <= READY)
       const reach = sight.chase(
         {
           anchor: now,
@@ -579,7 +582,7 @@ export class Cameras {
           speed: target.train.speed,
           // Two and four seconds on, the way the train runs.
           ahead: [2, 4].map((seconds) => there(target.train.speed * seconds)),
-          beneath: sight.spans?.passes(approach.map(({ anchor }) => anchor)) ? approach : [],
+          beneath: sight.spans?.passes(soon.map(({ anchor }) => anchor)) ? approach : [],
           bearing: close
             ? this.bearing
             : this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
