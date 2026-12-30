@@ -20,7 +20,7 @@ import { traveler } from '../props.ts'
 import { Paints, Workshop } from '../workshop.ts'
 import { type Folk, folkOf } from './folk.ts'
 
-// Six townspeople modelled in Blender (tools/scenery/people) stand wherever an Appalachian
+// The townspeople modelled in Blender (tools/scenery/people) stand wherever an Appalachian
 // layout has a traveller. They share one file, one sheet and one material, and everyone drawn
 // as the same person at the same level is one draw.
 

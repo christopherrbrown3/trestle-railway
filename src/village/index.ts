@@ -1,5 +1,7 @@
 import { type BufferGeometry, Group } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { Field } from '../world/field.ts'
+import type { Placement } from '../world/types.ts'
 import { camphouse } from './appalachian/camphouse.ts'
 import { chapel } from './appalachian/chapel.ts'
 import { crossbuck } from './appalachian/crossbuck.ts'
@@ -51,6 +53,8 @@ export type VillagePlacement = {
   yaw?: number
   scale?: number
   seed?: number
+  /** A house whose yard would reach a track or the edge of the board stands without one. */
+  bare?: true
 }
 
 export const villageFootprints = {
@@ -76,8 +80,10 @@ export const villageFootprints = {
     depth: 12,
     height: 18,
   },
+  // Fences, a privy and a washing line stand beside the walls.
   camphouse: {
-    width: 7.1,
+    width: 10.4,
+    walls: 7.1,
     depth: 11.6,
     height: 7.1,
   },
@@ -111,7 +117,10 @@ export const villageFootprints = {
     depth: 0.5,
     height: 3.8,
   },
-} as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
+} as const satisfies Record<
+  VillageKind,
+  { width: number; walls?: number; depth: number; height: number }
+>
 
 // Retain only occupied blocks. Neighbourhoods unchanged across overlapping
 // loads share their buffers, while each village keeps its own night controls.
@@ -134,6 +143,24 @@ function within(ready: Promise<void>, ms: number): Promise<void> {
     timer = setTimeout(done, ms)
   })
   return Promise.race([ready, grace]).finally(() => clearTimeout(timer))
+}
+
+/** Whether the yard of a house lies on the board and clear of every track. */
+export function yardFits(field: Field, { x, z, yaw, scale }: Placement) {
+  const { width, depth } = villageFootprints.camphouse
+  const { layout, profile } = field
+  const across = Math.ceil(width * scale),
+    along = Math.ceil(depth * scale)
+  for (let i = 0; i <= across; i++)
+    for (let j = 0; j <= along; j++) {
+      const u = (i / across - 0.5) * width * scale,
+        v = (j / along - 0.5) * depth * scale
+      const px = x + u * Math.cos(yaw) + v * Math.sin(yaw),
+        pz = z - u * Math.sin(yaw) + v * Math.cos(yaw)
+      if (Math.abs(px) > layout.width / 2 - 0.5 || Math.abs(pz) > layout.depth / 2 - 0.5) return false
+      if (field.at(px, pz, field.rail) < Math.max(profile.clear, 2.6)) return false
+    }
+  return true
 }
 
 export function createVillage(

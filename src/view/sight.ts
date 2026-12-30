@@ -104,7 +104,9 @@ export class Sight {
           this.tops[i] = max(this.tops[i], base + factor * height)
         })
       } else if (Object.hasOwn(villageFootprints, kind)) {
-        const { width, depth, height } = villageFootprints[kind as VillageKind]
+        const lot: { width: number; walls?: number; depth: number; height: number } =
+          villageFootprints[kind as VillageKind]
+        const { width: across, walls: width = across, depth, height } = lot
         if (height * scale < 3) continue
         const c = cos(yaw),
           s = sin(yaw)
@@ -142,15 +144,20 @@ export class Sight {
     }
     return min(required, 1.46)
   }
-  /** Whether ground, a building, a ledge or the woods stand between a mark and the lens. */
-  hides(mark: Vector3, lens: Vector3) {
+  /**
+   * Whether ground, a building, a ledge or the woods stand between a mark and the lens. What
+   * grows on a bank stands `verge` metres higher than its ground, past the ballast of the mark.
+   */
+  hides(mark: Vector3, lens: Vector3, verge = 0) {
     const dx = lens.x - mark.x,
       dy = lens.y - mark.y,
       dz = lens.z - mark.z
     const flat = hypot(dx, dz)
     for (let d = 2; d < flat; d += 1.5) {
       const t = d / flat
-      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.tops) > mark.y + dy * t) return true
+      const over = d > 4 ? verge : 0
+      if (this.field.at(mark.x + dx * t, mark.z + dz * t, this.tops) + over > mark.y + dy * t)
+        return true
     }
     return this.cover.hides(mark, lens) || !!this.crags?.hides(mark, lens)
   }
@@ -163,12 +170,12 @@ export class Sight {
     return this.cover.crowds(lens) || !!this.crags?.crowds(lens)
   }
   /** The weighted share of the marks a lens cannot see. */
-  hidden(marks: readonly Mark[], lens: Vector3) {
+  hidden(marks: readonly Mark[], lens: Vector3, verge = 0) {
     let lost = 0,
       all = 0
     for (const { point, weight } of marks) {
       all += weight
-      if (this.hides(point, lens)) lost += weight
+      if (this.hides(point, lens, verge)) lost += weight
     }
     return all ? lost / all : 0
   }

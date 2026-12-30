@@ -1,11 +1,12 @@
 # The people of Laurel Gap
 
-Six townspeople in the dress of the 1940s, modelled in Blender by the scripts in this folder. Every shape, face and cloth is original, and nobody real is portrayed.
+Seven townspeople in the dress of the 1940s, modelled in Blender by the scripts in this folder. Every shape, face and cloth is original, and nobody real is portrayed.
 
 | Person | Dress |
 | --- | --- |
 | Agent | Peaked cap with a brass plate, navy waistcoat, sleeve garters and red tie, reading a pocket watch on its chain |
 | Miner | Hard cap with a lamp, canvas jacket, denim and rubber boots, a round lunch pail in one hand |
+| Collier | His mate at the end of the shift: tan cap, blue canvas jacket, brown trousers, one hand raised |
 | Lady | Wine coat with a belt, spotted scarf, felt hat with a feather, gloves and a handbag |
 | Child | Plaid dress with puffed sleeves, plaits with ribbons, a toy bear, waving |
 | Trackman | Hickory-striped overalls over a red shirt, slouch hat, resting on a shovel |
@@ -26,7 +27,7 @@ Units are prototype metres. Y is up, the feet stand on the origin and the person
 
 ## In the game
 
-[folk.ts](../../../src/village/appalachian/folk.ts) names the six, and a placement's `seed` picks one. [people.ts](../../../src/village/appalachian/people.ts) draws them in place of the `traveler` kind on Appalachian land. All share one material, and everyone drawn as the same person at the same level is one draw. The level follows the size of a person on screen and a [budget](../../../docs/village.md#townspeople) that everybody shares, and Full is drawn only where the device and quality setting allow close detail. The plain figures of the Alpine layouts stand in until the file arrives.
+[folk.ts](../../../src/village/appalachian/folk.ts) names the seven, and a placement's `seed` picks one. [people.ts](../../../src/village/appalachian/people.ts) draws them in place of the `traveler` kind on Appalachian land. All share one material, and everyone drawn as the same person at the same level is one draw. The level follows the size of a person on screen and a [budget](../../../docs/village.md#townspeople) that everybody shares, and Full is drawn only where the device and quality setting allow close detail. The plain figures of the Alpine layouts stand in until the file arrives.
 
 ## Build from the repository root
 
