@@ -139,6 +139,14 @@ test('Laurel Gap opens and runs, with its own trains and a Swiss engine', {
     for (const line of lines) console.log(`      ${line}`)
   }
   await dump('tracing')
+  console.log(
+    await page.evaluate(() => {
+      const c = document.querySelector('canvas#railway') as HTMLCanvasElement
+      const gl = c.getContext('webgl2') as WebGL2RenderingContext
+      const d = gl.getExtension('WEBGL_debug_renderer_info')
+      return `renderer=${d && gl.getParameter(d.UNMASKED_RENDERER_WEBGL)} software=${c.dataset.software}`
+    }),
+  )
   await frames(page, 3)
   await dump('three overview-side frames')
   await page.getByRole('button', { name: 'Camera' }).click({ timeout: 200_000 })
