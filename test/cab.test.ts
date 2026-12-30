@@ -175,6 +175,36 @@ test('every gauge the cab reads turns a needle of its own at the full and middle
   }
 })
 
+test('the Northern leaves space between the engraved figures on its full-size dials', async () => {
+  const stock = await stockFile('northern-detail.glb')
+  stock.updateMatrixWorld(true)
+  const face = stock.getObjectByName('Body_Instruments')
+  assert.ok(face instanceof Mesh)
+  const { position } = face.geometry.attributes
+  for (const name of Object.keys(SCALES) as (keyof typeof SCALES)[]) {
+    const pivot = stock.getObjectByName(name)
+    const needle = pivot?.getObjectByName(`${name}_Instruments`)
+    assert.ok(pivot && needle instanceof Mesh)
+    needle.geometry.computeBoundingBox()
+    const radius = needle.geometry.boundingBox.max.y / 0.826
+    const divisions = name === 'Speedometer' ? 5 : 4
+    const figures = Array.from({ length: divisions + 1 }, (_, i) => dial(i / divisions))
+    const seen = new Set<number>()
+    for (let i = 0; i < position.count; i++) {
+      const p = pivot.worldToLocal(face.localToWorld(new Vector3().fromBufferAttribute(position, i)))
+      // Only the engraved band. Exclude the ticks, units, odometer and neighbouring faces.
+      const r = Math.hypot(p.x, p.y) / radius
+      if (Math.abs(p.z) > 0.005 || r < 0.41 || r > 0.75 || p.y < -0.5 * radius) continue
+      const angle = Math.atan2(-p.x, p.y)
+      // Even the widest number has room for a clear gap before the next inscription.
+      const slot = figures.findIndex((a) => Math.abs(a - angle) < 0.38)
+      assert.ok(slot >= 0, `${name} engraving encroaches on the next figure`)
+      seen.add(slot)
+    }
+    assert.equal(seen.size, figures.length, name)
+  }
+})
+
 test('the middle level prints every gauge in mph or psi, with a tick at each figure', async () => {
   // Phones and Economy never draw the full level, so its engraved faces are no help there.
   const figures: Record<keyof typeof SCALES, number[]> = {
