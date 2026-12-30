@@ -47,6 +47,7 @@
     "memory-flat.spec.ts › geometries and textures stay flat across four switches between the packed board and an empty one": 38,
     "next-train.spec.ts › the Trains tray names the next train, lists real ones and starts afresh per layout": 26,
     "night-run.spec.ts › the Northern runs at night with its fire, smoke and whistle, and no console errors": 25,
+    "night-run.spec.ts › the lamp in the ashpan draws no stripes on the ballast in the view from the cab": 25,
     "operate.spec.ts › Close-up goes along with the train, and Follow is with a train as soon as it is chosen": 40,
     "operate.spec.ts › a different layout opens running in its own light, not paused from the last": 16,
     "operate.spec.ts › the operating desk runs the railway through accessible controls": 19,
