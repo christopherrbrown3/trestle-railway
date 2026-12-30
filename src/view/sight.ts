@@ -23,11 +23,11 @@ const REACHES = [1, 0.7, 0.45]
 /** The share of an arm that may run along the train, 45 degrees off its nose, before it costs. */
 const QUARTER = 0.71
 /** From this tilt up, in radians, a look down on the train costs more. */
-const STEEP = 0.6
+const STEEP = 0.7
 /** Seconds between looks round for a better place. */
 const LOOK = 0.25
 /** Seconds before it looks all round again from a place that was the best to be had. */
-const AGAIN = 1.5
+const AGAIN = 0.7
 /** How much better another place has to be before the lens moves there. */
 const MOVE = 0.8
 /** A bridge brings the lens no nearer than this, in metres. That close it passes under the deck. */
@@ -79,6 +79,8 @@ export class Sight {
   /** Seconds since the last look all round, and the score of the best place it found. */
   private sought = 0
   private found = 0
+  /** How many looks in a row have found the player's own arm clear. */
+  private clear = 0
   /** A look all round under way, and the best place it has come by. */
   private hunt?: { swings: number[]; next: number; best: Arm; least: number }
   private slope = 0
@@ -316,7 +318,8 @@ export class Sight {
     if (this.last && abs(way) > 0.6) {
       const half = this.boom(chase, arm.swing - way / 2, (arm.reach + this.arm.reach) / 2)
       const steep = this.required(chase, half.u, half.v, half.length) - max(CLIMB, half.tilt)
-      cost += min(1.5, max(0, steep) * 8)
+      // A long way round takes the lens over the roof, with the wheels out of sight.
+      cost += min(1.5, max(0, steep) * 8) + max(0, abs(way) - 1.4) * 0.8
       if (cost >= beat) return cost
     }
     const lens = this.place(chase, u, v, angle, length * shy, this.spare(chase.anchor))
@@ -341,9 +344,11 @@ export class Sight {
       this.since = 0
       if (this.score(chase, REST, 0.05) < 0.05) {
         // In the open the arm comes home, though not the moment a gap between two trees offers.
-        if (now || this.held > 1) this.goal = { ...REST }
+        this.clear++
+        if (now || (this.held > 1 && this.clear > 3)) this.goal = { ...REST }
         return
       }
+      this.clear = 0
       // What the last look all round could not better is not worth another look so soon.
       const enough = this.sought < AGAIN ? max(0.6, this.found + 0.15) : 0.6
       if (!now && this.score(chase, this.goal, enough) < enough) return
@@ -386,7 +391,7 @@ export class Sight {
   rest() {
     this.arm = { ...REST }
     this.goal = { ...REST }
-    this.since = this.held = this.slope = this.sought = this.found = 0
+    this.since = this.held = this.slope = this.sought = this.found = this.clear = 0
     this.pull = this.shy = 1
     this.last = this.hunt = undefined
   }
@@ -410,10 +415,11 @@ export class Sight {
     arm.lift = ease(arm.lift, goal.lift, 2.4, 0.6)
     arm.reach = ease(arm.reach, goal.reach, 2.4, 0.8)
     const { u, v, length: full, tilt } = this.boom(chase, arm.swing, arm.reach)
-    // Halfway round, a wall may stand where neither end of the swing had one. Come in ahead of it.
+    // Halfway round, a wall may stand where neither end of the swing had one. Come in ahead of it,
+    // as near as still shows the engine from end to end, and rise over the rest.
     let short = 1
     while (
-      short > 0.3 &&
+      short > 0.55 &&
       full * short > 9 &&
       this.required(chase, u, v, full * short) > max(CLIMB, tilt) + 0.07
     )
