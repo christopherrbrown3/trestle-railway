@@ -299,7 +299,8 @@ export class Workbench {
           : 'Sound starts when you turn it on or use the horn or whistle. Tap a train to drive it, or choose one with Trains and switches at the bottom right, which names the train you drive. In Overview and Close-up, tapping the ground recentres the view. Close this dialog and tap the scene: hidden controls return and the keys answer.'
         return panels.open(
           game.building ? 'Building' : 'Controls',
-          `<dl>${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>${versionFooter()}`,
+          `<dl class="keys" style="--rows: ${Math.ceil(rows.length / 2)}">${rows.map(([k, v]) => `<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl><p>${tail}</p>${versionFooter()}`,
+          true,
         )
       }
       case 'about':

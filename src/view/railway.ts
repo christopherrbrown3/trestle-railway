@@ -24,7 +24,7 @@ import { loadVehicle, type VehicleModel } from '../stock/index.ts'
 import { allowance, LevelPicker, phoneLike } from '../stock/levels.ts'
 import { gltf, useRenderer } from '../stock/loader.ts'
 import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
-import { Field, plantValley, surfaceY } from '../world/field.ts'
+import { Field, plantValley, surfaceY, type Trial } from '../world/field.ts'
 import { clamp, max, mix, smooth } from '../world/math.ts'
 import type { Layout } from '../world/types.ts'
 import { fitParts } from './bridges/kit.ts'
@@ -34,7 +34,7 @@ import { Dressing } from './dressing.ts'
 import { structures } from './engineering.ts'
 import { forest, grass } from './forest.ts'
 import { Lamplight } from './lamplight.ts'
-import { topography } from './landscape.ts'
+import { survey, topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { continuing, opening, powerSetting } from './operating.ts'
 import { addMesh, at, Batch, frame, material, release, v } from './parts.ts'
@@ -308,6 +308,8 @@ export class Railway {
   active = ''
   paused = false
   building = false
+  /** The ground is being shaped, so it shows its contours. */
+  surveying = false
   busy = false
   /** The loading sheet still covers the table. The scene draws but no train moves. */
   waiting = false
@@ -455,6 +457,10 @@ export class Railway {
   ground(x: number, y: number) {
     return this.pick(x, y).intersectObject(this.table.earth.surface, false)[0]?.point
   }
+  /** Show the ground as a brush stroke would leave it, or as it is without one. */
+  mould(trial?: Trial) {
+    this.table.earth.mould(trial)
+  }
   plane(x: number, y: number, height: number) {
     const ray = this.pick(x, y).ray
     const offset = height - ray.origin.y
@@ -510,6 +516,11 @@ export class Railway {
       this.sky.setTime(this.hour)
     }
     this.seconds += dt
+    // The contours fade in and out in a quarter of a second, and stay out of photographs.
+    const wanted = this.building && this.surveying && !this.posing ? 1 : 0
+    survey.value = this.posing
+      ? 0
+      : clamp(survey.value + clamp(wanted - survey.value, -4 * dt, 4 * dt))
     const target = this.table.step(this.running ? dt : 0, this.seconds, this.sky, this.active)
     this.rig.woods = this.table.woods
     this.rig.ledges = this.table.dressing?.ledges

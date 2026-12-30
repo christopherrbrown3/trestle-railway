@@ -26,6 +26,14 @@ export const clearings: Partial<Record<Kind, [number, number]>> = {
 }
 
 type Apply = (i: number, dx: number, dz: number) => void
+/** Ground as strokes still being made would leave it, and the grid cells they reach. */
+export type Trial = {
+  heights: Float32Array
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
 /** A one metre grid shared by the landscape mesh, scenery, camera and construction tools. */
 export class Field {
   readonly layout: Layout
@@ -88,7 +96,7 @@ export class Field {
     this.lane = new Float32Array(n)
     this.site = new Float32Array(n)
     this.portal = new Float32Array(n)
-    for (const brush of layout.strokes) this.applyStroke(brush)
+    for (const brush of layout.strokes) this.applyStroke(brush, this.heights)
     this.grade(graph)
     for (const { width, points } of layout.lanes ?? []) {
       for (let i = 1; i < points.length; i++) {
@@ -130,14 +138,38 @@ export class Field {
         visit(v * this.stride + u, u - width / 2 - x, v - depth / 2 - z)
     }
   }
-  private applyStroke(stroke: Stroke) {
+  /**
+   * The ground with more strokes on it, quick enough to work out for every picture of a gesture.
+   * Beside a line it holds to the formation, as the real cut does. Buildings settle only when the
+   * strokes are committed and the whole field is made again.
+   */
+  trial(strokes: readonly Stroke[]): Trial {
+    const { width, depth } = this.layout
+    const heights = this.heights.slice()
+    let left = width,
+      right = 0,
+      top = depth,
+      bottom = 0
+    for (const stroke of strokes) {
+      const { x, z, radius } = stroke
+      this.applyStroke(stroke, heights)
+      left = min(left, max(0, Math.floor(x - radius + width / 2)))
+      right = max(right, min(width, Math.ceil(x + radius + width / 2)))
+      top = min(top, max(0, Math.floor(z - radius + depth / 2)))
+      bottom = max(bottom, min(depth, Math.ceil(z + radius + depth / 2)))
+    }
+    for (let j = top; j <= bottom; j++)
+      for (let i = j * this.stride + left; i <= j * this.stride + right; i++) {
+        if (this.rail[i] >= 11) continue
+        const free = smooth(this.profile.clear + 0.45, 11, this.rail[i])
+        heights[i] = mix(this.heights[i], heights[i], free)
+      }
+    return { heights, left, right, top, bottom }
+  }
+  private applyStroke(stroke: Stroke, heights: Float32Array) {
     this.each(stroke.x, stroke.z, stroke.radius, (i, dx, dz) => {
       const t = smooth(stroke.radius, 0, hypot(dx, dz))
-      this.heights[i] = clamp(
-        mix(this.heights[i], stroke.target ?? this.heights[i] + stroke.delta, t),
-        -12,
-        130,
-      )
+      heights[i] = clamp(mix(heights[i], stroke.target ?? heights[i] + stroke.delta, t), -12, 130)
     })
   }
   private grade(graph: Alignment) {

@@ -326,9 +326,55 @@
   padding: 8px 10px;
   gap: 8px 10px;
 }
-.ed-tray[data-mode="scenery"] .ed-hint {
+/* What a tap on the board does now, and the way out of placing. */
+.ed-placing {
   grid-column: 1 / -1;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  min-height: 44px;
+}
+.ed-placing > p {
+  margin: 0;
+  min-width: 0;
+}
+.ed-placing span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-placing > p:not(.ed-hint) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  color: var(--paper);
+}
+.ed-placing strong {
+  color: var(--brass);
+}
+.ed-placing i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brass);
+  animation: ed-placing 1.8s ease-out infinite;
+}
+@keyframes ed-placing {
+  from {
+    box-shadow: 0 0 0 0 rgba(246, 211, 145, 0.65);
+  }
+  70%,
+  to {
+    box-shadow: 0 0 0 9px rgba(246, 211, 145, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-placing i {
+    animation: none;
+  }
 }
 /* The strip fades at a scrolled edge with overlays rather than a mask, which can
    leave a scrolling layer unpainted in WebKit. */
@@ -738,7 +784,8 @@ button.ed-more {
   .ed-hint {
     font-size: 12px;
   }
-  .ed-tray:not([data-mode="select"]) .ed-hint {
+  .ed-tray:not([data-mode="select"]) .ed-hint,
+  .ed-placing[data-on="false"] {
     display: none;
   }
   .ed-presets {
@@ -851,7 +898,8 @@ button.ed-more {
     padding: 7px 10px;
     gap: 6px;
   }
-  .ed-tray:not([data-mode="select"]) .ed-hint {
+  .ed-tray:not([data-mode="select"]) .ed-hint,
+  .ed-placing[data-on="false"] {
     display: none;
   }
 }
@@ -865,5 +913,29 @@ button.ed-more {
   .ed-tray button,
   .ed-view button {
     min-width: 44px;
+  }
+}
+/* On a phone held sideways the tray is only two rows tall, so placing is told beside the tabs. */
+@media (max-height: 550px) {
+  .ed-tray[data-mode="scenery"] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .ed-tray[data-mode="scenery"] .ed-shelf-head {
+    grid-area: 1 / 1;
+    flex-wrap: nowrap;
+  }
+  .ed-tray[data-mode="scenery"] .ed-placing {
+    grid-area: 1 / 2 / 2 / -1;
+    justify-content: flex-end;
+    max-width: 260px;
+  }
+  .ed-tray[data-mode="scenery"] .ed-strip {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .ed-tray[data-mode="scenery"] .ed-facing {
+    grid-area: 2 / 3;
+  }
+  .ed-placing .ed-hint {
+    display: none;
   }
 }
