@@ -107,9 +107,12 @@ async function start() {
 }
 /**
  * Browser tests run on software WebGL, so their build draws economy frames from the first
- * load. A software renderer takes most of a second to draw each picture, so there the next
- * picture waits until a fence shows the last one finished, plus a short rest, while
- * animation, simulation, input and Playwright's own frame checks keep running every frame.
+ * load. A software renderer takes from most of a second to several seconds to draw each
+ * picture, so there the next picture waits until a fence shows the last one finished, plus
+ * a short rest, while animation, simulation, input and Playwright's own frame checks keep
+ * running every frame. WebKit hides the renderer's name, so pictures that each hold up the
+ * next frame count as software drawing too. Without the rest, one click on a large board
+ * waits behind a run of pictures and can outlast its timeout.
  * Each submitted picture is counted on the canvas so tests can wait for real drawing.
  */
 function testBuild(film: Film, game: Railway) {
@@ -117,13 +120,24 @@ function testBuild(film: Film, game: Railway) {
   const gl = film.renderer.getContext() as WebGL2RenderingContext
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
   const name = String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '')
-  const software = /swiftshader|llvmpipe|software/i.test(name)
+  let software = /swiftshader|llvmpipe|software/i.test(name)
   const rest = 250
+  // Three in a row, so one stall while shaders compile on a graphics card does not count.
+  const slow = { after: 500, count: 3 }
+  let slowInARow = 0
+  let began: number | null = null
   const draw = film.draw.bind(film)
   let drawn = 0
   let fence: WebGLSync | null = null
   let finished = Number.NEGATIVE_INFINITY
   film.draw = (...args) => {
+    // The first call after a picture tells how long that picture held up the page.
+    if (!software && began !== null) {
+      slowInARow = performance.now() - began > slow.after ? slowInARow + 1 : 0
+      began = null
+      software = slowInARow >= slow.count
+      canvas.dataset.software = String(software)
+    }
     if (software) {
       if (fence) {
         const state = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0)
@@ -134,6 +148,7 @@ function testBuild(film: Film, game: Railway) {
       }
       if (performance.now() - finished < rest) return
     }
+    began = performance.now()
     draw(...args)
     if (software) fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     canvas.dataset.drawn = String(++drawn)
