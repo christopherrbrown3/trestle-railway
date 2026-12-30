@@ -2,6 +2,7 @@ import { trainName } from '../editor/trains.ts'
 import { LIMITS } from '../library/layout.ts'
 import { offered } from '../preview.ts'
 import { GAUGES, type Gauge, STOCK, type Train, type Vehicle } from '../rail/types.ts'
+import { metres } from '../world/units.ts'
 
 /** Plain consist data, free of the DOM, so it can be checked in Node. */
 export type Draft = Pick<Train, 'name' | 'vehicles' | 'color'>
@@ -155,7 +156,7 @@ export function hasTightCurveOverhang(vehicles: readonly Vehicle[], gauge: Gauge
 
 export function summary(vehicles: readonly Vehicle[]) {
   const n = vehicles.length
-  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${Number(consistLength(vehicles).toFixed(1))} m · up to ${topSpeed(vehicles)} km/h`
+  return `${n} ${n === 1 ? 'vehicle' : 'vehicles'} · ${metres(consistLength(vehicles))} · up to ${topSpeed(vehicles)} km/h`
 }
 
 /** A copy with one vehicle moved by delta places, kept within the cars behind the locomotive. */

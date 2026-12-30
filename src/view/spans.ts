@@ -17,6 +17,8 @@ type Bay = {
   /** Half its width at the deck, and the ground beneath it from the rail, in metres. */
   half: number
   foot: number
+  /** Its length along the bridge. */
+  long: number
 }
 type Bridge = { bays: Bay[]; x0: number; x1: number; z0: number; z1: number }
 
@@ -26,8 +28,21 @@ const BAY = 3
 export const ELBOW = 2
 /** The top of the handrails from rail top. */
 const RAILING = 0.8
+/** A bridge has its rails this far above a train that passes under it, in metres. */
+const HEADROOM = 3
 /** How much wider the towers stand for each metre down, on either side. */
 const RAKE = 0.15
+
+/** The underside of a stone viaduct from rail top, as src/view/engineering.ts builds it. */
+function arches(length: number) {
+  const span = length / max(1, Math.round(length / 16.5))
+  const pier = min(1.47, span * 0.19)
+  const radius = span / 2 - pier
+  return (s: number) => {
+    const off = (s % span) - span / 2
+    return abs(off) < radius ? Math.sqrt(radius * radius - off * off) - radius - 2.48 : -Infinity
+  }
+}
 
 export class Spans {
   private readonly bridges: Bridge[] = []
@@ -40,11 +55,17 @@ export class Spans {
       if (track.structure !== 'bridge') continue
       const { length, sample } = roadbed(graph, track)
       const half = track.style === 'timber' ? ballastToe + 1.75 : clear + 0.5
-      const count = Math.ceil(length / BAY)
+      // A stone viaduct is open between its piers, and trains pass through its arches.
+      const stone = !track.style || track.style === 'arch'
+      const count = Math.ceil(length / (stone ? BAY / 2 : BAY))
+      const openings = arches(length)
       const bays = Array.from({ length: count }, (_, i): Bay => {
-        const { origin, side } = sample(((i + 0.5) * length) / count)
+        const s = ((i + 0.5) * length) / count
+        const { origin, side } = sample(s)
         const { x, y, z } = origin
-        return { x, y, z, u: side.z, v: -side.x, half, foot: min(-3, field.at(x, z) - y) }
+        const ground = min(-3, field.at(x, z) - y)
+        const foot = stone ? max(ground, openings(s)) : ground
+        return { x, y, z, u: side.z, v: -side.x, half, long: length / count, foot }
       })
       const reach = half + ELBOW + BAY
       const deep = RAKE * max(...bays.map((bay) => -bay.foot))
@@ -64,8 +85,9 @@ export class Spans {
    * How much of the way from the train to the lens is free of bridges, from 0 to 1. The towers count
    * as a wall from the deck to the ground: a lens behind them would see the train through a fence.
    * Over the deck there has to be room for a train, unless the lens looks from a train as high.
+   * `above` counts only bridges the train runs beneath.
    */
-  free(train: Spot, lens: Spot) {
+  free(train: Spot, lens: Spot, above = false) {
     const dx = lens.x - train.x,
       dy = lens.y - train.y,
       dz = lens.z - train.z
@@ -73,7 +95,8 @@ export class Spans {
     for (const { bays, x0, x1, z0, z1 } of this.bridges) {
       if (min(train.x, lens.x) > x1 || max(train.x, lens.x) < x0) continue
       if (min(train.z, lens.z) > z1 || max(train.z, lens.z) < z0) continue
-      for (const { x, y, z, u, v, half, foot } of bays) {
+      for (const { x, y, z, u, v, half, foot, long } of bays) {
+        if (above && y < train.y + HEADROOM) continue
         const ax = train.x - x,
           az = train.z - z
         const top = train.y > y ? RAILING : this.tall + ELBOW
@@ -96,8 +119,8 @@ export class Spans {
         if (
           within(up - top, dy) &&
           within(foot - up, -dy) &&
-          within(along - BAY / 2 - ELBOW, run) &&
-          within(-along - BAY / 2 - ELBOW, -run) &&
+          within(along - long / 2 - ELBOW, run) &&
+          within(-along - long / 2 - ELBOW, -run) &&
           within(across - wide + RAKE * up, off + RAKE * dy) &&
           within(-across - wide + RAKE * up, -off + RAKE * dy)
         )

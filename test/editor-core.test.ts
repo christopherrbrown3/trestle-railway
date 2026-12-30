@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addRail } from '../src/build/rail-tools.ts'
-import { holds, pickAt } from '../src/editor/pick.ts'
+import { holds, pickAt, pieceAt } from '../src/editor/pick.ts'
 import { startCircuit } from '../src/editor/presets.ts'
 import {
   changePiece,
@@ -13,7 +13,7 @@ import {
   siteProblem,
 } from '../src/editor/scenery.ts'
 import { Session } from '../src/editor/session.ts'
-import { sculpt, trail } from '../src/editor/terrain.ts'
+import { dabs, dwell, RATE, REST, type Rest, STEP, sculpt, trail } from '../src/editor/terrain.ts'
 import { moveTrain, placeTrain, reformTrain, removeTrain, turnTrain } from '../src/editor/trains.ts'
 import { encodeLayout, validateLayout } from '../src/library/index.ts'
 import { canPlaceTrain, type Point, RailGraph } from '../src/rail/index.ts'
@@ -257,6 +257,85 @@ test('terrain brushes add bounded strokes along a drag', () => {
   validateLayout(structuredClone(layout))
 })
 
+test('a brush held still goes on building after a moment, at the same pace on any computer', () => {
+  const hold = (seconds: number, dt: number) => {
+    const rests: Rest[] = []
+    let still = 0
+    for (let t = 0; t < seconds - 1e-9; t += dt) still = dwell(rests, still, dt, 4, 6)
+    return rests
+  }
+  assert.deepEqual(hold(0.3, 1 / 60), [], 'a tap is one dab and no more')
+  const [quick] = hold(2, 1 / 60)
+  const [slow] = hold(2, 1 / 25)
+  assert.ok(Math.abs(quick.dabs - (2 - REST) * RATE) < 0.1)
+  assert.ok(Math.abs(quick.dabs - slow.dabs) < 0.15)
+  // One picture that took two seconds does not raise a hill.
+  const stalled: Rest[] = []
+  dwell(stalled, REST, 2, 0, 0)
+  assert.ok(stalled[0].dabs <= 0.05 * RATE + 1e-9)
+
+  const layout = emptyLayout()
+  const { field } = world(layout)
+  const [first, held] = sculpt(layout, field, 'lower', [[4, 6]], 11, undefined, [quick])
+  assert.equal(first.delta, -STEP)
+  assert.ok(held.delta < -3 && held.x === 4 && held.z === 6)
+  validateLayout(structuredClone(layout))
+  const flat = dabs(layout, field, 'flatten', [[4, 6]], 11, 5, [quick])
+  assert.equal(flat.length, 1, 'flattening has nothing to add up')
+  assert.equal(layout.strokes.length, 2, 'dabs() leaves the layout alone')
+})
+
+test('the ground shown under a brush is the ground the stroke leaves', () => {
+  const layout = emptyLayout()
+  line(layout, [-150, 0], [150, 0])
+  const { field, graph } = world(layout)
+  const still = field.heights.slice()
+  const strokes = sculpt(
+    layout,
+    field,
+    'raise',
+    [
+      [40, 14],
+      [60, 30],
+    ],
+    11,
+  )
+  const shown = field.trial(strokes)
+  assert.deepEqual(field.heights, still, 'a trial leaves the field alone')
+  const made = new Field(layout, graph)
+  let most = 0
+  for (const [i, y] of made.heights.entries()) {
+    most = Math.max(most, y - still[i])
+    // The cut face beside a line gets its roughness again, a few centimetres either way.
+    assert.ok(Math.abs(y - shown.heights[i]) < 0.1, `${i}: ${y} but showed ${shown.heights[i]}`)
+    const x = i % field.stride,
+      z = Math.floor(i / field.stride)
+    if (x < shown.left || x > shown.right || z < shown.top || z > shown.bottom)
+      assert.equal(shown.heights[i], still[i])
+  }
+  assert.ok(most > 0.8)
+})
+
+test('a point on a piece finds the piece, and the one in front of two', () => {
+  const layout = emptyLayout()
+  const { field, graph } = world(layout)
+  const back = placePiece(layout, field, graph, { kind: 'pine', x: 0, z: 0 })
+  const front = placePiece(layout, field, graph, { kind: 'pine', x: 0, z: 5 })
+  // Seen from the south and well above: up the screen is north and up.
+  const project = (p: { x: number; y: number; z: number }) => ({
+    x: p.x * 10,
+    y: p.z * 7 - (p.y - 5) * 7,
+    visible: true,
+  })
+  const at = (x: number, y: number, reach = 0) => pieceAt(layout, field, project, x, y, reach)?.id
+  assert.equal(at(0, 0), front.id, 'the crown of the nearer tree covers the foot of the other')
+  assert.equal(at(0, -7 * SCENERY.pine.height), back.id, 'the top of the far tree shows above it')
+  assert.equal(at(0, 34), front.id)
+  assert.equal(at(300, 0), undefined)
+  assert.equal(at(0, 60), undefined)
+  assert.equal(at(0, 60, 40), front.id, 'a finger reaches further than a cursor')
+})
+
 test('trains are placed, turned, moved and removed without overlapping', () => {
   const layout = emptyLayout()
   const { tracks } = line(layout, [-150, 0], [150, 0])
@@ -276,7 +355,10 @@ test('trains are placed, turned, moved and removed without overlapping', () => {
   validateLayout(structuredClone(layout))
   const short = emptyLayout()
   const stub = line(short, [0, 0], [20, 0])
-  assert.throws(() => placeTrain(short, { track: stub.tracks[0], s: 10, dir: 1 }), /no room for 42 m/)
+  assert.throws(
+    () => placeTrain(short, { track: stub.tracks[0], s: 10, dir: 1 }),
+    /no room for 42\.0 m/,
+  )
 })
 
 test('a chosen consist is placed, re-formed and kept clear of other trains', () => {

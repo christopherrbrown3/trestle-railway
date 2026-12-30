@@ -27,7 +27,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { contactShadows, type Field } from '../world/field.ts'
+import { contactShadows, type Field, type Trial } from '../world/field.ts'
 import { abs, clamp, hypot, max, min, noise, random, smooth } from '../world/math.ts'
 import type { Kind } from '../world/types.ts'
 import { lens } from './camera-film.ts'
@@ -35,6 +35,38 @@ import { Ground } from './distant.ts'
 import type { Maps } from './materials.ts'
 import { addMesh, Batch, material, Surface, v } from './parts.ts'
 import { Scatter } from './scatter.ts'
+
+/**
+ * How strongly the ground is drawn as a survey, from 0 to 1. While the ground is being shaped it
+ * carries contour lines and deeper relief, because a rise of a metre on a wide board seen from
+ * above is otherwise lost in the grass.
+ */
+export const survey = { value: 0 }
+const SURVEY = `
+    #ifndef LAID
+    if(survey>0.){
+      // Relief: slopes read three times as steep, and are lit from where the sun stands.
+      vec2 lean=g.xz/max(g.y,.12);
+      lean*=3.6/(1.+1.5*length(lean));
+      vec3 beam=vec3(-.6,.6,-.5);
+      #if NUM_DIR_LIGHTS > 0
+       beam=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+      #endif
+      beam=normalize(vec3(normalize(beam.xz+vec2(1e-4,0.))*.8,.62).xzy);
+      float lit=clamp(dot(normalize(vec3(lean.x,1.,lean.y)),beam)/beam.y,.34,1.62);
+      // Contours each half metre, heavier each 2.5 m and 12.5 m. They pass between the whole
+      // metres, so that level ground has none, and give way as they crowd together.
+      float thin=max(fwidth(localPosition.y),1e-4);
+      vec3 gap=vec3(.5,2.5,12.5);
+      vec3 away=abs(fract(localPosition.y/gap)-.5)*gap/thin;
+      vec3 room=smoothstep(vec3(4.),vec3(11.),gap/thin);
+      vec3 drawn=(1.-smoothstep(vec3(.35,.8,1.),vec3(1.25,1.8,2.1),away))*room*vec3(.62,.82,.86);
+      float ink=max(drawn.x,max(drawn.y,drawn.z));
+      vec3 mapped=mix(diffuseColor.rgb*lit,vec3(.035,.05,.03),ink);
+      diffuseColor.rgb=mix(diffuseColor.rgb,mapped,survey);
+    }
+    #endif
+`
 
 function soil(maps: Maps, winter: boolean) {
   const mat = material({ roughness: 0.98, vertexColors: true })
@@ -47,6 +79,7 @@ function soil(maps: Maps, winter: boolean) {
       mixedSoil: { value: maps.scrub },
       gravel: { value: maps.ballast },
       winter: { value: winter ? 1 : 0 },
+      survey,
     })
     program.vertexShader =
       `
@@ -63,7 +96,7 @@ function soil(maps: Maps, winter: boolean) {
       `
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask;
    varying float paved; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel;
-   uniform float winter;
+   uniform float winter, survey;
   ` +
       program.fragmentShader
         .replace(
@@ -97,6 +130,7 @@ function soil(maps: Maps, winter: boolean) {
     float lane=smoothstep(.16,.81,paved+.42*(scrub.r-.31));
     layer=mix(layer,(vec3(.195,.167,.14)+grit*.52)*mix(.86,1.1,broad.r),lane*(1.-.9*mask.y));
     diffuseColor.rgb*=layer;
+    ${SURVEY}
   `,
         )
         .replace(
@@ -256,6 +290,7 @@ function hollowGround(maps: Maps, seed: number) {
       beds: { value: beds },
       seam: { value: seam },
       lens,
+      survey,
     })
     program.vertexShader =
       `
@@ -291,7 +326,7 @@ function hollowGround(maps: Maps, seed: number) {
       `
    varying vec3 localPosition; varying vec3 gradient; varying vec3 mask; varying vec2 litter;
    varying float paved; varying vec3 waves; uniform sampler2D stone, stoneN, sward, mixedSoil, gravel, beds;
-   uniform vec4 seam; uniform vec2 lens;
+   uniform vec4 seam; uniform vec2 lens; uniform float survey;
    #ifdef LAID
     varying vec3 inset;
    #endif
@@ -539,6 +574,7 @@ function hollowGround(maps: Maps, seed: number) {
      shade*=1.-.5*step(.9,vColor.b)*smoothstep(inset.y-.5,inset.y,inset.x)*smoothstep(.3,.7,g.y);
      diffuseColor.rgb*=shade;
     #endif
+    ${SURVEY}
   `,
         )
         .replace(
@@ -891,6 +927,55 @@ export function topography(field: Field, maps: Maps) {
       hollow.seam.copy(seamAt(next))
     }
   }
+  /** The normals as computed, kept while the ground is being shaped. */
+  let settled: Float32Array | undefined
+  let moved: Trial | undefined
+  /**
+   * Show the ground as a gesture would leave it, or settle it back without one. Only the points the
+   * brush reaches are sent to the graphics card.
+   */
+  function mould(next?: Trial) {
+    if (!next && !moved) return
+    const position = mesh.attributes.position as Float32BufferAttribute,
+      normal = mesh.attributes.normal as Float32BufferAttribute
+    const at = position.array as Float32Array,
+      lie = normal.array as Float32Array
+    settled ??= lie.slice()
+    const spans = [moved, next].filter((t) => t !== undefined)
+    const y = next?.heights ?? heights
+    // One cell more on each side, as a point leans by its neighbours.
+    const left = max(0, min(...spans.map((t) => t.left)) - 1),
+      right = min(w, max(...spans.map((t) => t.right)) + 1),
+      top = max(0, min(...spans.map((t) => t.top)) - 1),
+      bottom = min(d, max(...spans.map((t) => t.bottom)) + 1)
+    for (let j = top; j <= bottom; j++)
+      for (let i = left; i <= right; i++) {
+        const idx = j * stride + i
+        const p = idx * 3
+        at[p + 1] = y[idx]
+        const e = i ? idx - 1 : idx,
+          f = i < w ? idx + 1 : idx,
+          b = j ? idx - stride : idx,
+          c = j < d ? idx + stride : idx
+        if (y[idx] === heights[idx] && [e, f, b, c].every((k) => y[k] === heights[k])) {
+          lie[p] = settled[p]
+          lie[p + 1] = settled[p + 1]
+          lie[p + 2] = settled[p + 2]
+          continue
+        }
+        const dx = (y[f] - y[e]) / (f - e),
+          dz = ((y[c] - y[b]) * stride) / (c - b)
+        const long = hypot(dx, 1, dz)
+        lie[p] = -dx / long
+        lie[p + 1] = 1 / long
+        lie[p + 2] = -dz / long
+      }
+    for (const attribute of [position, normal]) {
+      attribute.addUpdateRange(top * stride * 3, (bottom - top + 1) * stride * 3)
+      attribute.needsUpdate = true
+    }
+    moved = next
+  }
   /** Counts the times the litter was laid, so what grows in it knows when to look again. */
   const painted = () => paint
   /** Something came to the table inside what already stood there, such as a late wood. */
@@ -902,7 +987,7 @@ export function topography(field: Field, maps: Maps) {
     stream?.strew(stones, field)
     look()
   }
-  return { group, waterMat, surface, shade, follow, look, painted, strew, laid: hollow?.laid }
+  return { group, waterMat, surface, shade, mould, follow, look, painted, strew, laid: hollow?.laid }
 }
 
 /** Running gear, cab fittings, loads and track, which decks, girders and car sides hide from below. */

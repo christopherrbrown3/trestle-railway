@@ -304,7 +304,9 @@ try {
         placed++
         break
       }
-      // The crosshair was on track or a building. Move the view a little and try again.
+      // The crosshair was on track or on a piece, which Enter selects. Let that go, move the view a
+      // little and try again.
+      if (await page.locator('.ed-head').isVisible()) await page.keyboard.press('Escape')
       await page.keyboard.press('ArrowRight')
       await page.keyboard.press('ArrowDown')
       await page.waitForTimeout(500)
