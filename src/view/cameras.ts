@@ -11,6 +11,7 @@ import { type Growth, type Mark, Sight } from './sight.ts'
 import { EVENING } from './sky.ts'
 import { Spans } from './spans.ts'
 import { Ways } from './ways.ts'
+import { Wires } from './wires.ts'
 
 export const views = ['follow', 'cab', 'trackside', 'overview', 'macro'] as const
 export type View = (typeof views)[number]
@@ -42,6 +43,8 @@ const OUT = [10.3, 7.2, 14.5]
 const RAISE = [0, 3.5, 8]
 /** How far above the rail the wheels of an engine have to show in Follow, in metres. */
 const RAIL = 0.4
+/** How far a pan slides Close-up along its train, in metres, before the lens lets the train go. */
+const LEASH = 12
 /** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
 const CHANGE = 0.88
 const OVER = 15
@@ -101,6 +104,11 @@ export class Cameras {
   private distanceToTrain = 50
   private lookAhead = 0
   private fit?: { aspect: number; build: boolean }
+  /** The train the lens is with. */
+  private driven?: string
+  /** Whether Close-up goes along with the train, and how far a pan has moved it off the engine. */
+  private riding = false
+  private shift = v()
   /** Set while a new follow view has still to choose the side of the train the sun lights. */
   private choosing = false
   view: View = 'follow'
@@ -115,7 +123,11 @@ export class Cameras {
     return this.camera.position.distanceTo(this.subject)
   }
   get free() {
-    return this.view === 'overview' || this.view === 'macro'
+    return this.view === 'overview' || (this.view === 'macro' && !(this.riding && this.inCab))
+  }
+  /** Whether the lens hangs on an arm from the train. */
+  private get chasing() {
+    return this.view === 'follow' || (this.view === 'macro' && this.riding)
   }
   private frame(field: Field) {
     const { width, depth } = field.layout
@@ -186,6 +198,9 @@ export class Cameras {
     this.sight?.rest()
     this.lookAhead = 0
     this.fit = undefined
+    this.riding = next === 'macro' && field.layout.trains.length > 0
+    this.shift.set(0, 0, 0)
+    this.choosing = this.chasing && field.layout.land === 'appalachian'
     if (next === 'overview') {
       this.fitBoard(field, false)
     } else if (next === 'macro') {
@@ -198,7 +213,6 @@ export class Cameras {
       this.distance = 44
       this.bearing = 0.6
       this.elevation = 0.295
-      this.choosing = field.layout.land === 'appalachian'
     } else if (next === 'cab') {
       this.head = 0
       this.pitch = -0.235
@@ -209,7 +223,27 @@ export class Cameras {
     this.set('overview', field)
     this.fitBoard(field, true)
   }
+  /** Cut to a train just chosen. A flight would cross the hills with neither train in sight. */
+  private board(field: Field) {
+    this.initialized = false
+    this.transition = this.arch = 0
+    this.watch = this.post = undefined
+    this.sight?.rest()
+    this.shift.set(0, 0, 0)
+    this.choosing = field.layout.land === 'appalachian'
+  }
+  /** Let the train go on alone. Close-up stays where it is, to study the spot it looks at. */
+  private alight() {
+    if (!this.riding) return
+    this.riding = false
+    this.focusAt.add(this.shift)
+    const arm = this.camera.position.clone().sub(this.focusAt)
+    this.distance = arm.length()
+    this.bearing = Math.atan2(arm.x, arm.z)
+    this.elevation = Math.asin(clamp(arm.y / max(0.001, this.distance), -1, 1))
+  }
   center(point: Vector3, range?: number) {
+    this.alight()
     this.fit = undefined
     this.focusAt.copy(point)
     if (range) this.distance = range
@@ -230,11 +264,18 @@ export class Cameras {
   pan(dx: number, dy: number, screenHeight: number) {
     if (!this.free) return
     this.fit = undefined
-    const ratio = (2 * this.distance * Math.tan((this.fov * PI) / 360)) / max(1, screenHeight)
-    const c = cos(this.bearing),
-      s = sin(this.bearing)
-    this.focusAt.x -= (c * dx + s * dy) * ratio
-    this.focusAt.z -= (c * dy - s * dx) * ratio
+    const { riding, camera, subject } = this
+    const range = riding ? this.radius : this.distance
+    const bearing = riding
+      ? Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z)
+      : this.bearing
+    const ratio = (2 * range * Math.tan((this.fov * PI) / 360)) / max(1, screenHeight)
+    const c = cos(bearing),
+      s = sin(bearing)
+    const spot = riding ? this.shift : this.focusAt
+    spot.x -= (c * dx + s * dy) * ratio
+    spot.z -= (c * dy - s * dx) * ratio
+    if (riding && spot.length() > LEASH) this.alight()
   }
   zoom(factor: number) {
     this.fit = undefined
@@ -249,7 +290,7 @@ export class Cameras {
     this.distance = clamp(
       this.distance * factor,
       this.view === 'follow' ? 8 : 3,
-      this.free ? 2400 : 170,
+      this.free && !this.riding ? 2400 : 170,
     )
   }
   private see(field: Field, graph: RailGraph) {
@@ -257,8 +298,8 @@ export class Cameras {
       const appalachian = field.layout.land === 'appalachian'
       const ledges =
         this.ledges ?? (appalachian ? new Bedrock(field, new Ways(field, graph)) : undefined)
-      const spans = appalachian ? new Spans(field, graph) : undefined
-      this.sight = new Sight(field, this.woods, ledges, spans)
+      const spans = new Spans(field, graph)
+      this.sight = new Sight(field, this.woods, ledges, spans, new Wires(field, graph))
       this.post = undefined
     }
     return this.sight
@@ -382,11 +423,17 @@ export class Cameras {
       return
     }
     const prior = this.watch?.place
-    this.watch = watch(train, bored, this.watch)
+    // From as near as Close-up the way over the hill shows nothing but grass. It cuts across.
+    const cuts = this.view === 'macro'
+    this.watch = watch(train, bored, this.watch, cuts)
     const { place } = this.watch
     if (place === 'cab') return
     if (prior === 'cab') this.arch = -1
-    else if (prior && prior !== place) {
+    else if (cuts && prior && prior !== place) {
+      this.sight?.rest()
+      this.transition = 0
+      this.arch = -1
+    } else if (prior && prior !== place) {
       this.from.copy(this.camera.position)
       this.fromAim.copy(this.subject)
       this.fromFov = this.camera.fov
@@ -407,12 +454,17 @@ export class Cameras {
   }
   update(dt: number, field: Field, graph: RailGraph, target?: Target) {
     const { camera, view } = this
+    const { chasing } = this
+    if (target && target.train.id !== this.driven) {
+      if (chasing || view === 'cab' || view === 'trackside') this.board(field)
+      this.driven = target.train.id
+    }
     // Reframe an untouched table when the screen turns. Preserve an intentional
     // close framing if its owner has already panned, zoomed or rotated it.
     if (this.fit && this.fit.aspect !== camera.aspect) this.fitBoard(field, this.fit.build)
     const portrait = smooth(1.2, 0.43, camera.aspect)
-    const past = target && view === 'follow' ? this.lag(target, graph) : undefined
-    /** Where Follow looks when the engine has gone some metres farther. */
+    const past = target && chasing ? this.lag(target, graph) : undefined
+    /** Where a chase lens looks when the engine has gone some metres farther. */
     const spot = (metres: number): Cursor | undefined =>
       target && graph.offset(target.train.cursor, past ? past(metres) : metres)
     const lag = past?.(0) ?? 0
@@ -424,7 +476,7 @@ export class Cameras {
     let focalPlane = 0
     const under =
       target &&
-      view === 'follow' &&
+      chasing &&
       !past &&
       [-5, 0, 7].some((d) => {
         const cur = graph.offset(target.train.cursor, d)
@@ -458,7 +510,8 @@ export class Cameras {
       near = 0.042
     } else if (target && view === 'trackside') {
       this.lineside(dt, target, graph, field, now)
-    } else if (target && view === 'follow') {
+    } else if (target && chasing) {
+      const close = view === 'macro'
       const along = asV((watched ?? target.pose).tangent)
       if (!this.initialized || this.arch < 0 || this.priorTangent.dot(along) < -0.5)
         this.priorTangent.copy(along)
@@ -470,11 +523,16 @@ export class Cameras {
         this.bearing = PI - this.bearing
       this.choosing = false
       const half = STOCK[target.pose.vehicle].length / 2 - 1.5
-      const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
-      this.aim
-        .copy(now)
-        .addScaledVector(dir, -center)
-        .addScaledVector(Y, -this.distance * 0.038)
+      if (close) {
+        this.focusAt.copy(now)
+        this.aim.copy(now).add(this.shift)
+      } else {
+        const center = min(9.7, this.distance * 0.169) * (1 - 0.8 * portrait)
+        this.aim
+          .copy(now)
+          .addScaledVector(dir, -center)
+          .addScaledVector(Y, -this.distance * 0.038)
+      }
       // Sweep to the valley side of the alpine circuit before the mountain wall.
       const inland = field.layout.land === 'alpine' ? smooth(62, -33, now.z) : 0
       const appalachian = field.layout.land === 'appalachian'
@@ -498,7 +556,9 @@ export class Cameras {
               side: way.clone().cross(Y),
             }
           }),
-          bearing: this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
+          bearing: close
+            ? this.bearing
+            : this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
           elevation: this.elevation,
           length: this.distance,
           marks: [
@@ -536,9 +596,10 @@ export class Cameras {
       )
       // A shorter arm frames the engine, not the ground behind it.
       this.aim.lerp(now, clamp(1 - reach, 0, 1))
-      this.fov = 34 + portrait * 15
+      this.fov = close ? 32 + portrait * 21 : 34 + portrait * 15
       this.distanceToTrain = this.wanted.distanceTo(now)
-      focalPlane = this.distanceToTrain
+      if (close) near = clamp(this.distance * 0.0027, 0.065, 2)
+      else focalPlane = this.distanceToTrain
     } else {
       const { width, depth } = field.layout
       const center = this.focusAt
