@@ -17,7 +17,7 @@ import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import { squeeze } from '../../squeeze.mjs'
 
-/** What six people may weigh on the site, in KiB. */
+/** What the townspeople may weigh on the site, in KiB. */
 const LIMIT = 560
 /** Steps a metre for positions. A millimetre is finer than any picture shows. */
 const GRAIN = 1024
@@ -69,7 +69,7 @@ const ktx = await encodeToKTX2(sheet.getImage(), {
   isSetKTX2SRGBTransferFunc: true,
   needSupercompression: true,
   generateMipmap: true,
-  qualityLevel: 175,
+  qualityLevel: 150,
   imageDecoder: async (bytes) => {
     const { data, info } = await sharp(bytes)
       .ensureAlpha()
@@ -86,7 +86,7 @@ await doc.transform(
   prune({ keepAttributes: true }),
 )
 // All levels of a person share one set of vertices, each with its own triangles. Describing
-// thirty sets would weigh more than the simplest levels do.
+// separate sets would weigh more than the simplest levels do.
 const people = Map.groupBy(doc.getRoot().listNodes(), (node) => node.getName().split('_')[0])
 for (const nodes of people.values()) {
   const parts = nodes.map((node) => node.getMesh().listPrimitives()[0])

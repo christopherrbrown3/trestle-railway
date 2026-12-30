@@ -1,12 +1,12 @@
 import type { InstancedMesh, MeshStandardMaterial, Object3D, PerspectiveCamera } from 'three'
 import { encodeLayout } from '../src/library/index.ts'
-import { FOLK } from '../src/village/appalachian/folk.ts'
+import { FOLK, seedFor } from '../src/village/appalachian/folk.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
-// The six Blender townspeople go through the app's own decoders, shaders and level choice.
-test('six townspeople stand on an Appalachian board from one download', async ({ page, errors }) => {
+// The Blender townspeople go through the app's own decoders, shaders and level choice.
+test('seven townspeople stand on an Appalachian board from one download', async ({ page, errors }) => {
   test.setTimeout(150_000)
   let downloads = 0
   const complaints: string[] = []
@@ -17,23 +17,23 @@ test('six townspeople stand on an Appalachian board from one download', async ({
     const text = message.text()
     if (/people|shader|program|texture/i.test(text) && message.type() !== 'log') complaints.push(text)
   })
-  const board: Layout = { ...emptyLayout('Six people', 'standard'), land: 'appalachian' }
-  for (const [seed, who] of FOLK.entries())
+  const board: Layout = { ...emptyLayout('Townspeople', 'standard'), land: 'appalachian' }
+  for (const [i, who] of FOLK.entries())
     board.pieces.push({
       id: who,
       kind: 'traveler',
-      x: seed * 1.5 - 3.75,
+      x: (i - 3) * 1.5,
       z: 0,
       yaw: 0,
       scale: 1,
-      seed,
+      seed: seedFor(who, i),
       lift: 0,
     })
   await page.getByRole('button', { name: 'Layouts', exact: true }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import file', exact: true }).click()
   await (await chooser).setFiles({
-    name: 'six-people.json',
+    name: 'townspeople.json',
     mimeType: 'application/json',
     buffer: Buffer.from(encodeLayout(board)),
   })

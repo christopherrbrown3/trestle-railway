@@ -73,7 +73,7 @@ function look(density: number, x = 0) {
   return camera
 }
 
-test('six people share one small file, one sheet and one material', async () => {
+test('seven people share one small file, one sheet and one material', async () => {
   assert.ok(bytes.length <= 560 * 1024, `${bytes.length} bytes`)
   const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
   assert.equal(json.materials.length, 1)
@@ -130,12 +130,41 @@ test('everyone stands on the ground at a human size, and simpler levels keep the
 })
 
 test('a seed always brings the same person, and any person can be asked for', () => {
-  for (const [i, who] of FOLK.entries()) {
-    assert.equal(folkOf(i), who)
+  // The old six-way choice survives on saved boards. Only the miners get a second pose.
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]) assert.equal(folkOf(i), FOLK[i % 6])
+  assert.equal(folkOf(7), 'collier')
+  for (const who of FOLK) {
     for (const seed of [0, 5, 999_999, 123_457]) assert.equal(folkOf(seedFor(who, seed)), who)
   }
   const cast = laurelgap().pieces.filter((p) => p.kind === 'traveler')
   assert.deepEqual(new Set(cast.map((p) => folkOf(p.seed))), new Set(FOLK))
+})
+
+test('the miners on the lane have different silhouettes at walking distance', async () => {
+  const lane = laurelgap().pieces.filter(
+    (p) => p.kind === 'traveler' && Math.hypot(p.x - 144, p.z + 74) < 2,
+  )
+  assert.deepEqual(lane.map((p) => folkOf(p.seed)), ['miner', 'collier'])
+  const scene = await parse()
+  scene.updateMatrixWorld(true)
+  for (const level of ['Full', 'Mid']) {
+    // The second man raises his left hand above his shoulder, clear of his cap.
+    const waves = (name: string) => {
+      const mesh = scene.getObjectByName(nameOf(name, level))
+      assert.ok(mesh instanceof Mesh)
+      const points = mesh.geometry.getAttribute('position')
+      const index = mesh.geometry.index
+      assert.ok(index)
+      const v = new Vector3()
+      for (let i = 0; i < index.count; i++) {
+        v.fromBufferAttribute(points, index.getX(i)).applyMatrix4(mesh.matrixWorld)
+        if (v.x > 0.25 && v.y > 1.55) return true
+      }
+      return false
+    }
+    assert.equal(waves('miner'), false)
+    assert.equal(waves('collier'), true)
+  }
 })
 
 test('people pick a level by their size in the picture, one draw for each person and level', async (t) => {
