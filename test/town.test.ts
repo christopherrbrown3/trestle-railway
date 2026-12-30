@@ -115,6 +115,22 @@ test('a building is one mesh at each level, inside its footprint and its budget'
   }
 })
 
+test('every company house has a fence, and the yards hold a privy, washing and stove wood', async () => {
+  for (const file of ['town', 'town-detail']) {
+    const scene = await open(file)
+    const yards: string[][] = []
+    scene.traverse((o) => {
+      if (!(o instanceof Mesh) || !o.name.startsWith('House_Parts')) return
+      for (const places of Object.values<[string][]>(JSON.parse(o.userData.places)))
+        yards.push(places.map(([name]) => name))
+    })
+    assert.equal(yards.length, file === 'town' ? 6 : 3)
+    for (const yard of yards) assert.ok(yard.includes('rails'))
+    for (const thing of ['privy', 'wash', 'kindling'])
+      assert.ok(yards.filter((yard) => yard.includes(thing)).length >= yards.length / 2, thing)
+  }
+})
+
 test('the depot fills its platform and keeps its canopy clear of a passing train', async () => {
   const [base, detail] = await Promise.all([whole('town'), whole('town-detail')])
   const { width, depth } = villageFootprints.depot

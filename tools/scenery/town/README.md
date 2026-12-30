@@ -5,7 +5,7 @@ The [K2 and K3](../../../docs/expansions/appalachian.md) depot, company houses, 
 | Building | What is modelled |
 | --- | --- |
 | [Depot](depot.py) | A long brick waiting room under a slate hip, with the dispatcher's office above it and a glazed bay that looks down both tracks. Segmental arches in deep reveals, stone sills and keystones, brick dentils. A 36 m canopy with a boarded ceiling on curved timber brackets and stone corbels, nine shaded lamps, a double-faced clock and hanging name boards. Benches, trunks, milk cans, a hand truck, a notice board, a team dock and a stone stair behind |
-| [Company house](house.py) | One plan in three versions. `HouseA` has a pyramid roof and a picket rail, `HouseB` a gable to the street and turned posts, and `HouseC` a long roof with crossed rails and a lean-to kitchen behind. Lapped clapboards, sagging tin, stone piers, stove wood, a rocking chair, a wash tub |
+| [Company house](house.py) | One plan in three versions. `HouseA` has a pyramid roof and a picket rail, `HouseB` a gable to the street and turned posts, and `HouseC` a long roof with crossed rails and a lean-to kitchen behind. Lapped clapboards, sagging tin, stone piers, stove wood, a rocking chair, a wash tub. [yard.py](yard.py) gives each version a yard: rail fences, a battened privy, washing on a line, more stove wood |
 | [Store](store.py) | Two storeys of brick with a timber shop front, a recessed entry and stocked shelves behind plate glass. A plank porch under a tin roof, barrels and bushel baskets. The company's name runs along a stepped parapet |
 | [Chapel](chapel.py) | A clapboard nave with pointed windows. Its bell tower has louvres, a slate broach spire and a cross. Stone steps with iron rails and a signboard on posts |
 
@@ -47,7 +47,7 @@ Units are prototype metres, Y is up and +Z faces the line or the street. The dep
 | Triangles | Full | Middle | Far |
 | --- | ---: | ---: | ---: |
 | Depot | 110,127 | 23,297 | 8,182 |
-| House, the largest | 18,102 | 4,363 | 1,869 |
+| House, the largest | 21,354 | 3,999 | 1,419 |
 | Store | 39,179 | 8,851 | 3,886 |
 | Chapel | 30,782 | 7,406 | 2,672 |
 

@@ -1945,7 +1945,7 @@ function grow(layout: Layout): Placement[] {
       // What stands no higher than the bank did before it was cut back hides nothing new.
       const room = Math.max(plain(x, z), under(x, z, 1.4)) - y
       if (y < 25.5 && wall > 2) {
-        if (near > 3.2 && dice < 0.34) put('outcrop', x, z, yaw, 0.3 + 0.4 * size * size)
+        if (near > 2.6 && dice < 0.6) put('outcrop', x, z, yaw, 0.3 + 0.4 * size * size)
       } else if (near > 1.4 && (drop > 0.8 || wall > 1.2)) {
         const thick = noise(x / 11 + 1.3, z / 6 - 7.7)
         const tall = Math.min(0.5 + 0.75 * size, room / 2.2)

@@ -532,3 +532,27 @@ test('some 1,150 trees cover the slopes in ecological drifts, clear of the line 
     if (SCENERY[p.kind].group === 'trees') assert.ok(field.at(p.x, p.z, field.rail) > 4.5, p.id)
   }
 })
+
+test('the bank across from the chapel climbs in cliffs and shelves, with laurel on the shelves', () => {
+  const layout = laurelgap()
+  const field = new Field(layout, new RailGraph(layout.network))
+  // Up the middle of the bank, how much of the climb is cliff and how much of the way is shelf.
+  for (const x of [150, 160, 170, 180]) {
+    let cliff = 0,
+      shelf = 0,
+      n = 0
+    for (let dx = -4; dx <= 4; dx++)
+      for (let z = -179; z < -157; z++) {
+        const slope = field.slope(x + dx, z)
+        if (slope > 1.6) cliff++
+        if (slope < 0.8) shelf++
+        n++
+      }
+    assert.ok(cliff > 0.12 * n, `${cliff} of ${n} steep at ${x}`)
+    assert.ok(shelf > 0.2 * n, `${shelf} of ${n} level at ${x}`)
+  }
+  const crags = layout.pieces.filter((p) => p.id.startsWith('crag-'))
+  assert.ok(crags.filter((p) => p.kind === 'laurel').length > 60)
+  assert.ok(crags.filter((p) => p.kind === 'outcrop').length > 6)
+  for (const p of crags) assert.ok(field.at(p.x, p.z, field.rail) > field.profile.clear + 2, p.id)
+})
