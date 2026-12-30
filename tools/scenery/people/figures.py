@@ -1,4 +1,4 @@
-"""Six people of a coal town in the 1940s, as solids in distance fields (clay.py).
+"""People of a coal town in the 1940s, as solids in distance fields (clay.py).
 
 Each figure is a list of pieces: one garment, one head, one pair of hands. A piece knows its
 solid, its box, how fine to carve it, how many triangles it may keep and how it is painted.
@@ -68,28 +68,26 @@ def face(Q, *, slim=1., jaw=1., nose=1., young=0., smile=.0):
     x, y, z = Q.T
     M = np.column_stack((np.abs(x), y, z))
     # Cheeks fill out and the chin draws in on a child.
-    d = join(.045,
+    d = join(.050,
              egg(Q, (0, .045, -.014), (.0745*slim, .078, .096)),
-             egg(Q, (0, -.034, .022), (.056*slim, .078, .062)))
-    d = smin(d, ball(M, (.034*jaw, -.062, .014), .019), .04)
-    d = smin(d, egg(Q, (0, -.098+.008*young, .060), (.021*jaw, .016, .018)), .026)
-    d = smin(d, ball(M, (.038*slim, -.016, .054), .020+.004*young), .032)
-    d = smin(d, bone(M, (0, .032, .083), (.036, .031, .068), .0115-.004*young, .010), .016)
-    d = smax(d, -egg(M, (.031, .009, .097), (.018, .0115, .019)), .013)
+             egg(Q, (0, -.030, .019), (.060*slim, .076-.007*young, .064)))
+    d = smin(d, egg(Q, (0, -.064, .020), (.049*jaw, .032, .044)), .039)
+    d = smin(d, egg(Q, (0, -.087+.012*young, .052), (.027*jaw, .021, .024)), .030)
+    d = smin(d, egg(M, (.033*slim, -.023, .049), (.023, .027, .023+.004*young)), .039)
+    d = smin(d, bone(M, (0, .031, .078), (.040, .029, .067), .011-.003*young, .008), .021)
+    d = smax(d, -egg(M, (.031, .009, .097), (.022, .014, .021)), .015)
     # Eyeball under two lids.
-    d = smin(d, ball(M, (.0305, .009, .0695), .0148), .004)
-    d = smin(d, bone(M, (.019, .0155, .0815), (.044, .0135, .0735), .0036, .003), .006)
+    d = smin(d, ball(M, (.0305, .009, .068), .013), .007)
+    d = smin(d, bone(M, (.019, .0155, .079), (.044, .0135, .072), .0036, .003), .009)
     # Bridge, tip and wings of the nose.
-    n = join(.010,
-             bone(Q, (0, .024, .0855), (0, -.020, .1055*(.985 if young else 1)), .0068, .0098*nose),
-             ball(M, (.0115*nose, -.0245, .0945), .0068*nose))
-    d = smin(d, n, .011)
-    d = smax(d, -ball(M, (.006, -.0325, .0985), .0032), .004)
-    # Lips and the crease between them, its corners up or down.
-    lift = smile*M[:, 0]**2*22
-    L = np.column_stack((M[:, 0], y-lift, z+M[:, 0]**2*9))
-    d = smin(d, bone(L, (0, -.0540, .0880), (.023, -.0575, .0830), .0038, .0020), .012)
-    d = smin(d, bone(L, (0, -.0635, .0855), (.018, -.0608, .0825), .0046, .0022), .012)
+    n = join(.013,
+             bone(Q, (0, .024, .081), (0, -.019, .096-.004*young), .0068, .010*nose),
+             ball(M, (.0105*nose, -.023, .087), .0078*nose))
+    d = smin(d, n, .016)
+    # A continuous muzzle with shallow relief. Paint carries the line of the mouth.
+    d = smin(d, egg(Q, (0, -.051+.004*young, .065), (.032, .025, .018)), .022)
+    lip = y+.055-.004*young-smile*x*x*15
+    d -= .0018*np.exp(-((lip/.006)**2+(x/.018)**2))*smooth(z, .06, .08)
     # Ears.
     ear = egg(M, (.0755*slim, .000, -.010), (.0085, .031, .019))
     ear = smax(ear, -egg(M, (.086*slim, .004, -.006), (.0075, .019, .010)), .006)
@@ -123,10 +121,12 @@ def complexion(skin, *, brows="3a2b20", eyes="4a3826", blush=.35, stubble=0., li
         arch = y-.0275-.004*np.sin(np.clip((a-.014)/.034, 0, 1)*np.pi)
         c = over(c, brows, (.9-.35*young)*smooth(-np.abs(arch), -.0052, -.0022)
                  *smooth(-np.abs(a-.031), -.021, -.015)*front)
-        my = y-smile*a**2*22
-        mouth = smooth(-(a/.0245)**2-((my+.0592)/.0078)**2, -1.25, -.65)*smooth(z, .070, .080)
-        c = over(c, lips, .60*mouth)
-        c = over(c, lips*.32, .85*smooth(-np.abs(my+.0588), -.0024, -.0006)*smooth(-a, -.026, -.019)*front)
+        nostril = ((a-.007)/.0038)**2+((y+.027)/.0026)**2
+        c = over(c, skin*.23, .65*np.exp(-nostril)*smooth(z, .083, .092))
+        my = y+.055-.004*young-smile*a**2*15
+        mouth = smooth(-(a/.0245)**2-(my/.007)**2, -1.25, -.65)*smooth(z, .065, .078)
+        c = over(c, lips, .62*mouth)
+        c = over(c, lips*.30, .82*smooth(-np.abs(my), -.0023, -.0007)*smooth(-a, -.026, -.019)*front)
         if soot:
             smudge = smooth(noise(Q, .035, 9)+.5*noise(Q, .013, 4), -.35, .55)
             clean = np.exp(-((a-.0305)/.021)**2-((y-.010)/.014)**2)
@@ -164,7 +164,7 @@ def add_head(fig, at, *, yaw=0., nod=0., tilt=0., scale=1., shape=None, skin="c8
     low, high = v(*at)-reach, v(*at)+reach
     paint = complexion(skin, young=shape.get("young", 0), smile=shape.get("smile", 0), **look)
     fig.add("Face", lambda P: face(frame.local(P), **shape)*scale, low, high,
-            lambda P, N: paint(frame.local(P), N), triangles, step=.0021, fine=5, middle=170, far=30, frame=frame)
+            lambda P, N: paint(frame.local(P), N), triangles, step=.0021, fine=8, middle=170, far=30, frame=frame)
     if hair:
         locks = strands(hair_color)
         fig.add("Hair", lambda P: hair(frame.local(P))*scale, low-.03, high+.03,
@@ -405,16 +405,23 @@ def agent():
     def vest_paint(P, N):
         x, y, z = P.T
         wool = flat("37435c", .13, seed=4)(P, N)
-        # Shirt front and tie in the V, a pale shirt round the armholes.
-        opening = smooth(.40*(y-1.235)-np.abs(x), -.004, .003)*smooth(z, 0, .02)
-        c = over(wool, CREAM, np.maximum(opening, smooth(y-.25*np.abs(x), 1.408, 1.413)))
-        tie = smooth(.018+.10*np.maximum(1.42-y, 0)-np.abs(x), -.002, .002)*opening
-        c = over(c, hexed("7c2a2b"), tie)
         edge = np.exp(-((np.abs(x)-.40*(y-1.235))/.004)**2)*smooth(z, 0, .02)*smooth(y, 1.22, 1.25)
-        c = over(c, wool*.35, .7*edge)
+        c = over(wool, wool*.35, .7*edge)
         front = np.exp(-((x-.008)/.0025)**2)*smooth(z, 0, .02)*smooth(-y, -1.235, -1.22)
         return over(c, wool*.35, .7*front)
     f.add("Vest", vest, (-.24, .95, -.17), (.24, 1.5, .18), vest_paint, 640, fine=1.3, middle=110, far=28)
+
+    # Separate cloth edges stay sharp where the tie narrows to a few texels on the sheet.
+    def bib(P, tie=False):
+        x, y, z = P.T
+        width = .40*(y-1.235)
+        if tie:
+            width = np.minimum(width, .016+.09*(1.43-y)+.007*smooth(y, 1.415, 1.43))
+        front = loft(P, body)-(.019 if tie else .011)
+        return smax(front, np.maximum.reduce([.016-z, np.abs(x)-width, y-1.458]), .004)
+    for name, tie, cloth in (("Linen", False, "e6dcc6"), ("Tie", True, "812c2d")):
+        f.add(name, lambda P, tie=tie: bib(P, tie), (-.10, 1.22, .01), (.10, 1.47, .18),
+              flat(cloth), 170, step=.0028, middle=34, far=10)
 
     left = (.166, 1.362, -.012), (.262, 1.150, .035), (.105, 1.232, .205)
     right = (-.166, 1.362, -.012), (-.232, 1.115, -.045), (-.222, .880, .030)
@@ -452,7 +459,7 @@ def agent():
                                    P[:, 1]-1.492-.25*(-P[:, 2]), .004), (-.1, 1.42, -.1), (.1, 1.54, .09),
           lambda P, N: over(np.broadcast_to(CREAM, (len(P), 3)), hexed("7c2a2b"),
                             smooth(-np.abs(P[:, 0]), -.017, -.013)*smooth(P[:, 2], .03, .04)*smooth(-P[:, 1], -1.482, -1.474)),
-          120, step=.004, middle=20)
+          120, step=.004, fine=2.5, middle=20)
     head = add_head(f, (.004, 1.604, .020), yaw=.16, nod=.30, skin=skin, hair=lambda Q: scalp(Q, .006, .05),
                     hair_color="6d675f", brows="4d463f", eyes="3d4a50", blush=.45,
                     shape=dict(jaw=1.05, nose=1.1, smile=.10))
@@ -474,15 +481,23 @@ def agent():
     return f
 
 
-def miner():
+def collier():
+    """His mate, a stride behind and raising a hand to the girl at the gate."""
+    return miner(waving=True)
+
+
+def miner(waving=False):
     """A miner at the end of the shift, lunch pail in hand and coal on the face."""
-    f = Figure("Miner")
-    skin = "b98a72"
+    f = Figure("Collier" if waving else "Miner")
+    skin = "94664d" if waving else "b98a72"
     hips = (.092, .92, -.005), (-.092, .92, .0)
     knees = (.112, .50, .055), (-.100, .50, .022)
     ankles = (.150, .15, .040), (-.102, .15, -.010)
+    if waving:
+        knees = (.085, .51, -.035), (-.098, .48, .128)
+        ankles = (.102, .15, -.092), (-.105, .15, .111)
     legs = [*zip(hips, knees, ankles, strict=True)]
-    denim = flat("55677f", .22, .03, 5)
+    denim = flat("776b5a" if waving else "55677f", .22, .03, 5)
 
     def dusty(P, N):
         c = denim(P, N)
@@ -495,7 +510,7 @@ def miner():
         loft(P, [(.84, 0, 0, .160, .100, .114), (.96, 0, 0, .172, .112, .122), (1.10, 0, 0, .164, .114, .108)]), .04),
         (-.32, .12, -.2), (.34, 1.1, .26), dusty, 640, middle=130, far=34)
     # Rubber boots with a rolled top.
-    boot = [((.150, -.035), .22), ((-.102, -.085), -.26)]
+    boot = [((x, z-.075), angle) for (x, _, z), angle in zip(ankles, (.22, -.26), strict=True)]
 
     def boots(P):
         d = np.minimum(*(shoe(P, *b, length=.295, width=.053, top=.11) for b in boot))
@@ -505,10 +520,13 @@ def miner():
             d = smin(d, tall, .03)
             d = smin(d, ring(P, (x+a*.1, .283, z+.004), (0, 1, 0), .082, .009), .004)
         return d
-    f.add("Boots", boots, (-.26, -.01, -.2), (.33, .34, .32), leather("2b2a29", "151413", .5), 640, step=.004, middle=100, far=26)
+    f.add("Boots", boots, (-.26, -.01, -.22), (.33, .34, .35), leather("2b2a29", "151413", .5), 640, step=.004, middle=100, far=26)
 
     left = (.176, 1.358, -.012), (.268, 1.120, -.020), (.262, .872, .045)
     right = (-.176, 1.358, -.012), (-.300, 1.150, -.055), (-.200, .985, .075)
+    if waving:
+        left = (.176, 1.358, -.012), (.334, 1.263, .153), (.314, 1.475, .272)
+        right = (-.176, 1.358, -.012), (-.239, 1.117, -.055), (-.255, .887, .009)
     body = [(.90, 0, .002, .190, .132, .136), (.98, 0, 0, .184, .128, .134), (1.10, 0, 0, .172, .124, .116),
             (1.28, 0, 0, .188, .128, .124), (1.39, 0, -.006, .170, .098, .110), (1.468, 0, -.016, .092, .068, .072)]
 
@@ -526,7 +544,7 @@ def miner():
             # Collar points.
             d = smin(d, bone(P, (s*.030, 1.462, .054), (s*.066, 1.395, .096), .017, .010), .008)
         return d
-    canvas = flat("8a6f50", .20, .03, 9)
+    canvas = flat("5a7883" if waving else "8a6f50", .20, .03, 9)
 
     def grimy(P, N):
         x, y, z = P.T
@@ -534,8 +552,12 @@ def miner():
         c = over(c, v(.05, .043, .038), .72*smooth(noise(P, .08, 17)+.6*noise(P, .025, 3), .0, 1.0))
         c = over(c, c*.4, .75*np.exp(-((x+.004)/.003)**2)*smooth(z, .03, .05)*smooth(y, 1.1, 1.12))
         return over(c, hexed("a5472f"), smooth(-np.abs(x)*2.2-(1.468-y), -.10, -.085)*smooth(z, .02, .04))
-    f.add("Jacket", jacket, (-.42, .84, -.2), (.38, 1.52, .2), grimy, 1250, middle=230, far=60)
-    add_hand(f, "HandL", left[2], (-1, 0, .05), (.03, -1, .16), -1, skin, .55, curl=1.12, thumb=.95)
+    f.add("Jacket", jacket, (-.42, .84, -.2), (.43, 1.56, .38) if waving else (.38, 1.52, .2), grimy, 1250, middle=230, far=60)
+    if waving:
+        add_hand(f, "HandL", left[2], (.24, -.1, 1), (.15, 1, .2), -1, skin, .44, curl=.12, spread=.6)
+        add_hand(f, "HandR", right[2], (.96, .2, .12), (.1, -1, .26), 1, skin, .44, curl=.52)
+    else:
+        add_hand(f, "HandL", left[2], (-1, 0, .05), (.03, -1, .16), -1, skin, .55, curl=1.12, thumb=.95)
     grip = v(.254, .787, .062)
 
     def pail(P):
@@ -548,12 +570,13 @@ def miner():
             d = np.minimum(d, bone(P, c+v(0, .165, s*.060), grip+v(0, 0, s*.045), .0032, .0032))
         return np.minimum(d, bone(P, grip-v(0, 0, .045), grip+v(0, 0, .045), .0075, .0075))
     tin = flat("a9adab", .22, .04, 14)
-    f.add("Pail", pail, grip-v(.1, .33, .1), grip+v(.1, .03, .1),
-          lambda P, N: over(tin(P, N), v(.06, .05, .045), .6*smooth(noise(P, .04, 5), .1, .8)), 300, step=.0032, middle=60, far=12)
+    if not waving:
+        f.add("Pail", pail, grip-v(.1, .33, .1), grip+v(.1, .03, .1),
+              lambda P, N: over(tin(P, N), v(.06, .05, .045), .6*smooth(noise(P, .04, 5), .1, .8)), 300, step=.0032, middle=60, far=12)
     f.add("Neck", lambda P: bone(P, (0, 1.42, -.018), (0, 1.55, -.004), .057, .055),
           (-.08, 1.42, -.09), (.08, 1.58, .07), skin_paint(skin, .6), 80, middle=0)
-    head = add_head(f, (0, 1.606, .012), yaw=-.24, nod=.02, skin=skin, hair=lambda Q: scalp(Q, .005, .045),
-                    hair_color="2b211a", brows="2a211b", eyes="55707c", stubble=.45, soot=.62,
+    head = add_head(f, (0, 1.606, .012), yaw=.48 if waving else -.24, nod=.02, skin=skin, hair=lambda Q: scalp(Q, .005, .045),
+                    hair_color="2b211a", brows="2a211b", eyes="55707c", stubble=.45, soot=.4 if waving else .62,
                     shape=dict(slim=1.03, jaw=1.14, nose=1.12, smile=.30))
     cap = tilted(head, nod=-.06, lift=.004)
 
@@ -563,7 +586,7 @@ def miner():
 
     def cap_paint(P, N):
         H = cap(P)
-        c = over(flat("4a4039", .2, seed=6)(P, N), v(.02, .019, .019), .5*smooth(noise(P, .04, 4), 0, .8))
+        c = over(flat("ac8853" if waving else "4a4039", .2, seed=6)(P, N), v(.02, .019, .019), .5*smooth(noise(P, .04, 4), 0, .8))
         shade = smooth(-lamp(H), -.003, -.001)
         c = over(c, v(.40, .38, .34), shade)
         r = np.hypot(H[:, 0], H[:, 1]-.036)
@@ -642,9 +665,18 @@ def lady():
         buckle = belt*smooth(-np.abs(x-.012), -.026, -.022)*smooth(z, .06, .08)
         c = over(c, BRASS, buckle*(1-smooth(-np.abs(x-.012), -.016, -.012)*smooth(-np.abs(y-1.042), -.014, -.010)))
         c = over(c, c*.35, .8*np.exp(-((x-.012)/.0032)**2)*smooth(z, .03, .06)*(1-belt)*smooth(-y, -1.27, -1.25))
-        scarf = smooth(.62*(y-1.262)-np.abs(x), -.003, .004)*smooth(z, 0, .02)
+        return c
+
+    def scarf(P):
+        # A folded kerchief following the wool, tucked between the lapels.
+        x, y, z = P.T
+        hem = np.maximum.reduce([np.abs(x)-.57*(y-1.255), .028-z, y-1.397])
+        return smax(coat(P)-.012, hem, .004)
+
+    def spots(P, N):
         dots = smooth(np.sin(P[:, 0]*230)*np.sin(P[:, 1]*230), .35, .6)
-        return over(c, over(np.broadcast_to(hexed("e3d3ab"), (len(P), 3)), hexed("2f5d63"), dots), scarf)
+        return over(np.broadcast_to(hexed("e3d3ab"), (len(P), 3)), hexed("2f5d63"), dots)
+    f.add("Scarf", scarf, (-.095, 1.24, .01), (.095, 1.41, .17), spots, 230, step=.003, fine=4, middle=46, far=12)
     f.add("Coat", coat, (-.33, .42, -.24), (.33, 1.42, .30), coat_paint, 1500, fine=1.1, middle=280, far=76)
     f.add("Buttons", buttons([((.040, 1.13, .117), (0, 0, 1)), ((.040, 1.20, .128), (0, 0, 1)),
                               ((.040, .93, .118), (0, 0, 1)), ((.040, .84, .140), (0, 0, 1))], .0105),
@@ -1029,4 +1061,4 @@ def traveller():
     return f
 
 
-FIGURES = (agent, miner, lady, child, trackman, traveller)
+FIGURES = (agent, miner, lady, child, trackman, traveller, collier)

@@ -136,7 +136,7 @@ export const PIECE_COST: Readonly<Partial<Record<Kind, number>>> = {
   tipple: 18384 / 54000,
   chapel: 17864 / 54000,
   store: 22873 / 54000,
-  camphouse: 11790 / 54000,
+  camphouse: 10162 / 54000,
   tank: 7990 / 54000,
   signal: 1538 / 54000,
   mailcart: 804 / 54000,
@@ -152,7 +152,6 @@ const SAVED_COST: typeof PIECE_COST = {
   ...PIECE_COST,
   depot: 52192 / 54000,
   store: 18767 / 54000,
-  camphouse: 11080 / 54000,
 }
 
 /** Viaducts generate arches, piers and voussoirs; tunnels a lining and portals. */

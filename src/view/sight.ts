@@ -121,7 +121,9 @@ export class Sight {
           this.tops[i] = max(this.tops[i], base + factor * height)
         })
       } else if (Object.hasOwn(villageFootprints, kind)) {
-        const { width, depth, height } = villageFootprints[kind as VillageKind]
+        const lot: { width: number; walls?: number; depth: number; height: number } =
+          villageFootprints[kind as VillageKind]
+        const { width: across, walls: width = across, depth, height } = lot
         if (height * scale < 3) continue
         const c = cos(yaw),
           s = sin(yaw)
