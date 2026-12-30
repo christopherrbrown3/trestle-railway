@@ -1,12 +1,13 @@
-import { Color, DoubleSide, Float32BufferAttribute, Group, LOD, Mesh, type Vector3 } from 'three'
+import { Color, Float32BufferAttribute, Group, LOD, Mesh, type Vector3 } from 'three'
 import { EPS } from '../../rail/geometry.ts'
 import { bearingAt, frontAt } from '../../world/abutment.ts'
 import type { Field } from '../../world/field.ts'
 import { clamp, max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
-import { addMesh, at, type Frame, material, Surface, v, Y } from '../parts.ts'
+import { addMesh, at, type Frame, Surface, v, Y } from '../parts.ts'
 import { basis, type Parts, sheets } from './kit.ts'
+import { spanFinish } from './span.ts'
 
 type Guide = ReturnType<typeof roadbed>
 type Span = { a: number; b: number; tall: boolean }
@@ -59,65 +60,6 @@ class Plates extends Surface {
     }
     return g
   }
-}
-
-// Reuse the greyscale channel of the local rock scan for pitting and vertical
-// runs. Resolve the rivet crowns at arm's length, filtering them out before
-// they break up into sparkling subpixel dots. No per-bridge texture allocations.
-function finish(maps: Maps) {
-  const mat = material({
-    side: DoubleSide,
-    vertexColors: true,
-    map: maps.rock,
-    roughness: 0.74,
-    metalness: 0.11,
-  })
-  mat.onBeforeCompile = (shader) => {
-    const varying = 'varying vec2 plate; varying vec3 point;\n'
-    shader.vertexShader =
-      'attribute vec2 plateSize;\n' +
-      varying +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nplate = plateSize; point = position;',
-      )
-    shader.fragmentShader =
-      varying +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
-      vec2 grain = vec2(point.x + point.z * .81, point.y + point.z * .29);
-      float pit = texture2D(map, grain * .39).g;
-      float run = texture2D(map, vec2(grain.x * .64, point.y * .056)).g;
-      diffuseColor.rgb *= .77 + min(.51, pit * 1.7 + run * 1.15);
-      if (plate.x < 0.) {
-        float damp = 1. - smoothstep(.11, .25, point.y + .33 * pit);
-        float stain = smoothstep(.08, .24, run + pit*.35) * (.24 + .61*vMapUv.y);
-        diffuseColor.rgb *= mix(vec3(1.), vec3(.51,.39,.29), stain) * (1. - .47 * damp);
-      } else if (plate.x > 0.) {
-        vec2 margin = min(plate * .23, vec2(.068));
-        vec2 pitch = max(plate - 2.*margin, vec2(.01));
-        pitch /= max(vec2(1.), floor(pitch / .135 + .5));
-        vec2 p = vMapUv * plate;
-        vec2 rim = min(p, plate-p);
-        vec2 dist = mod(p - margin + pitch*.5, pitch) - pitch*.5;
-        vec2 delta = abs(dist);
-        float r = min(length(vec2(delta.x, rim.y-margin.y)), length(vec2(rim.x-margin.x, delta.y)));
-        float px = max(fwidth(p.x), fwidth(p.y));
-        float rust = smoothstep(.052, .225, run + .62 * pit);
-        float drip = 1. - smoothstep(.008, .046 + px, delta.x);
-        float stain = rust * (.28 + .72*drip) * smoothstep(.29, .96, vMapUv.y);
-        stain += rust * .49 * (1. - smoothstep(.03, .21, rim.x));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32,.091,.025), min(.8,stain));
-        diffuseColor.rgb *= .69 + .31*smoothstep(0., .13, min(rim.x,rim.y));
-        float head = 1. - smoothstep(.016 - px*.5, .021 + px*.5, r);
-        float halo = 1. - smoothstep(.019, .035 + px, r);
-        float crown = 1.16 + 1.37 * clamp((dist.y - dist.x*.5)*65., -1., 1.);
-        diffuseColor.rgb *= 1. + (head*crown - .67*halo) * (1.-smoothstep(.012,.065,px));
-      }`,
-      )
-  }
-  return mat
 }
 
 // A rolled angle or channel, with the return flanges turned into the frame.
@@ -603,7 +545,7 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
   const main = new Plates()
   const ends = parts ? new Plates() : main
   const kit: Kit = { main, close: new Plates(), ends, field, rng: random(field.layout.seed) }
-  const mat = finish(maps)
+  const mat = spanFinish(maps, false)
   // Batch the load-bearing silhouette across the layout. Batten plates,
   // gussets and flange returns drop out by section, not by whole bridge.
   const detail = () => {
@@ -652,7 +594,7 @@ export function steelBridges(root: Group, guides: Guide[], field: Field, maps: M
   if (!parts) return
   const concrete = new Group()
   concrete.name = 'Concrete abutments'
-  sheets(addMesh(concrete, ends.geometry(), finish(maps)))
+  sheets(addMesh(concrete, ends.geometry(), spanFinish(maps, false)))
   root.add(concrete)
   parts.concrete = concrete
 }

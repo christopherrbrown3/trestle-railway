@@ -67,8 +67,11 @@ test('switching between Alpine and Appalachian land swaps the backdrop and sun p
   assert.equal(shader.slice(0, 16), 'ee4540d190c3c584')
   assert.equal(scene.environment, maps.alps)
 
+  let released = 0
+  alps.addEventListener('dispose', () => released++)
   sky.setLand('appalachian')
   const ridged = backdrop(scene)
+  assert.equal(released, 1, 'the sky out of sight gives up its program')
   assert.notEqual(ridged, alps)
   assert.equal(ridged.uniforms.panorama.value, scene.environment)
   assert.notEqual(scene.environment, maps.alps)

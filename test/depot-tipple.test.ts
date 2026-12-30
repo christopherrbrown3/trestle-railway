@@ -368,6 +368,9 @@ test('one pending request serves every site and overlapping village, and only th
   assert.equal(cancelled.children.length, 0)
   assert.equal(first.getObjectByName('village/matt'), undefined)
   assert.equal(dispose.temporary, 1)
+  // Its paint shares the lamps' program: the same map again, under a glow of black.
+  assert.equal(source.material.emissiveMap, source.material.map)
+  assert.equal(source.material.emissive.getHex(), 0)
   const plants = first.getObjectsByProperty('name', 'Tipple')
   assert.equal(plants.length, 2)
   assert.deepEqual(plants[1].position.toArray(), [42, 2, -7])
