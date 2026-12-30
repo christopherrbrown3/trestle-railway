@@ -5,12 +5,10 @@ import { encodeLayout } from '../src/library/index.ts'
 import type { Vehicle } from '../src/rail/types.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
 import type { Layout } from '../src/world/types.ts'
-import { expect, frames, test } from './fixture.ts'
+import { expect, frames, test as railway } from './fixture.ts'
 
 // The Laurel Gap stock through the real decoders (plan 2.7.5) and the level picker's downloads
 // (2.7.2), in the browser-test build, which carries the production Content-Security-Policy.
-
-test.setTimeout(240_000)
 
 const NAME = 'Every American car'
 const FINE = 'Every American car at Fine'
@@ -60,6 +58,13 @@ async function watch(page: Page): Promise<Watch> {
   })
   return seen
 }
+
+// Start watching before the errors fixture opens the railway. A second load cost a full
+// render of Lichtensee in software WebGL and could hide requests served from cache.
+const test = railway.extend<{ seen: Watch }>({
+  seen: [async ({ page }, use) => use(await watch(page)), { auto: true }],
+})
+test.setTimeout(240_000)
 
 type Fetched = { url: string; pictured: boolean; at: number; done?: number }
 /**
@@ -171,10 +176,7 @@ const detailRequests = (seen: Watch) => seen.requests.filter((url) => /-detail\.
 // One page for both settings keeps the WebKit smoke job inside its time limit on software WebGL.
 test('every American vehicle loads through same-origin decoders, and only Fine fetches detail, after the first picture', {
   tag: '@smoke',
-}, async ({ page, errors, probe }) => {
-  const seen = await watch(page)
-  await page.reload()
-  await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
+}, async ({ page, errors, probe, seen }) => {
   // The page runs under the production policy, which allows WebAssembly and same-origin workers.
   const policy = await page
     .locator('meta[http-equiv="Content-Security-Policy"]')
@@ -182,6 +184,7 @@ test('every American vehicle loads through same-origin decoders, and only Fine f
   expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'")
   expect(policy).toContain("worker-src 'self'")
   // A layout of today's trains needs no decoders and never fetches them.
+  expect(seen.requests.filter((url) => url === new URL(probe).href)).toHaveLength(1)
   expect(seen.requests.filter((url) => /decoders-|\/basis\//.test(url))).toEqual([])
 
   await logDetails(page)
@@ -260,10 +263,11 @@ test('every American vehicle loads through same-origin decoders, and only Fine f
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
-  test('Auto draws at most middle detail and fetches no detail file', async ({ page, errors }) => {
-    const seen = await watch(page)
-    await page.reload()
-    await expect(page.locator('canvas[data-ready=true]')).toBeVisible({ timeout: 90_000 })
+  test('Auto draws at most middle detail and fetches no detail file', async ({
+    page,
+    errors,
+    seen,
+  }) => {
     // The emulated device is a phone to the picker: a coarse pointer and a short screen side.
     expect(
       await page.evaluate(
