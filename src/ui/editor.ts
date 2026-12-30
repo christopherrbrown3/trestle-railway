@@ -328,11 +328,15 @@ type Press = {
   /** For a brush: where it was held still, and for how many seconds it has been so now. */
   rests?: Rest[]
   still?: number
+  /** Where on the screen the brush last took up a place, to tell a rest from a move. */
+  rested?: { x: number; y: number }
   level?: number
   cancelled?: boolean
 }
 type Preview = { marks: Mark[]; label?: { at: Point; text: string; tone: Tone }; commit?: () => void }
 
+/** How far a finger or cursor may stray, in pixels, and still count as held in one place. */
+const SLOP = 6
 const temp = new Vector3()
 const round = (n: number, k = 100) => Math.round(n * k) / k
 const grid = (n: number, step = 0.5) => Math.round(n / step) * step
@@ -392,6 +396,7 @@ export class Editor {
   private ticked = 0
   /** Where the camera was then. */
   private eye = new Vector3()
+  private gliding = false
   private touches = new Set<number>()
   private modifiers = { shift: false, alt: false, button: 0, mouse: true }
   private holding = false
@@ -458,7 +463,15 @@ export class Editor {
       this.keyboard = false
       this.dirty = true
     })
-    window.addEventListener('pointercancel', lift, true)
+    window.addEventListener(
+      'pointercancel',
+      (e) => {
+        lift(e)
+        // The system took the gesture away, so what it was doing is dropped and not committed.
+        if (this.press) this.press.cancelled = true
+      },
+      true,
+    )
     canvas.addEventListener('pointerleave', () => {
       if (!this.press) {
         this.pointer = undefined
@@ -547,7 +560,7 @@ export class Editor {
     const press = this.press
     if (press?.mode === 'orbit' && this.pointer) {
       this.game.rig.turn(x - this.pointer.x, y - this.pointer.y)
-    } else if (press && !press.moved && hypot(x - press.x, y - press.y) > 6) {
+    } else if (press && !press.moved && hypot(x - press.x, y - press.y) > SLOP) {
       press.moved = true
       // Only a tap sets a piece down. A drag over open ground moves the view, as with Select.
       if (press.mode === 'place') press.mode = 'pan'
@@ -556,7 +569,10 @@ export class Editor {
       const { clientHeight } = this.game.film.renderer.domElement
       this.game.rig.pan(x - this.pointer.x, y - this.pointer.y, clientHeight)
     }
-    if (press?.mode === 'paint') {
+    // A resting finger is never quite still. Only a real move ends the rest and takes the brush on.
+    const from = press?.rested ?? press
+    if (press?.mode === 'paint' && from && hypot(x - from.x, y - from.y) > SLOP) {
+      press.rested = { x, y }
       press.still = 0
       const g = this.game.ground(x, y)
       if (g) press.trail?.push([g.x, g.z])
@@ -590,9 +606,12 @@ export class Editor {
     this.ticked = now
     if (!this.active) return
     this.hold(passed)
-    // The view glides after a key, and what lies under the crosshair changes with it.
+    // The view glides after a key. What lies under the crosshair is looked up once it has settled,
+    // as finding the ground on a large board takes longer than a picture.
     const eye = this.game.camera.position
-    if (this.keyboard && !this.eye.equals(eye)) this.dirty = true
+    const gliding = this.eye.distanceTo(eye) > 0.02
+    if (this.keyboard && this.gliding && !gliding) this.dirty = true
+    this.gliding = gliding
     this.eye.copy(eye)
     if (this.dirty && !this.holding) {
       this.dirty = false
@@ -1584,7 +1603,10 @@ export class Editor {
 
   private previewBrush(x: number, y: number, press?: Press, trial?: Trial) {
     const { game } = this
-    const g = game.ground(x, y)
+    // A brush at work is drawn for every picture. It stands where its stroke has got to, which is
+    // known, while finding the ground under the pointer takes 50 ms on the largest board.
+    const spot = press?.trail?.at(-1)
+    const g = spot ? { x: spot[0], z: spot[1] } : game.ground(x, y)
     if (!g) return
     const radius = SIZES[this.size]
     const tone = this.brush

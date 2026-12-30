@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test'
 import sharp from 'sharp'
+import type { Vector3 } from 'three'
 import { expect, frames, test } from './fixture.ts'
 
 /** What these tests read of the running app beyond the shared fixture. */
 type Inside = {
   game: {
     ground(x: number, y: number): { x: number; z: number } | undefined
+    camera: { position: Vector3 }
     field: { at(x: number, z: number): number; stride: number; heights: Float32Array }
     layout: {
       width: number
@@ -49,7 +51,22 @@ async function blank(page: Page, tool: RegExp) {
 }
 async function closer(page: Page, presses: number) {
   for (let i = 0; i < presses; i++) await page.keyboard.press('=')
-  await frames(page, 12)
+  // The view glides in. A tap aimed before it stops lands beside what it was meant for.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const { position } = (window.trestle as unknown as Inside).game.camera
+        let last = position.clone()
+        let calm = 0
+        const look = () => {
+          calm = last.distanceTo(position) < 0.01 ? calm + 1 : 0
+          last = position.clone()
+          if (calm < 10) requestAnimationFrame(look)
+          else done()
+        }
+        requestAnimationFrame(look)
+      }),
+  )
 }
 
 test.describe.configure({ timeout: 180000 })
@@ -98,9 +115,36 @@ test.describe('the ground under a brush', () => {
     await expect(page.locator('#editor-chip')).toContainText('(+')
     await page.mouse.up()
     await idle(page)
-    const end = await heights(page, ...at)
+    let end = await heights(page, ...at)
     expect(end.held).toBeGreaterThan(start.held + 2)
     expect(end.drawn).toBeCloseTo(end.held, 3)
+
+    // A finger at rest trembles by a pixel or so. That is still holding, and costs no search for
+    // the ground, which takes 50 ms on the largest board.
+    await page.evaluate(() => {
+      const { game } = window.trestle as unknown as Inside
+      const ground = game.ground.bind(game)
+      Object.assign(window, { looked: 0 })
+      game.ground = (x, y) => {
+        ;(window as unknown as { looked: number }).looked++
+        return ground(x, y)
+      }
+    })
+    const looked = () => page.evaluate(() => (window as unknown as { looked: number }).looked)
+    await page.mouse.move(...spot)
+    await page.mouse.down()
+    const first = await looked()
+    let built = 0
+    for (let i = 0; i < 150 && built < 2; i++) {
+      await page.mouse.move(spot[0] + (i % 2), spot[1] + ((i >> 1) % 2))
+      await page.waitForTimeout(40)
+      built = (await heights(page, ...at)).drawn - end.held
+    }
+    expect(built).toBeGreaterThanOrEqual(2)
+    expect(await looked()).toBe(first)
+    await page.mouse.up()
+    await idle(page)
+    end = await heights(page, ...at)
 
     // Esc drops a stroke in hand and the ground settles back.
     await page.mouse.move(...spot)
