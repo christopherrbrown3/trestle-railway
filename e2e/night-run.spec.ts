@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import type { MeshStandardMaterial, Object3D } from 'three'
+import type { MeshStandardMaterial, Object3D, PerspectiveCamera } from 'three'
 import { addRailTemplate } from '../src/build/rail-tools.ts'
 import { placeTrain } from '../src/editor/trains.ts'
 import { encodeLayout } from '../src/library/index.ts'
@@ -64,8 +64,8 @@ const engine = (page: Page) =>
   })
 
 /**
- * How far the lamp in the ashpan changes any pixel of the view from the cab, out of 255, and how
- * far a second drawing of the same view does.
+ * How far the lamp in the ashpan changes any pixel, out of 255, in the view from the cab and in one
+ * from beside the line, and how far a second drawing of the view from the cab does.
  */
 const firelight = (page: Page) =>
   page.evaluate(() => {
@@ -74,14 +74,16 @@ const firelight = (page: Page) =>
       setQuality(quality: string): void
       draw(dt: number): void
       scene: unknown
-      camera: unknown
+      camera: PerspectiveCamera
       rig: { focus: number; blur: number; inCab: boolean }
       film: {
         lamps?: { cars: unknown[] }
         draw(scene: unknown, camera: unknown, focus: number, blur: number): void
       }
     }
-    const { film, rig } = game
+    const { film, rig, camera } = game
+    // The browser-test build drops pictures that follow too closely on one another.
+    const real = Object.getPrototypeOf(film).draw as typeof film.draw
     game.closed = true
     game.setQuality('fine')
     game.draw(0)
@@ -92,7 +94,7 @@ const firelight = (page: Page) =>
     const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
     const take = (lit: boolean) => {
       halo.visible = lit
-      film.draw(game.scene, game.camera, rig.focus, rig.blur)
+      real.call(film, game.scene, camera, rig.focus, rig.blur)
       const pixels = new Uint8Array(canvas.width * canvas.height * 4)
       gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
       return pixels
@@ -100,11 +102,25 @@ const firelight = (page: Page) =>
     const most = (a: Uint8Array, b: Uint8Array) =>
       a.reduce((worst, tone, i) => Math.max(worst, Math.abs(tone - b[i])), 0)
     const dark = take(false)
+    const again = most(dark, take(false)),
+      lit = most(dark, take(true))
+    // Thirty-five metres off to the side of the engine and a little above it.
+    const at = halo.getWorldPosition(camera.position.clone())
+    const side = at.clone().set(1, 0, 0).transformDirection(halo.matrixWorld).setY(0).normalize()
+    camera.position
+      .copy(at)
+      .addScaledVector(side, 35)
+      .setY(at.y + 6)
+    camera.near = 1
+    camera.updateProjectionMatrix()
+    camera.lookAt(at)
+    camera.updateMatrixWorld()
     return {
       inCab: rig.inCab,
       lamps: film.lamps?.cars.length ?? 0,
-      again: most(dark, take(false)),
-      lit: most(dark, take(true)),
+      again,
+      lit,
+      beside: most(take(false), take(true)),
     }
   })
 
@@ -156,10 +172,11 @@ test('the lamp in the ashpan draws no stripes on the ballast in the view from th
     game.setView('cab')
   })
   await expect.poll(async () => (await engine(page)).fire, { timeout: 60_000 }).toBeGreaterThan(2)
-  const { inCab, lamps, again, lit } = await firelight(page)
+  const { inCab, lamps, again, lit, beside } = await firelight(page)
   expect(inCab).toBe(true)
   expect(lamps).toBe(3)
   // The painted pool under the engine is all the firelight there is so near the lens.
+  expect(beside, 'the lamp shows from beside the line').toBeGreaterThan(20)
   expect(lit, 'the lamp leaves the view alone').toBeLessThanOrEqual(again + 2)
   expect(errors).toEqual([])
 })
