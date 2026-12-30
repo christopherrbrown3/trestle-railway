@@ -487,7 +487,7 @@ function pools() {
         float down=min(d*d,60.);
         if(fire) turned+=upright*(.85+.04*down)*smoothstep(.45,1.4,-to.y);
         if(vAlong.w>0.) {
-          turned+=upright*(2.+.3*down)*smoothstep(2.25,3.,-to.y);
+          turned+=upright*(2.+.4*down)*smoothstep(2.25,3.,-to.y);
           // Each window throws its own patch, and the patches run together further out.
           turned*=mix(1.,.3+1.4*smoothstep(.2,.65,.5+.5*cos(dot(rel,row)/vAlong.w*6.2832)),exp(-.4*d));
         }

@@ -418,7 +418,8 @@ for (const view of ['follow', 'trackside'] as const)
     assert.ok(!sight.cover.crowds(lens), 'and the lens is not among its leaves')
   })
 
-test('in the cuts of Laurel Gap the chase lens swings or closes in before it climbs overhead', () => {
+test('in the cuts of Laurel Gap the chase lens shows the side of the engine, and seldom from overhead', (t) => {
+  const looks = t.mock.method(Sight.prototype, 'clearance').mock
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
@@ -430,12 +431,16 @@ test('in the cuts of Laurel Gap the chase lens swings or closes in before it cli
     rig.reset(field, true)
     let frames = 0,
       steep = 0,
+      endOn = 0,
       wasCab = false
     const prior = v()
     for (let i = 0; i < 160 * 30; i++) {
       if (i) stepTrains(graph, [train], 1 / 30)
       const pose = trainPoses(graph, train)[0]
+      looks.resetCalls()
       rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+      // A look all round is shared out over the frames, so none of them stutters.
+      if (i) assert.ok(looks.callCount() < 700, `${looks.callCount()} looks in a frame`)
       const lens = rig.camera.position
       if (i && !rig.inCab && !wasCab)
         assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump on ${train.cursor.track}`)
@@ -444,10 +449,36 @@ test('in the cuts of Laurel Gap the chase lens swings or closes in before it cli
       if (rig.inCab) continue
       const off = lens.clone().sub(asV(pose.position))
       frames++
+      const { x, z } = asV(pose.tangent)
+      if (Math.abs(off.x * x + off.z * z) > Math.cos(0.7) * Math.hypot(off.x, off.z)) endOn++
       if (Math.atan2(off.y - 1.85, Math.hypot(off.x, off.z)) > CLIMB + 0.09) steep++
     }
     assert.ok(steep / frames < 0.03, `${start.name}: ${steep} of ${frames} from above`)
+    // More than a third of the lap used to be a nose before a dark boiler.
+    assert.ok(endOn / frames < 0.15, `${start.name}: ${endOn} of ${frames} from ahead`)
   }
+})
+
+test('a player who looks along the train in Follow keeps that view', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const [train] = layout.trains
+  const rig = new Cameras()
+  rig.camera.aspect = 1.6
+  rig.reset(field, true)
+  const angle = () => {
+    stepTrains(graph, [train], 1 / 30)
+    const pose = trainPoses(graph, train)[0]
+    rig.update(1 / 30, field, graph, { train, pose, eye: v() })
+    return rig.camera.position.clone().sub(asV(pose.position)).setY(0).angleTo(asV(pose.tangent))
+  }
+  // Drag the lens round to the nose, whichever side of the train the sun put it on.
+  const side = angle()
+  rig.turn(-162, 0)
+  if (angle() > side) rig.turn(324, 0)
+  for (let i = 0; i < 30; i++) angle()
+  for (let i = 0; i < 90; i++) assert.ok(angle() < 0.45, `the lens left the nose after ${i} frames`)
 })
 
 test('the Northern’s driver leans out to the side window, and a light engine keeps the seat in a tunnel', () => {

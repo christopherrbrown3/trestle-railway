@@ -287,10 +287,12 @@ export class Sight {
     let cost =
       // End on, an engine is a nose before a dark boiler. Its side shows in a three-quarter view.
       // A player who looks along the train keeps that view.
-      max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 6 +
+      max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 9 +
       min(abs(arm.swing), 2) * 0.45 +
       arm.lift * 0.9 +
       (1 - arm.reach) * 1.6 +
+      // From so near, the ends of the engine are out of the picture.
+      max(0, 0.7 - arm.reach) * 6 +
       (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
     // No look along the arm can make up for a move that already costs more than the best. The
     // land comes first, for it is the quickest to ask, and the sight lines last.
@@ -309,6 +311,14 @@ export class Sight {
     if (cost >= beat) return cost
     cost += this.walled(chase, arm) * 8
     if (cost >= beat) return cost
+    // A wall halfway round would press the lens up against the boiler on the way.
+    const way = arm.swing - this.arm.swing
+    if (this.last && abs(way) > 0.6) {
+      const half = this.boom(chase, arm.swing - way / 2, (arm.reach + this.arm.reach) / 2)
+      const steep = this.required(chase, half.u, half.v, half.length) - max(CLIMB, half.tilt)
+      cost += min(1.5, max(0, steep) * 8)
+      if (cost >= beat) return cost
+    }
     const lens = this.place(chase, u, v, angle, length * shy, this.spare(chase.anchor))
     return (
       cost +
@@ -405,7 +415,7 @@ export class Sight {
     while (
       short > 0.3 &&
       full * short > 9 &&
-      this.required(chase, u, v, full * short) > max(CLIMB, tilt)
+      this.required(chase, u, v, full * short) > max(CLIMB, tilt) + 0.07
     )
       short *= 0.86
     this.pull = ease(this.pull, short, 5, 0.8)
