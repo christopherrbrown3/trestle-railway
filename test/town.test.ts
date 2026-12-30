@@ -328,6 +328,10 @@ test('the finish finds every place it changes in the shader of three.js', () => 
   m.onBeforeCompile(shader as never, undefined as never)
   assert.equal(shader.uniforms.lampNight, night)
   assert.match(shader.vertexShader, /vLamp = vec4\(color\.rgb, kind\)/)
+  assert.match(
+    shader.fragmentShader,
+    /<lights_fragment_end>.*if \(glass\).*reflectedLight\.directSpecular =.*vec3 totalSpecular/s,
+  )
   for (const mark of ['bool glass = vLamp', 'tungsten \\* vLamp\\.r \\* lampNight', 'float wood ='])
     assert.match(shader.fragmentShader, new RegExp(mark))
 })
