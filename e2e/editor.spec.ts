@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import sharp from 'sharp'
-import { objects } from '../src/world/types.ts'
+import { type Kind, objects } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
 type Counts = { tracks: number; pieces: number; trains: number; strokes: number; switches: number }
@@ -163,6 +163,9 @@ async function lay(page: Page, from: [number, number, number], to: [number, numb
   await idle(page)
 }
 
+/** The kinds with a second, green plate, in the order of public/scenery-summer.png. */
+const SUMMER: Kind[] = ['oak', 'maple', 'poplar']
+
 test('both scenery trays show the matching plate for every kind', { tag: '@smoke' }, async ({
   page,
   errors,
@@ -192,9 +195,18 @@ test('both scenery trays show the matching plate for every kind', { tag: '@smoke
       }),
     )
     for (const cell of cells) {
-      expect(cell.image, cell.kind).toContain('/scenery.png')
       expect(cell.display, cell.kind).not.toBe('none')
       expect(cell.mark, cell.kind).toBe('none')
+      // A blank board is plain land, where the oak, maple and poplar stand in green leaf.
+      const green = SUMMER.indexOf(cell.kind as Kind)
+      if (green >= 0) {
+        expect(cell.image, cell.kind).toContain('/scenery-summer.png')
+        expect(cell.size, cell.kind).toBe(`${100 * SUMMER.length}% 100%`)
+        expect(Number.parseFloat(cell.position), cell.kind).toBeCloseTo(50 * green)
+        seen.add(objects[cell.index])
+        continue
+      }
+      expect(cell.image, cell.kind).toContain('/scenery.png')
       expect(cell.size, cell.kind).toBe(`${100 * objects.length}% 100%`)
       expect(objects[cell.index]).toBe(cell.kind)
       expect(cell.position, cell.kind).toMatch(/%$/)

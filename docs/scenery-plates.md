@@ -6,6 +6,8 @@ The Build → Scenery tray uses one transparent PNG for both themes. Its 32 cell
 
 Run `node scripts/scenery-plates.mjs` from the project root with the project dependencies and Playwright WebKit installed. The script starts a local Vite renderer and writes `public/scenery.png`. Opening the tray in the game only loads the image.
 
+Oak, maple and poplar turn only on Appalachian land. Everywhere else they grow green, so `public/scenery-summer.png` holds three more 160 × 120 cells with those leaves, in the order of `SUMMER` in [`tray-model.ts`](../src/ui/tray-model.ts). The same script writes it. The tray uses it on any layout whose land isn't Appalachian.
+
 The strip follows [`objects`](../src/world/types.ts) from left to right, independent of the order of each theme's groups. The first 17 cells keep their Alpine and shared positions. Oak through crossing sign occupy the next 15. The [scenery registry](../src/editor/scenery.ts) still controls which choices the player sees. When adding a kind, append its id, give it a label and group, and set a camera bearing, elevation and seed in `sittings`. Rebuild after changing a model or the registry order.
 
 ## Photograph the models

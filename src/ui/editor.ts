@@ -138,6 +138,7 @@ import {
   landTheme,
   plateCount,
   plated,
+  summerPlate,
   THEMES,
   type TrayTheme,
   themeKinds,
@@ -2045,10 +2046,14 @@ export class Editor {
           .map(
             ([group, kinds]) =>
               `<div class="ed-palette" role="group" aria-label="${group}" data-group="${group}">${kinds
-                .map(
-                  (k) =>
-                    `<button type="button" data-action="ed-kind-${k}" aria-pressed="${this.placing && k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
-                )
+                .map((k) => {
+                  const summer = summerPlate(k, this.game.layout.land)
+                  const green =
+                    summer === undefined
+                      ? `style="--plate:${objects.indexOf(k)}"`
+                      : `class="ed-summer" style="--plate:${objects.indexOf(k)};--summer:${summer}"`
+                  return `<button type="button" data-action="ed-kind-${k}" aria-pressed="${this.placing && k === this.kind}" ${green}><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`
+                })
                 .join('')}</div>`,
           )
         const themes =

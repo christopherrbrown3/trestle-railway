@@ -463,6 +463,12 @@
   background-position: calc(100% * var(--plate) / (var(--plates) - 1)) center;
   filter: drop-shadow(0 1px 1px #07171266);
 }
+/* Off Appalachian land the oak, maple and poplar grow green, so their plates do too. */
+.ed-palette button.ed-summer::before {
+  background-image: url("/scenery-summer.png");
+  background-size: 300% 100%;
+  background-position: calc(50% * var(--summer)) center;
+}
 /* Until the sheet has decoded, or if it cannot load, each plate is a drawn mark. */
 .ed-mark {
   display: grid;
