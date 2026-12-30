@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, noticed, test } from './fixture.ts'
+import { expect, frames, noticed, test } from './fixture.ts'
 
 // Software graphics can need minutes of wall clock; keep the budget scoped to this file.
 // Each test loads the railway once, since a load costs most of a CI minute.
@@ -138,6 +138,14 @@ test('dialogs keep focus (#69), Enter stays on its control (#72) and WASD drives
   expect(await editor(page)).toMatchObject({ keyboard: true })
   await idle(page)
   expect(await pieces(page)).toBe(before)
+  // Enter selects a piece that stands under the crosshair, so move it to open ground first.
+  const chip = page.locator('#editor-chip')
+  for (let i = 0; i < 20; i++) {
+    await frames(page, 6)
+    if (/^Place /.test((await chip.textContent()) ?? '')) break
+    await page.keyboard.press('ArrowRight')
+  }
+  await expect(chip).toHaveText(/^Place /)
   await page.keyboard.press('Enter')
   await idle(page)
   expect(await pieces(page)).toBe(before + 1)

@@ -390,6 +390,8 @@ export class Editor {
   private keyboard = false
   /** When the last picture was drawn, in milliseconds, for a brush held still. */
   private ticked = 0
+  /** Where the camera was then. */
+  private eye = new Vector3()
   private touches = new Set<number>()
   private modifiers = { shift: false, alt: false, button: 0, mouse: true }
   private holding = false
@@ -588,6 +590,10 @@ export class Editor {
     this.ticked = now
     if (!this.active) return
     this.hold(passed)
+    // The view glides after a key, and what lies under the crosshair changes with it.
+    const eye = this.game.camera.position
+    if (this.keyboard && !this.eye.equals(eye)) this.dirty = true
+    this.eye.copy(eye)
     if (this.dirty && !this.holding) {
       this.dirty = false
       this.refresh()
@@ -1352,7 +1358,8 @@ export class Editor {
     const marks: Mark[] = []
     this.preview = undefined
     const press = this.press
-    const at = this.pointer
+    // With the crosshair up, the preview shows what Enter would do there.
+    const at = this.keyboard && !press ? { x: innerWidth / 2, y: innerHeight / 2 } : this.pointer
     // The ground rises and sinks under a brush at work, and settles when the stroke is dropped.
     const trial = press?.mode === 'paint' && !press.cancelled ? this.trial(press) : undefined
     this.game.mould(trial)
