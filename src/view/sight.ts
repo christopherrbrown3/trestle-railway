@@ -2,7 +2,7 @@ import type { Vector3 } from 'three'
 import { type VillageKind, villageFootprints } from '../village/index.ts'
 import type { Field } from '../world/field.ts'
 import { abs, clamp, cos, hypot, max, min, PI, random, sin, smooth } from '../world/math.ts'
-import { Cover } from './cover.ts'
+import { Cover, type Fir } from './cover.ts'
 import { Crags, type Ledges } from './crags.ts'
 import { type Plant, planting, woodlandKind } from './planting.ts'
 import type { Spans } from './spans.ts'
@@ -42,8 +42,16 @@ const REST: Arm = { swing: 0, lift: 0, reach: 1 }
 /** Where the engine will be shortly, and the way it will head there. */
 export type Ahead = Pick<Chase, 'anchor' | 'tangent' | 'side'>
 
+const between = (a: Ahead, b: Ahead, t: number): Ahead => ({
+  anchor: a.anchor.clone().lerp(b.anchor, t),
+  tangent: a.tangent.clone().lerp(b.tangent, t).normalize(),
+  side: a.side.clone().lerp(b.side, t).normalize(),
+})
+
 export type Chase = {
   ahead: readonly Ahead[]
+  /** Where the engine will be all the way to and through a bridge over the line, if one is near. */
+  beneath: readonly Ahead[]
   /** The engine, which the arm turns about. */
   anchor: Vector3
   /** From the engine to the point the player's arm hangs from, a little behind and below. */
@@ -71,7 +79,7 @@ export class Sight {
   readonly tops: Float32Array
   readonly cover: Cover
   private readonly crags?: Crags
-  private readonly spans?: Spans
+  readonly spans?: Spans
   private readonly wires?: Wires
   /** Where the chase arm is now and where it is going. */
   private arm = { ...REST }
@@ -89,6 +97,8 @@ export class Sight {
   private pull = 1
   /** The share of the arm that keeps the lens on the train's side of a bridge. */
   private shy = 1
+  /** How far the lens has risen to look over firs. */
+  private risen = 0
   /** The lens from the train, a frame ago. */
   private last?: Vector3
   constructor(field: Field, growth?: Growth, ledges?: Ledges, spans?: Spans, wires?: Wires) {
@@ -98,10 +108,7 @@ export class Sight {
     if (ledges) this.crags = new Crags(ledges)
     this.tops = field.heights.slice()
     const { pieces, land } = field.layout
-    this.cover = new Cover(
-      growth?.plants ?? planting(field, pieces),
-      growth?.stones ?? rocks(field, pieces),
-    )
+    const firs: Fir[] = []
     for (const p of pieces) {
       const { kind, scale, x, z, yaw, lift } = p
       const base = field.at(x, z) + lift
@@ -110,6 +117,13 @@ export class Sight {
       if (kind === 'pine' || kind === 'larch' || kind === 'birch') {
         const broad = kind === 'birch'
         const rng = random(p.seed)
+        // The snowy stands close in on the line. As ground they would wall it in on both sides,
+        // and the lens would hang over the roof. As trees there is a way to look past them.
+        if (land === 'winter' && !broad) {
+          const h = (0.8 + rng() * 0.44) * scale
+          firs.push({ x, y: base - 0.17, z, h, w: (0.77 + rng() * 0.51) * scale })
+          continue
+        }
         const height = (0.8 + rng() * 0.44) * scale * 10.85
         const radius = (0.77 + rng() * 0.51) * scale * (broad ? 4.6 : 3.2)
         field.each(x, z, radius + 1, (i, dx, dz) => {
@@ -135,6 +149,11 @@ export class Sight {
         })
       }
     }
+    this.cover = new Cover(
+      growth?.plants ?? planting(field, pieces),
+      growth?.stones ?? rocks(field, pieces),
+      firs,
+    )
   }
   /** Minimum upward pitch of a fixed-length arm. At a cliff we can either
    * clear its crest or bring the lens in front of it, whichever comes first. */
@@ -269,6 +288,66 @@ export class Sight {
     return most
   }
 
+  /** How much of the arm a bridge over the line takes at the worst place on the way through. */
+  private pinched(chase: Chase, arm: Arm) {
+    let free = 1
+    if (this.spans)
+      for (const there of chase.beneath) {
+        const at = { ...chase, ...there }
+        const { u, v, length, tilt } = this.boom(at, arm.swing, arm.reach)
+        const lens = this.place(at, u, v, tilt + arm.lift, length, this.spare(chase.anchor))
+        free = min(free, this.spans.free(at.anchor, lens, true))
+      }
+    return 1 - free
+  }
+
+  /** The share of the train that the woods will hide from an arm shortly. */
+  private veiled(chase: Chase, arm: Arm) {
+    let most = 0
+    let from: Ahead = chase
+    const way = chase.ahead.flatMap((next) => {
+      const half = between(from, next, 0.5)
+      from = next
+      return [half, next]
+    })
+    for (const there of way) most = max(most, this.masked({ ...chase, ...there }, arm, arm.lift))
+    return most
+  }
+
+  /** The share of the train, nose to tail of the engine, that firs hide from an arm. */
+  private masked(chase: Chase, arm: Arm, lift: number) {
+    const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
+    const angle = max(tilt, min(tilt + lift, CLIMB))
+    const lens = this.place(chase, u, v, angle, length, this.spare(chase.anchor))
+    if (this.cover.crowds(lens)) return 1
+    const marks = [-6, 0, 6].map((d) => chase.anchor.clone().addScaledVector(chase.tangent, d))
+    return marks.filter((mark) => this.cover.veils(mark, lens)).length / marks.length
+  }
+
+  /**
+   * How much higher the lens has to be to look over the firs that come between, now and in the next
+   * second. On its way round, an arm passes stands that neither end of the swing has before it.
+   */
+  private rise(chase: Chase) {
+    const [next] = chase.ahead
+    if (!this.cover.wooded || !next || chase.beneath.length) return 0
+    const { arm } = this
+    const soon = [0, 0.2, 0.45].map((t) => ({ ...chase, ...between(chase, next, t) }))
+    let rise = 0
+    while (rise < CLIMB && soon.some((there) => this.masked(there, arm, arm.lift + rise))) rise += 0.1
+    return rise
+  }
+
+  /** Seconds an arm stays out before it comes home. Between two stands of firs it is not worth it. */
+  private get settle() {
+    return this.cover.wooded ? 3 : 1
+  }
+
+  /** The score that will not wait for that. A lens that can look over the firs has time to wait. */
+  private get urgent() {
+    return this.cover.wooded ? 12 : 5
+  }
+
   private trial?: Vector3
   private spare(like: Vector3) {
     this.trial ??= like.clone()
@@ -322,6 +401,10 @@ export class Sight {
     if (cost >= beat) return cost
     cost += this.walled(chase, arm) * 8
     if (cost >= beat) return cost
+    cost += this.pinched(chase, arm) * 8
+    if (cost >= beat) return cost
+    if (this.cover.wooded) cost += this.veiled(chase, arm) * 6
+    if (cost >= beat) return cost
     // A wall halfway round would press the lens up against the boiler on the way.
     const way = arm.swing - this.arm.swing
     if (this.last && abs(way) > 0.6) {
@@ -354,7 +437,7 @@ export class Sight {
       if (this.score(chase, REST, 0.05) < 0.05) {
         // In the open the arm comes home, though not the moment a gap between two trees offers.
         this.clear++
-        if (now || (this.held > 1 && this.clear > 3)) this.goal = { ...REST }
+        if (now || (this.held > this.settle && this.clear > this.settle * 3)) this.goal = { ...REST }
         return
       }
       this.clear = 0
@@ -365,6 +448,8 @@ export class Sight {
       const across = PI - 2 * chase.bearing
       const round = Math.atan2(sin(across), cos(across))
       const swings = [...SWINGS, round, round - 0.45, round + 0.45]
+      // Under a bridge the one place clear of the piers all the way is over the line ahead.
+      if (chase.beneath.length) swings.push(PI / 2 - chase.bearing)
       // Only a place that is better by some way is worth the move.
       const current = now ? Infinity : this.score(chase, this.goal)
       hunt = this.hunt = { swings, next: 0, best: this.goal, least: current - MOVE }
@@ -390,7 +475,10 @@ export class Sight {
     // The train has moved on since the look began, so the arm it has is asked again.
     const current = now ? Infinity : this.score(chase, this.goal)
     this.found = hunt.best === this.goal ? current : hunt.least
-    if (hunt.least < current - MOVE && (now || this.held > 0.8 || current > 5)) {
+    if (
+      hunt.least < current - MOVE &&
+      (now || this.held > 0.8 * this.settle || current > this.urgent)
+    ) {
       this.goal = { ...hunt.best }
       this.held = 0
     }
@@ -400,7 +488,7 @@ export class Sight {
   rest() {
     this.arm = { ...REST }
     this.goal = { ...REST }
-    this.since = this.held = this.slope = this.sought = this.found = this.clear = 0
+    this.since = this.held = this.slope = this.sought = this.found = this.clear = this.risen = 0
     this.pull = this.shy = 1
     this.last = this.hunt = undefined
   }
@@ -423,7 +511,9 @@ export class Sight {
     arm.swing = ease(arm.swing, goal.swing, 2.4, 1.3)
     arm.lift = ease(arm.lift, goal.lift, 2.4, 0.6)
     arm.reach = ease(arm.reach, goal.reach, 2.4, 0.8)
+    this.risen = ease(this.risen, this.rise(chase), 3, 0.6)
     const { u, v, length: full, tilt } = this.boom(chase, arm.swing, arm.reach)
+    const lift = arm.lift + this.risen
     // Halfway round, a wall may stand where neither end of the swing had one. Come in ahead of it,
     // as near as still shows the engine from end to end, and rise over the rest.
     let short = 1
@@ -435,24 +525,19 @@ export class Sight {
       short *= 0.86
     this.pull = ease(this.pull, short, 5, 0.8)
     // A bridge is seen coming, so the lens draws in gently and is there before it.
-    const steep = max(tilt + arm.lift, this.slope)
+    const steep = max(tilt + lift, this.slope)
     let near = this.shyness(chase, u, v, steep, full * this.pull)
     const next = chase.ahead[0]
     if (this.spans && next)
       for (const t of [0.5, 1]) {
-        const there = {
-          ...chase,
-          anchor: chase.anchor.clone().lerp(next.anchor, t),
-          tangent: chase.tangent.clone().lerp(next.tangent, t).normalize(),
-          side: chase.side.clone().lerp(next.side, t).normalize(),
-        }
+        const there = { ...chase, ...between(chase, next, t) }
         const soon = this.boom(there, arm.swing, arm.reach)
         near = min(near, this.shyness(there, soon.u, soon.v, steep, soon.length * this.pull))
       }
     this.shy = ease(this.shy, near, 2, 0.3)
     const length = full * this.pull * this.shy
     const required = this.required(chase, u, v, length)
-    const base = tilt + arm.lift
+    const base = tilt + lift
     const prior = this.slope
     const eased =
       prior <= 0 || now
