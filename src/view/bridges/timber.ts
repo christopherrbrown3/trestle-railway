@@ -2,7 +2,6 @@ import {
   BoxGeometry,
   BufferGeometry,
   Color,
-  DoubleSide,
   Float32BufferAttribute,
   type Group,
   InstancedMesh,
@@ -16,8 +15,9 @@ import type { Field } from '../../world/field.ts'
 import { max, min, random } from '../../world/math.ts'
 import type { roadbed } from '../engineering.ts'
 import type { Maps } from '../materials.ts'
-import { addMesh, at, type Frame, material, v, Y } from '../parts.ts'
+import { addMesh, at, type Frame, v, Y } from '../parts.ts'
 import { basis, type Parts, sheets } from './kit.ts'
+import { spanFinish } from './span.ts'
 
 type Guide = ReturnType<typeof roadbed>
 const sides = [-1, 1]
@@ -65,6 +65,8 @@ class Sections {
     g.setAttribute('normal', new Float32BufferAttribute(this.normals, 3))
     g.setAttribute('color', new Float32BufferAttribute(this.colors, 3))
     g.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
+    // The shared span program only reads plate dimensions on steel. Reuse an existing buffer.
+    g.setAttribute('plateSize', g.getAttribute('uv'))
     g.setIndex(this.indices)
     return g
   }
@@ -152,42 +154,6 @@ class Lumber extends Sections {
       closed,
     )
   }
-}
-
-// Keep the grain aligned to the long dimension of each board. Use the
-// red channel of the existing oak scan as a neutral value map. Rain marks
-// run down the assembled bridge independently of the saw cuts. Negative
-// U marks cut ends.
-function finish(maps: Maps) {
-  const wood = material({ map: maps.oak, vertexColors: true, roughness: 0.91, side: DoubleSide })
-  wood.onBeforeCompile = (shader) => {
-    const varying = 'varying vec3 timberPoint;\n'
-    shader.vertexShader =
-      varying +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\ntimberPoint = position;',
-      )
-    shader.fragmentShader =
-      varying +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
-      vec2 uvWood = vMapUv;
-      float grain = texture2D(map, uvWood).r;
-      float wash = texture2D(map, vec2(timberPoint.y*.061, dot(timberPoint.xz,vec2(.51,.69)))).r;
-      float value = clamp(6.2*grain + 2.1*wash, .37, 1.65);
-      if (uvWood.x < 0.) {
-        vec2 d = uvWood + vec2(2.,0.);
-        float r = length(d) + grain*.07;
-        float rings = sin(390.*r) * (1.-smoothstep(.004,.013,fwidth(r)));
-        float check = abs(d.x + .4*d.y + grain*.026);
-        value *= (1. + .22*rings) * (.45 + .55*smoothstep(.001,.006,check));
-      }
-      diffuseColor.rgb *= value * vec3(1.3,1.4,1.5);`,
-      )
-  }
-  return wood
 }
 
 type Kit = { main: Lumber; parts: Parts; field: Field }
@@ -408,7 +374,7 @@ export function timberBridges(root: Group, guides: Guide[], field: Field, maps: 
       stations.map((s) => bent(kit, guide.sample(s))),
     )
   }
-  const timber = addMesh(root, kit.main.geometry(), finish(maps))
+  const timber = addMesh(root, kit.main.geometry(), spanFinish(maps, true))
   timber.name = 'Timber trestles'
   sheets(timber)
   wade(root, parts)

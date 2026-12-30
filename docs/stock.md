@@ -34,18 +34,18 @@ Run `npm run stock:pack:fixture` for the synthetic two-build check. For replacem
 
 ### Other rebuild paths
 
-The individual authors linked below also accept `-- --raw` for the combined export. Without that flag the Northern, tender, coaches and widecab retain their direct packaging workflow and separate encoder requirements. The hopper always uses the Node packer. The five single-level Swiss models from `build.py` go into `output/stock/single/` (or `preview/single/` with `--fast`). They do not enter the three-level packer.
+The individual authors linked below also accept `-- --raw` for the combined export. Without that flag the Northern, tender, coaches and widecab retain their direct packaging workflow and separate encoder requirements. The hopper always uses the Node packer. The five single-level Swiss models from `build.py` go into `output/stock/single/` (or `preview/single/` with `--fast`). They do not enter the three-level packer. `npm run stock:pack:single` writes them to `public/stock/`, or name ids after `--` to replace only those. It compresses the meshes losslessly: every number, index and PNG decodes as Blender exported it.
 
 The sources in [tools/stock](../tools/stock/) use the [shared scale](architecture.md). Author in prototype metres with +X forward, +Y up and +Z right. The exporter converts to Blender axes and back at the glTF boundary. Keep vehicle lengths and pivot separation in sync with [STOCK](../src/rail/types.ts). The shoe reaches the nominal 5 m contact wire.
 
 | Asset | Length | Pivot spacing | GLB | Visible mesh triangles |
 | --- | ---: | ---: | ---: | ---: |
-| electric.glb | 12 m | 6.6 m | 2.06 MiB | 39,544 |
-| coach.glb | 15 m | 10 m | 1.36 MiB | 19,893 or 19,953 |
-| diesel.glb | 10 m | 5.4 m | 1.50 MiB | 30,194 |
-| boxcar.glb | 10 m | 5.6 m | 1.10 MiB | 14,574 |
-| flatbed.glb | 11 m | 6.4 m | 1.37 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.48 MiB base + 3.35 MiB detail | 163,783 / 45,901 / 9,995 |
+| electric.glb | 12 m | 6.6 m | 1.06 MiB | 39,544 |
+| coach.glb | 15 m | 10 m | 0.65 MiB | 19,893 or 19,953 |
+| diesel.glb | 10 m | 5.4 m | 0.77 MiB | 30,194 |
+| boxcar.glb | 10 m | 5.6 m | 0.64 MiB | 14,574 |
+| flatbed.glb | 11 m | 6.4 m | 0.99 MiB | 15,869 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.37 MiB base + 3.07 MiB detail | 163,749 / 45,891 / 9,995 |
 | [northerntender.glb](../tools/stock/northerntender.py) · [northern_levels.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.52 MiB base + 1.22 MiB detail | 60,698 / 13,829 / 2,993 |
 | widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,019 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.52 MiB base + 2.38 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
@@ -54,13 +54,13 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. Parts that swing past each other, such as the Northern's yoke and bell cranks, take none from one another. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
-The American cabs' dials read in mph and psi at the full and middle levels. The middle faces carry half as many figures, larger and in bolder strokes for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
+The American cabs' dials read in mph and psi at the full and middle levels. The Northern numbers the speedometer every 20 mph at both levels and keeps the fine ticks on the full dial. Its copper riser and shutoff wheel share the cab finishes. The middle faces have larger figures in bolder strokes for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
 
 ## Operating a vehicle
 
 [loadVehicle](../src/stock/index.ts) loads any vehicle id from the local Vite base. A vehicle that names another `model` in `STOCK` loads that file, so `emptyhopper` loads `hopper.glb` and hides its `Load`. Call it once per car. It coalesces concurrent downloads. Add each model's `root` to the scene at identity, call `setGauge` with the layout's gauge, then drive the model with [rail poses](rail.md).
 
-Every model loads through `gltf` in [loader.ts](../src/stock/loader.ts), the one decoder-ready GLTF loader the app shares. The railway also hands it to the village, which loads B6's coal tipple through it. Today's five GLBs parse as before. The first packed file, with meshopt geometry or KTX2 maps, brings in [decoders.ts](../src/stock/decoders.ts) as a separate script. Its meshopt decoder carries its WebAssembly inside the script and decodes on the main thread. The BasisU transcoder runs in `public/basis/basis_worker.js`, a same-origin worker file, never a `blob:` URL. If its worker fails, the maps waiting on it fail, and the next map starts fresh workers. `node scripts/basis.mjs` copies the transcoder from the pinned three into `public/basis/` and writes that worker, and `test/decoders.test.ts` checks the copies. The page's Content-Security-Policy allows only that: `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'` (plan D9). The Node tests read the packed files with three's meshopt decoder and stand-in maps, in `test/fixtures/glb.ts`.
+Every model loads through `gltf` in [loader.ts](../src/stock/loader.ts), the one decoder-ready GLTF loader the app shares. The railway also hands it to the village, which loads B6's coal tipple through it. Every train is meshopt compressed, so the decoder, which carries its WebAssembly inside its script and decodes on the main thread, comes with the renderer. The first file with KTX2 maps brings in [decoders.ts](../src/stock/decoders.ts) as a separate script. The BasisU transcoder runs in `public/basis/basis_worker.js`, a same-origin worker file, never a `blob:` URL. If its worker fails, the maps waiting on it fail, and the next map starts fresh workers. `node scripts/basis.mjs` copies the transcoder from the pinned three into `public/basis/` and writes that worker, and `test/decoders.test.ts` checks the copies. The page's Content-Security-Policy allows only that: `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'` (plan D9). The Node tests read the packed files with three's meshopt decoder and stand-in maps, in `test/fixtures/glb.ts`.
 
 ### Detail levels
 

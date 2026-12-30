@@ -95,16 +95,56 @@ function withoutNotes(): Plugin {
   }
 }
 
-/** The decoders load only when a layout first shows packed stock, so keep them out of three's chunk. */
+/**
+ * GLTFLoader registers every optional material and light extension and retains the
+ * animation player through its parser. We only open our own static models. Let the
+ * bundler drop the unused implementations. test/assets.test.ts checks every GLB.
+ */
+function staticModels(): Plugin {
+  const loader = /three[\\/]examples[\\/]jsm[\\/]loaders[\\/]GLTFLoader\.js$/
+  const unused =
+    /this\.register\(\s*function \( parser \) \{\s*return new GLTF(?:Materials\w+Extension|LightsExtension|TextureAVIFExtension|MeshGpuInstancing)\( parser \);\s*\} \);/g
+  return {
+    name: 'trestle-static-models',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!loader.test(id)) return
+      const methods = new Set([
+        'loadAnimation',
+        '_createAnimationTracks',
+        '_getArrayFromAccessor',
+        '_createCubicSplineTrackInterpolant',
+      ])
+      const parser = this.parse(code).body.find(
+        (node) => node.type === 'ClassDeclaration' && node.id?.name === 'GLTFParser',
+      )
+      if (parser?.type !== 'ClassDeclaration') throw new Error('Missing GLTFParser')
+      for (const member of parser.body.body.slice().reverse()) {
+        if (
+          member.type === 'MethodDefinition' &&
+          member.key.type === 'Identifier' &&
+          methods.delete(member.key.name)
+        )
+          code = code.slice(0, member.start) + code.slice(member.end)
+      }
+      if (methods.size || code.match(unused)?.length !== 15)
+        throw new Error('Check the static model build against this version of GLTFLoader')
+      return code.replace(unused, '')
+    },
+  }
+}
+
+/** Only the texture decoder loads on demand. Meshopt rides with the renderer. */
 const decoders =
-  /three[\\/]examples[\\/]jsm[\\/](?:libs|math|utils[\\/]WorkerPool|loaders[\\/]KTX2Loader)/
+  /three[\\/]examples[\\/]jsm[\\/](?:libs[\\/](?!meshopt)|math|utils[\\/]WorkerPool|loaders[\\/]KTX2Loader)/
 
 export default defineConfig(() => {
   const info = readBuildInfo()
   return {
     base: './',
     define: { __TRESTLE_BUILD__: JSON.stringify(info) },
-    plugins: [stamp(info), sameOriginBasis(), withoutZstd(), withoutNotes()],
+    plugins: [stamp(info), sameOriginBasis(), withoutZstd(), withoutNotes(), staticModels()],
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: 800,

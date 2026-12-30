@@ -61,6 +61,8 @@ int part = 2 * int(mod(rig, 64.) + .5);${RIG_VERTEX}`,
 
 /** The ballast under the ashpan, below the `FireboxGlow` marker, where its light lands. */
 const BED = 1.15
+/** How much more of the sky's light the stock takes than the land round it. */
+const SHADE = 1.45
 /** A car with no fire is never lit by one, and a part that is not running gear keeps its shape. */
 const UNLIT = firelight()
 const STILL: Warp = { value: new Vector3(1, 0, 0.5) }
@@ -164,6 +166,15 @@ objectNormal = spin(pose[part], objectNormal);`,
   float bounce=pow(.5+.5*dot(normal,bed)/sqrt(b),3.)/(.6+b+.02*b*b);
   totalEmissiveRadiance+=(diffuseColor.rgb+.012)*firelight*(direct+2.2*bounce);
  }`,
+    )
+    .replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+ // Dark enamel in the shade of a cut still shows its shape by the sky above the cut. A cab
+ // round the lens keeps its own deep shade.
+ float open=mix(1.,${SHADE.toFixed(2)},smoothstep(3.,9.,length(vViewPosition)));
+ reflectedLight.indirectDiffuse*=open;
+ reflectedLight.indirectSpecular*=open;`,
     )
 }
 
