@@ -25,7 +25,7 @@ const REACH = 2.6
 const NEEDLES = 1.6
 
 /** How far the boughs of a fir reach at a height over its foot. */
-function spread({ h, w }: Fir, up: number) {
+export function spread({ h, w }: Fir, up: number) {
   const t = (up / h - BOUGHS) / (TIP - BOUGHS)
   return t > 1 ? 0 : REACH * w * (1 - max(0, t)) ** 0.72
 }

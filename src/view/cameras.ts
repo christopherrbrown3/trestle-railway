@@ -46,7 +46,7 @@ const RAIL = 0.4
 /** How far a pan slides Close-up along its train, in metres, before the lens lets the train go. */
 const LEASH = 12
 /** How far ahead of the engine a chase lens makes ready for a bridge over the line, in metres. */
-const APPROACH = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60]
+const APPROACH = [0, 6, 12, 18, 24, 30, 36, 42]
 /** Seconds a change of view takes, and how far the lens clears the woods when it crosses a hill. */
 const CHANGE = 0.88
 const OVER = 15

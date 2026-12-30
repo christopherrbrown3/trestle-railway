@@ -32,6 +32,8 @@ const AGAIN = 0.7
 const MOVE = 0.8
 /** A bridge brings the lens no nearer than this, in metres. That close it passes under the deck. */
 const NEAREST = 9
+/** How far to the side of the line a lens still passes between the piers of a bridge, in metres. */
+const ASIDE = 3.7
 /** The engine's middle, where the arm hangs, from rail top. */
 const MIDDLE = 1.85
 
@@ -448,8 +450,12 @@ export class Sight {
       const across = PI - 2 * chase.bearing
       const round = Math.atan2(sin(across), cos(across))
       const swings = [...SWINGS, round, round - 0.45, round + 0.45]
-      // Under a bridge the one place clear of the piers all the way is over the line ahead.
-      if (chase.beneath.length) swings.push(PI / 2 - chase.bearing)
+      // Under a bridge the one place clear of the piers all the way is over the line ahead, as far
+      // to the player's side as the opening allows.
+      if (chase.beneath.length) {
+        const aside = Math.asin(min(1, ASIDE / chase.length)) * (cos(chase.bearing) < 0 ? -1 : 1)
+        swings.push(PI / 2 - aside - chase.bearing)
+      }
       // Only a place that is better by some way is worth the move.
       const current = now ? Infinity : this.score(chase, this.goal)
       hunt = this.hunt = { swings, next: 0, best: this.goal, least: current - MOVE }

@@ -5,7 +5,9 @@ import { RailGraph, stepTrains, trainPoses } from '../src/rail/index.ts'
 import { STOCK } from '../src/rail/types.ts'
 import { Bedrock, type Block } from '../src/view/bedrock.ts'
 import { Cameras, type View } from '../src/view/cameras.ts'
+import { Cover, spread } from '../src/view/cover.ts'
 import { Crags } from '../src/view/crags.ts'
+import { clusterGeometry } from '../src/view/forest.ts'
 import { asV, v, Y } from '../src/view/parts.ts'
 import { planting, SHRUBS } from '../src/view/planting.ts'
 import { cellsOf } from '../src/view/scatter.ts'
@@ -15,7 +17,7 @@ import { Ways } from '../src/view/ways.ts'
 import { Field, plantValley } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
-import { random } from '../src/world/math.ts'
+import { PI, random } from '../src/world/math.ts'
 import type { Layout } from '../src/world/types.ts'
 import { wintertal } from '../src/world/wintertal.ts'
 
@@ -917,4 +919,140 @@ test('the ledges round the engine are cut a little each frame, not all when firs
   const all = cut
   crags.warm(engine)
   assert.equal(cut, all, 'a finished ring is not walked again')
+})
+
+/** The firs of a table as forest.ts draws them: foot, height and spread. */
+const firsOf = (layout: Layout, field: Field) =>
+  layout.pieces
+    .filter(({ kind }) => kind === 'pine' || kind === 'larch')
+    .map(({ x, z, seed, scale, lift }) => {
+      const rng = random(seed)
+      const h = (0.8 + rng() * 0.44) * scale
+      return { x, y: field.at(x, z) + lift - 0.17, z, h, w: (0.77 + rng() * 0.51) * scale }
+    })
+
+/** A lap of the Wintertal Local, and what the lens does on it. */
+function winterLap(view: 'follow' | 'macro', aspect: number, throttle: number) {
+  const layout = wintertal()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const firs = firsOf(layout, field)
+  const train = structuredClone(layout.trains[0])
+  train.throttle = throttle
+  const rig = new Cameras()
+  rig.camera.aspect = aspect
+  rig.reset(field, true)
+  rig.set(view, field, true)
+  /** Whether the boughs of a fir cross the line, tried every half metre against its outline. */
+  const masked = (from: Vector3, to: Vector3) => {
+    const ray = to.clone().sub(from)
+    const flat = Math.hypot(ray.x, ray.z)
+    const steps = Math.ceil(flat * 2)
+    const near = firs.filter(({ x, z, w }) => {
+      const u = ((x - from.x) * ray.x + (z - from.z) * ray.z) / (flat * flat)
+      const t = Math.min(1, Math.max(0, u))
+      return Math.hypot(x - from.x - t * ray.x, z - from.z - t * ray.z) < 2.6 * w
+    })
+    return near.some(({ x, y, z, h, w }) =>
+      Array.from({ length: steps }, (_, i) => i / steps).some((t) => {
+        const up = ((from.y + t * ray.y - y) / (10.4 * h) - 0.17) / 0.83
+        if (up > 1) return false
+        const reach = 2.3 * w * (1 - Math.max(0, up)) ** 0.72
+        return Math.hypot(from.x + t * ray.x - x, from.z + t * ray.z - z) < reach
+      }),
+    )
+  }
+  const frames: { track: string; s: number; way: number; tilt: number; off: number; lost: number }[] =
+    []
+  for (let i = 0, far = 0; far < 740; i++) {
+    if (i) stepTrains(graph, [train], 1 / 30)
+    far += Math.abs(train.speed) / 30
+    const pose = trainPoses(graph, train)[0]
+    rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+    if (rig.inCab) continue
+    const at = asV(pose.position).addScaledVector(Y, 1.85)
+    const along = asV(pose.tangent)
+    const arm = rig.camera.position.clone().sub(at)
+    const flat = Math.hypot(arm.x, arm.z)
+    const marks = [-6, 0, 6].map((d) => at.clone().addScaledVector(along, d))
+    frames.push({
+      ...train.cursor,
+      way: Math.atan2(arm.x * along.x + arm.z * along.z, arm.z * along.x - arm.x * along.z),
+      tilt: Math.atan2(arm.y, flat),
+      off: arm.length(),
+      lost: i % 5 ? 0 : marks.filter((mark) => masked(mark, rig.camera.position)).length / 3,
+    })
+  }
+  return frames
+}
+
+/** How often a run of bearings turns back on itself by more than eight degrees. */
+function returns(ways: number[]) {
+  let turns = 0,
+    way = 0,
+    far = ways[0]
+  for (const at of ways) {
+    const by = Math.atan2(Math.sin(at - far), Math.cos(at - far))
+    if (by * way < 0 && Math.abs(by) < 0.14) continue
+    if (by * way < 0) turns++
+    if (way || Math.abs(by) > 0.14) {
+      way = Math.sign(by) || way
+      far = at
+    }
+  }
+  return turns
+}
+
+for (const [view, aspect] of [
+  ['macro', 1.6],
+  ['macro', 390 / 844],
+  ['follow', 1.6],
+  ['follow', 390 / 844],
+] as const)
+  for (const throttle of [5 / 16, 0.75])
+    test(`round Wintertal in ${view} at ${aspect.toFixed(2)} and throttle ${throttle.toFixed(2)} the lens keeps its distance in the woods and swings once for the viaduct`, () => {
+      const frames = winterLap(view, aspect, throttle)
+      assert.ok(frames.length > 1500, `only ${frames.length} frames`)
+      const share = (test: (frame: (typeof frames)[number]) => boolean) =>
+        frames.filter(test).length / frames.length
+      const arm = view === 'macro' ? 21 : 38
+      // The last of the cutting before the tunnel is rock on both sides.
+      const steep = share(({ tilt }) => tilt > PI / 4)
+      assert.ok(steep < 0.05, `${(steep * 100).toFixed(1)} % of the lap is from over the roof`)
+      const close = share(({ off }) => off < arm / 2)
+      assert.ok(close < 0.01, `${(close * 100).toFixed(1)} % of the lap is from too near`)
+      // Every fifth frame looks past the firs.
+      const lost = frames.reduce((sum, frame) => sum + frame.lost, 0) / (frames.length / 5)
+      assert.ok(lost < 0.015, `the firs hide ${(lost * 100).toFixed(1)} % of the engine`)
+      // Under the sky arches, from the mill race until the last wagon is through.
+      const under = frames.filter(
+        ({ track, s }) => (track === 'mill-race' && s > 45) || (track === 'underpass' && s < 75),
+      )
+      const turns = returns(under.map(({ way }) => way))
+      assert.ok(turns <= 1, `the lens turns back ${turns} times at the piers`)
+      const near = Math.min(...under.map(({ off }) => off))
+      assert.ok(near > arm * 0.6, `the lens comes within ${near.toFixed(1)} m under the arches`)
+    })
+
+test('a lens looks past a fir over its tip or beside its boughs, but not through it', () => {
+  const fir = { x: 20, y: 0, z: 0, h: 1, w: 1 }
+  const cover = new Cover([], [], [fir])
+  const mark = v(0, 2, 0)
+  assert.ok(cover.wooded && cover.hides(mark, v(40, 6, 0)))
+  assert.ok(!cover.hides(mark, v(40, 22, 0)), 'over the tip')
+  assert.ok(!cover.hides(mark, v(40, 6, 8)), 'beside the boughs')
+  assert.ok(!cover.hides(mark, v(16, 3, 0)), 'the fir stands beyond the lens')
+  assert.ok(cover.hides(v(0, 8.5, 0), v(40, 8.5, 0)))
+  assert.ok(!cover.hides(v(0, 8.5, 1.5), v(40, 8.5, 1.5)), 'a fir is narrow near its tip')
+  assert.ok(cover.crowds(v(17, 4, 0)) && !cover.crowds(v(17, 14, 0)) && !cover.crowds(v(12, 4, 0)))
+  assert.ok(!new Cover([], []).wooded)
+  // The outline holds the boughs that forest.ts draws, but for the clear corners of their cards.
+  for (const index of [0, 1, 2]) {
+    const points = clusterGeometry(index, false).getAttribute('position')
+    let out = 0
+    for (let i = 0; i < points.count; i++) {
+      if (Math.hypot(points.getX(i), points.getZ(i)) > spread(fir, points.getY(i))) out++
+    }
+    assert.ok(out / points.count < 0.25, `${out} of ${points.count} bough corners stand clear`)
+  }
 })
