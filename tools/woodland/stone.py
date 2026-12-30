@@ -19,6 +19,8 @@ CELL = 512
 STONES = ("outcrop1", "outcrop2", "outcrop3", "coalpile1")
 LEVELS = {"outcrop": (1700, 280), "coalpile": (900, 220)}
 """Triangles of the near and the far mesh."""
+LOOSE = (58, 10)
+"""Loose pieces at each distance, eight triangles apiece."""
 BURIED = -2.45
 """Nothing below this can come out of the steepest bank."""
 
@@ -337,12 +339,63 @@ def lump(rng):
     return d * np.minimum(r, 1.25)[:, None]
 
 
-def heap_height(x, y, rng_phase):
-    """The slope of a tipped heap: coal lies at about forty degrees, with a rounded crest."""
-    bearing = np.arctan2(y / 2.0, x / 2.5)
-    uneven = 1 + 0.07 * np.sin(2 * bearing + rng_phase) + 0.05 * np.sin(5 * bearing + 2 * rng_phase)
-    r = np.hypot(x / 2.42, y / 1.92) / uneven
-    return 1.62 * (1 - r) - 0.16 * np.exp(-((r / 0.2) ** 2)) - 0.05
+def heap_height(x, y):
+    """Two overlapping tips at the slope loose coal lies at. A scoop has bitten into the front."""
+    a = np.hypot(x + 0.4, (y - 0.1) * 1.12)
+    b = np.hypot(x - 0.86, (y + 0.24) * 1.15)
+    ridge = np.maximum(1.62 - 0.84 * np.sqrt(a*a + 0.12), 1.19 - 0.82 * np.sqrt(b*b + 0.1))
+    bite = np.exp(-((x + 0.3)**2 / 0.3 + (y + 1.05)**2 / 0.26))
+    spill = np.exp(-((x - 1.4)**2 / 0.34 + (y - 0.6)**2 / 0.21))
+    # Small slides leave shallow runnels. The roughness is that of coal, not of rock.
+    furrows = 0.035 * np.sin(7 * np.arctan2(y - 0.1, x + 0.4)) * smoothed(0.1, 0.65, a)
+    uneven = 0.15 * Noise(5).many(x, y, np.zeros_like(x), 0.42, 3)
+    height = ridge - 0.24 * bite + 0.26 * spill + furrows + uneven
+    return np.minimum(height, 1.94 * (1 - np.hypot(x / 2.21, y / 1.73)) + 0.4 * uneven)
+
+
+def heap_uv(x, y):
+    # The entire surface faces up. One continuous projection keeps the baked lumps intact,
+    # with space at the edge for the loose pieces that share this sheet.
+    return 0.75 + x / 9.9, 0.75 + y / 7.92
+
+
+def spill_coal(body, count):
+    """Big, angular lumps stand out of the slope and have rolled to the foot, so that the outline
+    is one of coal. The first of them are the largest and lie on the heap at every distance."""
+    import bmesh
+
+    rng = np.random.default_rng(106)
+    bm = bmesh.new()
+    bm.from_mesh(body)
+    layer = bm.loops.layers.uv.active
+    for i in range(LOOSE[0]):
+        a = rng.uniform(0, 2 * np.pi)
+        foot = i % 5 < 2
+        radius = rng.uniform(0.92, 1.03) if foot else 0.88 * rng.uniform(0.02, 1) ** 0.6
+        x, y = 2.19 * radius * np.cos(a), 1.71 * radius * np.sin(a)
+        size = rng.uniform(0.13, 0.18) if i < LOOSE[1] else rng.uniform(0.07, 0.15)
+        # Loose lumps do not balance on a crest.
+        for tip in ((-0.4, 0.1), (0.86, -0.24)):
+            off = np.hypot(x - tip[0], y - tip[1])
+            if off < 0.42:
+                x, y = tip[0] + (x - tip[0]) * 0.42 / off, tip[1] + (y - tip[1]) * 0.42 / off
+        turn = rng.uniform(0, 2 * np.pi)
+        z = 0 if foot else float(heap_height(np.array([x]), np.array([y]))[0])
+        around = [(turn + k * np.pi / 2 + rng.uniform(-0.3, 0.3), size * rng.uniform(0.7, 1.15),
+                   size * rng.uniform(-0.2, 0.4)) for k in range(4)]
+        lean = rng.uniform(-0.4, 0.4, 2) * size
+        tall = size * rng.uniform(0.6, 0.95)
+        if i >= count:
+            continue
+        ring = [bm.verts.new((x + r * np.cos(t), y + r * np.sin(t), z + h)) for t, r, h in around]
+        peak = bm.verts.new((x + lean[0], y + lean[1], z + tall))
+        base = bm.verts.new((x, y, z - 0.21))
+        for left, right in zip(ring, ring[1:] + ring[:1]):
+            for face in (bm.faces.new((left, right, peak)), bm.faces.new((right, left, base))):
+                for loop in face.loops:
+                    loop[layer].uv = heap_uv(*loop.vert.co.xy)
+    bm.to_mesh(body)
+    bm.free()
 
 
 def coal():
@@ -351,15 +404,15 @@ def coal():
 
     rng = np.random.default_rng(77)
     bm = bmesh.new()
-    count = 3400
+    count = 2100
     k = np.arange(count) + 0.5
     r = np.sqrt(k / count) * 1.06
     a = np.pi * (1 + 5**0.5) * k + rng.normal(0, 0.2, count)
-    x, y = 2.42 * r * np.cos(a), 1.92 * r * np.sin(a)
+    x, y = 2.21 * r * np.cos(a), 1.73 * r * np.sin(a)
     x, y = x + rng.normal(0, 0.03, count), y + rng.normal(0, 0.03, count)
-    z = heap_height(x, y, 0.7)
+    z = heap_height(x, y)
     # Big lumps roll to the foot of a heap; the crest is mostly small.
-    size = 0.036 + 0.1 * rng.uniform(size=count) ** 3 * (0.35 + 0.9 * r)
+    size = 0.046 + 0.085 * rng.uniform(size=count) ** 2 * (0.45 + 0.7 * r)
     points, faces, colours, n = [], [], [], 0
     forms = []
     for _ in range(24):
@@ -384,7 +437,7 @@ def coal():
         points.append(q)
         faces.append(np.arange(len(q)).reshape(-1, 3) + n)
         dust = 0.5 * rng.uniform() ** 2 + 0.45 * smoothed(0.75, 1.05, r[i])
-        tone = np.array([0.019, 0.019, 0.021]) * rng.uniform(0.7, 1.5) * (1 - dust) + np.array([0.062, 0.055, 0.047]) * dust
+        tone = np.array([0.021, 0.022, 0.024]) * rng.uniform(0.6, 1.5) * (1 - dust) + np.array([0.012, 0.012, 0.014]) * dust
         colours.append(np.concatenate([np.broadcast_to(tone, (len(q), 3)), np.full((len(q), 1), 0.3 + 0.55 * dust)], 1))
         n += len(q)
     points, faces, colours = map(np.concatenate, (points, faces, colours))
@@ -393,19 +446,17 @@ def coal():
     layer = lumps.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
     layer.data.foreach_set("color", colours.astype(np.float32).ravel())
     # The slack between the lumps.
-    grid = np.linspace(-1.12, 1.12, 180)
-    gx, gy = np.meshgrid(grid * 2.45, grid * 1.95, indexing="ij")
-    noise = Noise(5)
-    flat = np.zeros_like(gx)
-    gz = np.maximum(heap_height(gx, gy, 0.7), -0.32) + 0.018 * noise.many(gx, gy, flat, 0.09, 3)
+    grid = np.linspace(-1, 1, 180)
+    gx, gy = np.meshgrid(grid * 2.39, grid * 1.91, indexing="ij")
+    gz = np.maximum(heap_height(gx, gy), -0.32)
     m = len(grid)
     i, j = np.meshgrid(np.arange(m - 1), np.arange(m - 1), indexing="ij")
     a = (i * m + j).ravel()
     quads = np.stack([a, a + m, a + m + 1, a + 1], 1)
     slack = mesh_of("slack", np.stack([gx, gy, gz], -1).reshape(-1, 3), quads)
     layer = slack.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
-    edge = smoothed(0.7, 1.05, np.hypot(gx / 2.42, gy / 1.92)).ravel()
-    tone = np.array([0.016, 0.0155, 0.016]) + edge[:, None] * np.array([0.036, 0.03, 0.022])
+    edge = smoothed(0.7, 1.05, np.hypot(gx / 2.21, gy / 1.73)).ravel()
+    tone = np.array([0.016, 0.0155, 0.016]) - edge[:, None] * np.array([0.008, 0.007, 0.006])
     layer.data.foreach_set("color", np.concatenate([tone, np.full((len(tone), 1), 0.92)], 1).astype(np.float32).ravel())
     return lumps, slack, (points, faces, size)
 
@@ -578,9 +629,12 @@ def quarry(say, step=0.028):
         else:
             lumps, slack, _ = coal()
             sources = [put(lumps), put(slack)]
-            low = cut(drop(slack.copy(), -0.3), near, f"{name}_near")
-            low = unwrap(low, cell)
-            shot = bake(low, sources, 0.28)
+            body = cut(drop(slack.copy(), -0.3), near - LOOSE[0] * 8, f"{name}_near")
+            layer = body.uv_layers.new(name="uv")
+            for loop in body.loops:
+                layer.uv[loop.index].vector = heap_uv(*body.vertices[loop.vertex_index].co.xy)
+            low = put(body)
+            shot = bake(low, sources, 0.17)
         x, y = (cell % 2) * CELL, (cell // 2) * CELL
         here = np.s_[y : y + CELL, x : x + CELL]
         sky = np.clip(shot["sky"][here][..., :1], 0, 1)
@@ -588,9 +642,16 @@ def quarry(say, step=0.028):
         relief[here] = np.concatenate([shot["lie"][here][..., :2], np.clip(shot["polish"][here][..., :1], 0, 1), np.ones((CELL, CELL, 1))], -1)
         mesh = low.data
         mesh.materials.clear()
+        # Reduce only the body. Collapsing a small loose chip can leave two coincident faces.
+        if kind == "coalpile":
+            distant = cut(mesh, far - LOOSE[1] * 8, f"{name}_far")
+            spill_coal(mesh, LOOSE[0])
+            spill_coal(distant, LOOSE[1])
+        else:
+            distant = cut(mesh, far, f"{name}_far")
         meshes[f"{name}_near"] = soup(mesh)
         bpy.data.objects.remove(low)
-        meshes[f"{name}_far"] = soup(cut(mesh, far, f"{name}_far"))
+        meshes[f"{name}_far"] = soup(distant)
         for obj in sources:
             bpy.data.objects.remove(obj)
         say("stone", name, {k: len(v["faces"]) for k, v in meshes.items() if k.startswith(name)})
