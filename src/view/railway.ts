@@ -235,9 +235,10 @@ class Table {
         car.pose(pose.front, pose.rear, stock.distance, pose.trucks)
         car.setSpeed(train.speed)
         car.setLights(train.lights, train.direction, i === cars.length - 1, i === 0)
-        car.setControls(train, dt)
+        // How dark it is comes first, for the fire and the ashpan glow by it in this same picture.
         const dark = this.field.at(pose.position.x, pose.position.z) > pose.position.y + 4
         car.setInterior(dark ? 0.93 : sky.night)
+        car.setControls(train, dt)
       }
       // An engine smokes or steams from its own markers, the stack on the same beats the
       // drivers turn through (T8).
