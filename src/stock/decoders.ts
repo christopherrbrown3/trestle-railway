@@ -1,15 +1,12 @@
 import type { WebGLRenderer } from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 
-// The decoders for packed stock and scenery (plan 2.7.5, D9), loaded only when a layout first
-// shows a packed file. Everything comes from the site's own origin:
+// The texture decoder for packed stock and scenery (plan 2.7.5, D9), loaded only when a
+// layout first shows a Basis map. Everything comes from the site's own origin.
 //
-// - The meshopt decoder carries its WebAssembly inside this script and decodes on the main
-//   thread, with no worker.
-// - The BasisU transcoder is copied from three into public/basis/ by scripts/basis.mjs and runs
-//   in public/basis/basis_worker.js, a same-origin worker file. Three's own KTX2Loader would
-//   build its worker from a blob: URL, which the Content-Security-Policy does not allow.
+// The BasisU transcoder is copied from three into public/basis/ by scripts/basis.mjs and runs
+// in public/basis/basis_worker.js, a same-origin worker file. Three's own KTX2Loader would
+// build its worker from a blob: URL, which the Content-Security-Policy does not allow.
 
 const BASIS = `${import.meta.env?.BASE_URL ?? './'}basis/`
 
@@ -87,9 +84,7 @@ export class SiteKTX2Loader extends KTX2Loader {
   }
 }
 
-/** The decoders, ready to attach to a GLTF loader. */
-export async function decoders(renderer: WebGLRenderer) {
-  await MeshoptDecoder.ready
-  const ktx2 = new SiteKTX2Loader().setWorkerLimit(WORKERS).detectSupport(renderer)
-  return { meshopt: MeshoptDecoder, ktx2 }
+/** The texture decoder, ready to attach to a GLTF loader. */
+export function textureLoader(renderer: WebGLRenderer) {
+  return new SiteKTX2Loader().setWorkerLimit(WORKERS).detectSupport(renderer)
 }

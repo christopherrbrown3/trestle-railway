@@ -79,8 +79,11 @@ test('only packed files bring in the decoders', () => {
     const data = readFileSync(join(repo, 'public', file))
     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
   }
-  for (const id of ['electric', 'coach', 'diesel', 'boxcar', 'flatbed'])
-    assert.equal(packed(bytes(`stock/${id}.glb`)), false, id)
+  for (const id of ['electric', 'coach', 'diesel', 'boxcar', 'flatbed']) {
+    const data = bytes(`stock/${id}.glb`)
+    assert.equal(packed(data, ['KHR_meshopt_compression']), true, id)
+    assert.equal(packed(data, ['KHR_texture_basisu']), false, id)
+  }
   for (const id of ['northern', 'northerntender', 'daycoach', 'observation', 'widecab', 'hopper']) {
     assert.equal(packed(bytes(`stock/${id}.glb`)), true, id)
     assert.equal(packed(bytes(`stock/${id}-detail.glb`)), true, `${id}-detail`)

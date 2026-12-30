@@ -6,6 +6,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
+  type MeshDepthMaterial,
   Object3D,
   OrthographicCamera,
   PCFShadowMap,
@@ -301,6 +302,13 @@ const ENLARGE = `
       }`
 
 /** A single linear pass keeps the lens small enough to run on mobile tile renderers. */
+// A shadow needs a colour map only to cut holes in it. Three copies the map onto its depth
+// material even so, which compiles a second program for the very same shadow.
+Mesh.prototype.onBeforeShadow = (_renderer, _object, _eye, _sun, _geometry, depth) => {
+  const shadow = depth as MeshDepthMaterial
+  if (!shadow.alphaTest) shadow.map = null
+}
+
 export class Film {
   readonly renderer: WebGLRenderer
   readonly output = new Scene()
