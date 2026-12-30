@@ -619,6 +619,7 @@ export class Sky {
    */
   setLand(land: Landscape, field?: Field) {
     const previous = this.scene.environment
+    const sky = this.back.material
     this.land = land
     if (land === 'appalachian') {
       this.appalachian ??= ridgePanorama()
@@ -639,6 +640,8 @@ export class Sky {
     // Retire the previous upload and Three's cached lighting convolved from it. Its source
     // pixels stay here, so returning to that land can render again without another load.
     if (previous !== this.scene.environment) previous?.dispose()
+    // And the sky that is no longer drawn lets its shader program go until it is wanted again.
+    if (sky !== this.back.material) sky.dispose()
     this.setTime(this.hours)
   }
   setTime(hours: number) {
