@@ -554,5 +554,7 @@ test('the bank across from the chapel climbs in cliffs and shelves, with laurel 
   const crags = layout.pieces.filter((p) => p.id.startsWith('crag-'))
   assert.ok(crags.filter((p) => p.kind === 'laurel').length > 60)
   assert.ok(crags.filter((p) => p.kind === 'outcrop').length > 6)
+  // A tree on the bank would stand between the train and a Follow camera turned to that side.
+  assert.ok(crags.every((p) => p.kind === 'laurel' || p.kind === 'outcrop'))
   for (const p of crags) assert.ok(field.at(p.x, p.z, field.rail) > field.profile.clear + 2, p.id)
 })

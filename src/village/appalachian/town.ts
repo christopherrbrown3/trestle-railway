@@ -25,7 +25,11 @@ import { type Clock, type Kit, readInside } from './trackside.ts'
 
 const models = {
   depot: { pivot: 'Depot', standIn: depot },
-  camphouse: { pivot: ['HouseA', 'HouseB', 'HouseC'], standIn: camphouse },
+  camphouse: {
+    // The last three are the same houses without their yards.
+    pivot: ['HouseA', 'HouseB', 'HouseC', 'HouseABare', 'HouseBBare', 'HouseCBare'],
+    standIn: camphouse,
+  },
   store: { pivot: 'Store', standIn: store },
   chapel: { pivot: 'Chapel', standIn: chapel },
   // The seat on the depot's platform, by itself.
@@ -121,6 +125,9 @@ function assemble({ geometry, matrix }: Mesh, spans: Span[], copies: Copy[]) {
   return whole
 }
 
+/** What stands in the yard of a house and not against its walls. */
+const YARD = new Set(['rails', 'privy', 'wash'])
+
 /** Turn a file of shells and parts into one with a whole mesh for each building, variant and level. */
 export function assembleTown(scene: Group) {
   scene.updateMatrixWorld(true)
@@ -137,11 +144,25 @@ export function assembleTown(scene: Group) {
     // The depot's bench also stands alone, turned about the middle of its feet.
     if (head.parent?.name === 'Depot' && spans.some(([name]) => name === 'seat'))
       variants.push(['Seat', [['seat', 0, 0, -0.135, 0, 1, 0]]])
-    for (const [variant, copies] of variants) {
-      const mesh = new Mesh(assemble(head, spans, copies), head.material)
+    const stand = (variant: string, geometry: BufferGeometry, lights: string) => {
+      const mesh = new Mesh(geometry, head.material)
       mesh.name = `${variant}_Satin${level ? `_${level}` : ''}`
-      mesh.userData.lights = glows[variant]
+      mesh.userData.lights = glows[lights]
       head.parent?.add(mesh)
+    }
+    for (const [variant, copies] of variants) {
+      // The yard comes last, so the house alone is the first part of the same points.
+      const [own, yard] = [false, true].map((out) => copies.filter(([n]) => YARD.has(n) === out))
+      const whole = assemble(head, spans, [...own, ...yard])
+      stand(variant, whole, variant)
+      if (!yard.length || !whole.index) continue
+      const bare = new BufferGeometry()
+      for (const [key, value] of Object.entries(whole.attributes)) bare.setAttribute(key, value)
+      const corners = new Map(spans.map(([name, , , , length]) => [name, length]))
+      const end = own.reduce((n, [name]) => n + (corners.get(name) ?? 0), 0)
+      bare.setIndex(new BufferAttribute(whole.index.array.slice(0, end), 1))
+      bare.boundingSphere = whole.boundingSphere
+      stand(`${variant}Bare`, bare, variant)
     }
     head.removeFromParent()
     head.geometry.dispose()
@@ -302,7 +323,7 @@ export const town: Kit = {
           : [p.kind === 'chapel' ? LEAD[seed % 3] : TRIM[seed % 4]]
     return { paint: own.clone(), aspect: white }
   },
-  variant: (p, pieces) => houses(pieces).get(p)?.roof ?? 0,
+  variant: (p, pieces) => (houses(pieces).get(p)?.roof ?? 0) + (p.bare ? 3 : 0),
   prepare: assembleTown,
   glows: (mesh) =>
     ((mesh.userData.lights ?? []) as Glow[]).map(([x, y, z, fx, fz, half, area]) => ({

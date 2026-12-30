@@ -1953,11 +1953,7 @@ function grow(layout: Layout): Placement[] {
       } else if (near > 1.95 && (drop > 0.8 || wall > 1.2)) {
         const thick = noise(x / 11 + 1.3, z / 6 - 7.7)
         const tall = Math.min(0.5 + 0.75 * size, room / 2.2)
-        // Where a cliff leaves the height for it, a young tree has come up out of the scrub.
-        const sapling = Math.min(0.34 + 0.2 * size, room / 15)
-        if (dice > 0.8 && near > 2.6 && sapling > 0.24)
-          put(size > 0.5 ? 'maple' : 'birch', x, z, yaw, sapling)
-        else if (thick > -0.22 && dice < 0.9 && tall > 0.3) put('laurel', x, z, yaw, tall, true)
+        if (thick > -0.22 && dice < 0.9 && tall > 0.3) put('laurel', x, z, yaw, tall, true)
       }
     }
   }

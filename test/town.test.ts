@@ -115,6 +115,33 @@ test('a building is one mesh at each level, inside its footprint and its budget'
   }
 })
 
+test('a house without its yard keeps its walls, porch and lamps, and reaches no further', async () => {
+  const { walls } = villageFootprints.camphouse
+  const [base, detail] = await Promise.all([whole('town'), whole('town-detail')])
+  const width = (m: Mesh) => {
+    // Only the corners it draws: a bare house shares its points with the whole one.
+    const { index } = m.geometry
+    const p = m.geometry.getAttribute('position')
+    assert.ok(index)
+    let reach = 0
+    for (let i = 0; i < index.count; i++) reach = Math.max(reach, Math.abs(p.getX(index.getX(i))))
+    return 2 * reach
+  }
+  for (const name of ['HouseA', 'HouseB', 'HouseC'])
+    for (const level of ['Full', 'Mid', 'Far'] as const) {
+      const scene = level === 'Full' ? detail : base
+      const [house, bare] = [mesh(scene, name, level), mesh(scene, `${name}Bare`, level)]
+      assert.ok(width(house) > walls + 1, `${name} ${level} has a yard`)
+      assert.ok(width(bare) <= walls + 0.002, `${name} ${level} is ${width(bare)} m wide`)
+      assert.ok(triangles(bare) > triangles(house) * 0.5)
+      assert.deepEqual(bare.userData.lights, house.userData.lights)
+      assert.equal(bare.geometry.getAttribute('position'), house.geometry.getAttribute('position'))
+    }
+  const at = { kind: 'camphouse' as const, x: 0, y: 0, z: 0 }
+  const [own, bare] = [at, { ...at, bare: true as const }].map((p) => town.variant?.(p, [p]))
+  assert.equal(bare, (own ?? 0) + 3)
+})
+
 test('every company house has a fence, and the yards hold a privy, washing and stove wood', async () => {
   for (const file of ['town', 'town-detail']) {
     const scene = await open(file)
