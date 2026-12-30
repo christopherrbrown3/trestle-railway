@@ -7,7 +7,7 @@ from math import cos, pi, sin
 
 from geometry import (
     X, Y, Z, CREAM, GLASS, NICKEL, STEEL, box, disk, frame,
-    local_part, marker, panel, part, place, revolve,
+    local_part, marker, panel, part, pipe, place, revolve, rod,
 )
 from instruments import BOLD, legend, needle, numeral, screw
 from northern_parts import (
@@ -146,18 +146,21 @@ def ticked(name, r, maximum, count, every, figure, scale=1):
             length = (0.206 if red else 0.125 if long else 0.067)*r
             panel((0,r*0.887-length/2,0.015),((0.053 if red else 0.024*scale)*r,length),
                   "ff4e30" if red else CREAM,DIAL)
-        if long:
+        # Keep the intermediate long marks on the fine scale, but leave a full
+        # division of air between inscriptions, even around the crown.
+        if long and (not lod.full or i%(2*every)==0):
             figure(str(round(i*maximum/count)),a,"ff714b" if red else CREAM)
 
 
 def gauge(name, p, r, maximum):
     """Local +Y needle. Dial sweep, revolutions and pivot match the steam adapter."""
-    n = lod(40,32,8)
+    n = lod(40,26,8)
     unit = "MPH" if maximum==100 else "PSI"
 
     def engraved(text, a, color):
-        legend(text,-sin(a)*r*0.589,cos(a)*r*0.589,0.016,
-               r*(0.113 if maximum>100 else 0.136),color)
+        # Sit three-digit inscriptions a little further in from the ticks.
+        h,reach = (0.122,0.552) if len(text)==3 else (0.15,0.579)
+        legend(text,-sin(a)*r*reach,cos(a)*r*reach,0.016,r*h,color,1.2)
 
     def bold(text, a, color):
         # Half as many figures, drawn larger for a phone and clear of every tick.
@@ -165,7 +168,8 @@ def gauge(name, p, r, maximum):
 
     with place(p):
         if lod.full:
-            revolve((0,0,0),[(-0.135,1.13*r),(0,1.13*r),(0.009,1.04*r)],IRON,"Alloy",n)
+            # The dial covers the front and the panel closes the case behind.
+            revolve((0,0,0),[(-0.135,1.13*r),(0,1.13*r),(0.009,1.04*r)],IRON,"Alloy",32,False)
             revolve((0,0,0),[(0.006,1.074*r),(0.023,r*1.054),(0.025,r),
                     (0.021,r*0.939)],RIM,"Alloy",n,False)
         elif lod.near:
@@ -176,7 +180,7 @@ def gauge(name, p, r, maximum):
         if lod.full:
             count = 50 if maximum==100 else 40
             ticked(name,r,maximum,count,5,engraved)
-            legend(unit,0,-r*0.352,0.016,r*0.131)
+            legend(unit,-r*0.026,-r*0.304,0.016,r*0.113,CREAM,1.2)
             if name=="Speedometer":
                 panel((0,-r*0.639,0.015),(0.734*r,0.189*r),CREAM,DIAL)
                 legend("01917",0,-r*0.633,0.016,r*0.112,SEAM)
@@ -302,6 +306,49 @@ def plumbing():
         bolt(x,y,0.166,0.011,IRON)
 
 
+def steam_valve():
+    """A copper riser from the sill to the header, with a shutoff at eye level.
+
+    Set the bend above the speedometer so the engineer sees the whole dial
+    past the pipe when leaning out. All parts share the cab's existing draws.
+    """
+    x,y,z = 1.335,3.765,0.238
+    line = [(1.197,3.213,z),(1.197,3.488,z),(x,3.615,z),(x,4.148,z)]
+    paint = "b4442c"
+    if not lod.full:
+        pipe(line,0.017,COPPER,"Alloy",7)
+        rod((x,y,z),(x,y,z+0.076),0.029,BRASS,"Alloy",6,False)
+        revolve((x,y,z+0.077),[(-0.006,0.067),(0.006,0.064),
+                (0.004,0.054)],paint,"Alloy",20,False)
+        for i in range(5):
+            a = i*2*pi/5
+            with place((x,y,z+0.077),X*cos(a)+Y*sin(a),Y*cos(a)-X*sin(a),Z):
+                panel((0.034,0,0),(0.049,0.011),paint,"Alloy")
+        disk((x,y,z+0.079),0.016,RIM,"Alloy",6)
+        return
+    baluster(line,0.016,COPPER)
+    # Hex unions, turned shoulders and a gland nut behind the painted wheel.
+    for u,h in ((1.197,3.265),(x,3.696),(x,3.834),(x,4.083)):
+        with place((u,h,z),X,-Z,Y):
+            revolve((0,0,0),[(-0.022,0.017),(-0.014,0.024),(0.014,0.024),
+                    (0.022,0.017)],RIM,"Alloy",6,False)
+    rod((x,y-0.058,z),(x,y+0.058,z),0.023,BRASS,"Alloy",10)
+    revolve((x,y,z),[(-0.022,0.026),(0.022,0.031),(0.036,0.022),
+            (0.047,0.022),(0.054,0.011),(0.077,0.011)],BRASS,"Alloy",10)
+    # This rim is only an arm's length from the camera. Round both edges
+    # and dish the spokes in to a washer and the hex at the end of the stem.
+    with place((x,y,z+0.079)):
+        revolve((0,0,0),[(-0.006,0.062),(-0.003,0.068),(0.003,0.068),
+                (0.006,0.062),(0.003,0.056),(-0.004,0.056),(-0.006,0.062)],
+                paint,"Alloy",32,False)
+        for i in range(5):
+            a = i*2*pi/5
+            rod((0,0,-0.011),(0.062*cos(a),0.062*sin(a),0),0.0045,paint,"Alloy",6,False)
+        revolve((0,0,0),[(-0.016,0.014),(0.003,0.014),(0.006,0.011)],paint,"Alloy",12)
+        disk((0,0,0.0065),0.011,BRASS,"Alloy",12)
+        bolt(0,0,0.0065,0.008,NICKEL)
+
+
 def controls():
     # Speed dial under the forward light, three pressure gauges to its left.
     with place((BACK,0,0),Z,Y,-X):
@@ -314,6 +361,7 @@ def controls():
         ):
             gauge(name,(x,y,z),r,scale)
         if lod.near:
+            steam_valve()
             box((1.336,3.338,-0.088),(0.318,0.349,0.164),LINING,r=0.019)
             box((1.336,3.525,-0.011),(0.334,0.021,0.118),TRIM,"Alloy")
             box((0.786,2.809,0.271),(0.51,0.806,0.521),IRON,"Satin",0.047)

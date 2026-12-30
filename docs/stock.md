@@ -45,7 +45,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 | diesel.glb | 10 m | 5.4 m | 0.77 MiB | 30,194 |
 | boxcar.glb | 10 m | 5.6 m | 0.64 MiB | 14,574 |
 | flatbed.glb | 11 m | 6.4 m | 0.99 MiB | 15,869 |
-| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.48 MiB base + 3.35 MiB detail | 163,783 / 45,901 / 9,995 |
+| [northern.glb](../tools/stock/northern.py) · RHRR 917 · full, middle, far | 19.20 m | 5.91 m | 1.37 MiB base + 3.07 MiB detail | 163,749 / 45,891 / 9,995 |
 | [northerntender.glb](../tools/stock/northerntender.py) · [northern_levels.py](../tools/stock/northern_levels.py) | 14.07 m | 8.30 m | 0.52 MiB base + 1.22 MiB detail | 60,698 / 13,829 / 2,993 |
 | widecab.glb · RHRR 515 · [widecab.py](../tools/stock/widecab.py) | 22.30 m | 17.45 m (pins 0.20 m outboard of the middle axles) | 1.00 MiB base + 2.71 MiB detail | 135,083 / 35,019 / 7,953 |
 | [daycoach.glb](../tools/stock/daycoach.py) · RHRR 1501 / 1502 · number changes with the passenger group | 25.90 m | 18.10 m | 0.52 MiB base + 2.38 MiB detail | 84,668 or 84,672 / 14,660 / 3,276 |
@@ -54,7 +54,7 @@ The sources in [tools/stock](../tools/stock/) use the [shared scale](architectur
 
 The counts exclude three optional headlamp sprites. Both passenger arrangements reside in the coach GLB. The adapter shows one at a time. Finish batches share geometry across cars and link the two bogies. The procedural weathering map combines fine pits, broad stains and rain trails. A local ray bake adds occlusion. Parts that swing past each other, such as the Northern's yoke and bell cranks, take none from one another. An embedded emission ramp preserves directional shading on the coach seats and figures as the lights dim.
 
-The American cabs' dials read in mph and psi at the full and middle levels. The middle faces carry half as many figures, larger and in bolder strokes for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
+The American cabs' dials read in mph and psi at the full and middle levels. The Northern numbers the speedometer every 20 mph at both levels and keeps the fine ticks on the full dial. Its copper riser and shutoff wheel share the cab finishes. The middle faces have larger figures in bolder strokes for a phone, and the Northern's leave off the glass. Its middle cab lining shares the `Instruments` draw with the dials, so its base file has no `Interior` mesh. The packer allows that for the Northern alone.
 
 ## Operating a vehicle
 

@@ -127,8 +127,12 @@ test('a train carries its lamps: windows down both sides and a beam from the lit
     assert.ok(pitch > 1)
     // The rows run along the car, face away from it and sit in its walls.
     assert.ok(Math.abs(along.dot(face)) < 1e-6)
-    assert.ok(at.clone().sub(coach.position).dot(face) > 1)
+    const wall = at.clone().sub(coach.position).setY(0)
+    assert.ok(wall.dot(face) > 1)
     assert.ok(at.y > 31.5 && at.y < 33.5)
+    // The edge of the deck below a window falls within its cone of light.
+    const rim = wall.setLength(0.65).setY(-2.56).normalize()
+    assert.ok(face.y < 0 && face.dot(rim) > 0.6)
   }
 
   const engine = new Object3D()
@@ -163,6 +167,32 @@ test('a train carries its lamps: windows down both sides and a beam from the lit
   // The driven train already has a real spotlight, so only the air glows in front of it.
   assert.equal(beams(true)[0].power, 0)
   assert.ok(beams(true)[0].air > 0)
+})
+
+test('the Northern casts its ashpan glow down onto the span, even with the headlamp off', () => {
+  const body = new Group()
+  const ember = new Sprite()
+  ember.name = 'AshpanGlow'
+  ember.position.set(-5.27, 0.6, 0)
+  body.add(ember)
+  body.position.set(7, 29, 110)
+  body.rotation.y = Math.PI
+  body.updateMatrixWorld()
+  const spill = () => carried({ kind: 'northern', body, driven: true })
+  const [hot] = spill()
+  assert.ok(hot.at.distanceTo(new Vector3(12.27, 29.6, 110)) < 1e-5)
+  assert.equal(hot.face.y, -1)
+  assert.ok(hot.reach > 5 && hot.reach <= 12)
+  assert.ok(hot.power > 0)
+  assert.equal(hot.air, 0)
+  ember.material.opacity = 0.5
+  body.position.x += 10
+  body.updateMatrixWorld()
+  const [low] = spill()
+  assert.equal(low.power, hot.power / 2)
+  assert.ok(Math.abs(low.at.x - hot.at.x - 10) < 1e-5)
+  ember.visible = false
+  assert.equal(spill().length, 0)
 })
 
 test('the lamps stay off at the opening hour and come up with the dark', () => {

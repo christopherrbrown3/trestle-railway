@@ -242,6 +242,22 @@ export function townFinish(source: MeshStandardMaterial, night: Clock) {
         }
         `,
       )
+      .replace(
+        '#include <lights_fragment_end>',
+        `
+        #include <lights_fragment_end>
+        // Raking sun on old glass. Roll off the direct glint towards gold before
+        // the lens spreads it, leaving the reflected sky and lit rooms alone. The
+        // sheets were blown and flattened by hand, so the gold ripples down each pane.
+        if (glass) {
+          vec3 sun = reflectedLight.directSpecular;
+          vec2 pane = vMapUv * 2048.;
+          float limit = (.44 + .2 * vLamp.b)
+            * (.8 + .3 * sin(pane.y * .045 + 2. * sin(pane.x * .035 + vLamp.b * 19.)));
+          reflectedLight.directSpecular = sun * vec3(1., .72, .4) * (limit / (limit + sun.r));
+        }
+        `,
+      )
   }
   m.customProgramCacheKey = () => 'town'
   return m
