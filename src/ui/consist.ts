@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Palette, Plus, Trash2 } from 'lucide'
 import { LIMITS } from '../library/layout.ts'
 import type { Train, Vehicle } from '../rail/types.ts'
 import './collection.css'
-import { icon, type Panels, safe } from './common.ts'
+import { AT_TOP, icon, type Panels, safe, seen } from './common.ts'
 import {
   append,
   blankDraft,
@@ -233,7 +233,9 @@ export function configureTrain(
     })
     observer.observe(dialog, { childList: true })
     render()
-    name.focus()
-    if (!editing) name.select()
+    if (seen(dialog, name)) {
+      name.focus(AT_TOP)
+      if (!editing) name.select()
+    }
   })
 }
