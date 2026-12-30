@@ -2,7 +2,7 @@ import { type Point, type RailGraph, STOCK, trainPoses, type VehiclePose } from 
 import type { Field } from '../world/field.ts'
 import { surfaceY } from '../world/field.ts'
 import { hypot, max, min } from '../world/math.ts'
-import type { Layout } from '../world/types.ts'
+import type { Layout, Placement } from '../world/types.ts'
 import { footprint, isTree, SCENERY } from './scenery.ts'
 
 export type Screen = { x: number; y: number; visible: boolean }
@@ -204,6 +204,67 @@ export function pickAt(
 }
 
 /**
+ * The piece drawn under a tap or cursor. A tree counts by the outline of its crown, narrowing to the
+ * top, so another can be planted close beside it. Anything else counts by its whole wire box. Of several, the one standing nearest the viewer. `reach` widens the box for a
+ * finger, and `counts` can leave pieces out.
+ */
+export function pieceAt(
+  layout: Layout,
+  field: Field,
+  project: Project,
+  x: number,
+  y: number,
+  reach = 0,
+  counts: (piece: Placement) => boolean = () => true,
+): Target | undefined {
+  let best: Target | undefined
+  let front = -Infinity
+  for (const piece of layout.pieces) {
+    const ground = surfaceY(field, piece)
+    const info = SCENERY[piece.kind]
+    const foot = project({ x: piece.x, y: ground, z: piece.z })
+    if (!foot.visible || foot.y <= front || !counts(piece)) continue
+    // Most of a wood is nowhere near the tap. A box is never wider on the screen than its size here.
+    const top = project({ x: piece.x, y: ground + info.height * piece.scale, z: piece.z })
+    const side = project({ x: piece.x + 1, y: ground, z: piece.z })
+    const deep = project({ x: piece.x, y: ground, z: piece.z + 1 })
+    const metre = max(
+      hypot(side.x - foot.x, side.y - foot.y),
+      hypot(deep.x - foot.x, deep.y - foot.y),
+    )
+    const wide = piece.scale * metre
+    const { d, t } = segment(x, y, foot, top)
+    if (isTree(piece.kind)) {
+      if (d > max(...info.half) * wide * (1 - 0.8 * t) + reach) continue
+    } else if (d > hypot(...info.half) * wide * 2 + reach + 4) continue
+    else if (!boxed(piece, ground, project, x, y, reach)) continue
+    front = foot.y
+    best = { kind: 'piece', id: piece.id }
+  }
+  return best
+}
+
+/** Whether a point on the screen is on a piece's wire box, or within `reach` pixels of it. */
+function boxed(
+  piece: Placement,
+  ground: number,
+  project: Project,
+  x: number,
+  y: number,
+  reach: number,
+) {
+  const top = ground + SCENERY[piece.kind].height * piece.scale
+  const base = footprint(piece).map((p) => project({ ...p, y: ground }))
+  const roof = footprint(piece).map((p) => project({ ...p, y: top }))
+  if (![...base, ...roof].every((p) => p.visible)) return false
+  const sides = base.map((p, i) => [p, base[(i + 1) % 4], roof[(i + 1) % 4], roof[i]])
+  return [base, roof, ...sides].some(
+    (face) =>
+      inside(x, y, face) || face.some((p, i) => segment(x, y, p, face[(i + 1) % 4]).d < reach),
+  )
+}
+
+/**
  * Whether a press lands on one given object, whatever else is drawn there. Something on the
  * board counts over its whole wire box, from the ground to its top, and `reach` pixels around it,
  * so a tree is held by its crown as well as by its trunk.
@@ -230,15 +291,5 @@ export function holds(
     return !!pickAt(alone, graph, field, project, x, y, reach, only)
   }
   const [piece] = own(layout.pieces)
-  if (!piece) return false
-  const ground = surfaceY(field, piece)
-  const top = ground + SCENERY[piece.kind].height * piece.scale
-  const base = footprint(piece).map((p) => project({ ...p, y: ground }))
-  const roof = footprint(piece).map((p) => project({ ...p, y: top }))
-  if (![...base, ...roof].every((p) => p.visible)) return false
-  const sides = base.map((p, i) => [p, base[(i + 1) % 4], roof[(i + 1) % 4], roof[i]])
-  return [base, roof, ...sides].some(
-    (face) =>
-      inside(x, y, face) || face.some((p, i) => segment(x, y, p, face[(i + 1) % 4]).d < reach),
-  )
+  return !!piece && boxed(piece, surfaceY(field, piece), project, x, y, reach)
 }

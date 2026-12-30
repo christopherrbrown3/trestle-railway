@@ -48,11 +48,16 @@ test('the Trains tray names the next train, lists real ones and starts afresh pe
     'Alpen Express',
   )
 
+  // One rule writes every length (#175), so the tray and the train editor agree to the digit.
+  const long = (await tray(page).locator('.ed-consist').innerText()).match(/[\d.]+ m\b/)?.[0]
+  expect(long).toMatch(/^\d+\.\d m$/)
+
   // The template dialog is solid from its first frame and fits a phone.
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Choose the next train' }).click()
   await expect(dialog(page).getByRole('heading', { name: 'New train' })).toBeVisible()
   await expect(dialog(page).getByLabel('Name')).toHaveValue('Alpen Express 2')
+  await expect(dialog(page)).toContainText(`· ${long} ·`)
   const first = await looks(page)
   expect(first).toMatchObject({ background: 1, opacity: 1, clipped: false, right: true })
   for (const color of first.legends) expect(color).not.toBe('rgb(255, 255, 255)')

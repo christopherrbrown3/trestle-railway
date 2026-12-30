@@ -138,6 +138,39 @@ test('dialogs keep focus (#69), Enter stays on its control (#72) and WASD drives
   expect(await editor(page)).toMatchObject({ keyboard: true })
   await idle(page)
   expect(await pieces(page)).toBe(before)
+  // Enter selects a piece that stands under the crosshair, so look at open ground first.
+  const open = await page.evaluate(() => {
+    type Spot = { x: number; z: number }
+    const { game } = window.trestle as unknown as {
+      game: {
+        layout: { width: number; depth: number; pieces: Spot[] }
+        field: { at(x: number, z: number, of?: Float32Array): number; rail: Float32Array }
+        rig: { center(p: unknown): void }
+        camera: { position: { constructor: new (x: number, y: number, z: number) => unknown } }
+      }
+    }
+    const { layout, field } = game
+    let best = { x: 0, z: 0, room: 0 }
+    for (let x = 40 - layout.width / 2; x < layout.width / 2 - 40; x += 4)
+      for (let z = 40 - layout.depth / 2; z < layout.depth / 2 - 40; z += 4) {
+        if (field.at(x, z) < 6) continue
+        const near = layout.pieces.map((p) => Math.hypot(p.x - x, p.z - z))
+        const room = Math.min(field.at(x, z, field.rail), ...near)
+        if (room > best.room) best = { x, z, room }
+      }
+    game.rig.center(new game.camera.position.constructor(best.x, field.at(best.x, best.z), best.z))
+    return best
+  })
+  const away = () =>
+    page.evaluate(({ x, z }) => {
+      const { game } = window.trestle as unknown as {
+        game: { ground(x: number, y: number): { x: number; z: number } | undefined }
+      }
+      const p = game.ground(innerWidth / 2, innerHeight / 2)
+      return p ? Math.hypot(p.x - x, p.z - z) : Infinity
+    }, open)
+  await expect.poll(away, { timeout: 45_000 }).toBeLessThan(1)
+  await expect(page.locator('#editor-chip')).toHaveText(/^Place /, { timeout: 45_000 })
   await page.keyboard.press('Enter')
   await idle(page)
   expect(await pieces(page)).toBe(before + 1)
