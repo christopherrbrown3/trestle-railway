@@ -1,5 +1,5 @@
 import type { Alignment, Field } from '../world/field.ts'
-import { abs, max, min } from '../world/math.ts'
+import { abs, hypot, max, min } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
 
 // The chase camera looks round trees, ledges and hills by swinging or climbing. A bridge is longer
@@ -79,6 +79,20 @@ export class Spans {
         z1: max(...zs) + reach + deep,
       })
     }
+  }
+
+  /** Whether any of these places on the line lies under a bridge that a train can pass beneath. */
+  passes(line: readonly Spot[]) {
+    return this.bridges.some(({ bays, x0, x1, z0, z1 }) =>
+      line.some(
+        ({ x, y, z }) =>
+          x > x0 &&
+          x < x1 &&
+          z > z0 &&
+          z < z1 &&
+          bays.some((bay) => bay.y > y + HEADROOM && hypot(bay.x - x, bay.z - z) < bay.half + BAY),
+      ),
+    )
   }
 
   /**
