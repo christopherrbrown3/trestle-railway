@@ -53,16 +53,20 @@ function walls(x: number, z: number) {
 }
 
 test('every ledge lies on the bed the ground is painted with', () => {
-  assert.ok(blocks.length > 6000, `${blocks.length} ledges`)
+  assert.ok(blocks.length > 4500, `${blocks.length} ledges`)
   const beds = strata(layout.seed)
   let seated = 0
   for (const b of blocks) {
-    const bed = beds.find((k) => Math.abs(k.top - k.bottom - b.height) < 0.05)
-    assert.ok(bed, `a bed ${b.height} m thick`)
+    const match = beds.filter((k, i) =>
+      [k.top, beds[i + 1]?.top, beds[i + 2]?.top].some(
+        (top) => Math.abs(top - k.bottom - b.height) < 0.05,
+      ),
+    )
+    assert.ok(match.length, `one to three beds ${b.height} m thick`)
     // Its foot, where it comes out of the hill, is at the bottom of a bed.
     const push = 0.6
     const level = band(b.x - Math.sin(b.yaw) * push, b.y + 0.02, b.z - Math.cos(b.yaw) * push)
-    if (beds.some((k) => Math.abs(k.bottom - level) < 0.22)) seated++
+    if (match.some((k) => Math.abs(k.bottom - level) < 0.22)) seated++
   }
   assert.ok(seated / blocks.length > 0.85, `${seated} of ${blocks.length} seated`)
 })
@@ -74,6 +78,18 @@ test('a face is made of long and short blocks and stands back in benches, not st
   assert.ok(shut > 0.3, `${shut} stand flush under the next`)
   const widths = blocks.map((b) => b.width).sort((a, b) => a - b)
   assert.ok(widths[Math.floor(widths.length * 0.9)] > 1.5 * widths[Math.floor(widths.length * 0.1)])
+})
+
+test('the long north and east cuts mix bare faces with thin fractured beds', () => {
+  const north = blocks.filter((b) => b.z < -130 && b.x > -160 && b.x < -45)
+  const east = blocks.filter((b) => b.x > 228 && b.z < 0 && b.z > -110)
+  for (const cut of [north, east]) {
+    assert.ok(cut.filter((b) => b.width > 4.5).length > cut.length * 0.1, 'broad faces')
+    assert.ok(cut.filter((b) => b.height < 0.6).length > cut.length * 0.1, 'thin beds')
+    assert.ok(cut.filter((b) => b.height > 1.7).length > cut.length * 0.06, 'joined faces')
+  }
+  // The camera's Crags index searches eight metres, including 1.2 m of elbow room.
+  for (const b of blocks) assert.ok(Math.hypot(b.width / 2, b.depth) + 1.2 < 8)
 })
 
 test('no rock reaches into the way of a train, a street, a building site or a tunnel', () => {

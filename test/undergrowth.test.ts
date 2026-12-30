@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Matrix4, Texture, Vector3 } from 'three'
 import { RailGraph } from '../src/rail/index.ts'
 import { crest, shoulder } from '../src/view/ballast.ts'
-import { Bedrock, STEEP } from '../src/view/bedrock.ts'
+import { Bedrock, STEEP, soilOf } from '../src/view/bedrock.ts'
 import { topography } from '../src/view/landscape.ts'
 import type { Maps } from '../src/view/materials.ts'
 import { cellsOf, Heap, type Kit } from '../src/view/scatter.ts'
@@ -169,9 +169,7 @@ test('nothing grows on the ballast, a lane, a building site, in the river or on 
       [-4, 4].flatMap((dz) => rock.blocks(cell(x + dx), cell(z + dz), 16)),
     )
     return near.some(
-      (b) =>
-        Math.abs(b.y + b.height - 0.03 - y) < 1e-6 &&
-        Math.hypot(b.x - x, b.z - z) < b.width / 2 + b.bench,
+      (b) => Math.abs(soilOf(b) - y) < 1e-6 && Math.hypot(b.x - x, b.z - z) < b.width / 2 + b.bench,
     )
   }
   let ledges = 0
