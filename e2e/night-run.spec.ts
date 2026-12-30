@@ -71,6 +71,8 @@ const firelight = (page: Page) =>
   page.evaluate(() => {
     const game = window.trestle.game as unknown as Night & {
       closed: boolean
+      hour: number
+      sky: { night: number; setTime(time: number): void }
       setQuality(quality: string): void
       draw(dt: number): void
       scene: unknown
@@ -86,6 +88,10 @@ const firelight = (page: Page) =>
     const real = Object.getPrototypeOf(film).draw as typeof film.draw
     game.closed = true
     game.setQuality('fine')
+    // The sky eases toward the hour it is set to, by as much as each frame is long. In the dusk
+    // on the way the lamp is hardly lit, so go to the end of it rather than to wherever it is now.
+    game.time = game.hour = 1.85
+    game.sky.setTime(game.hour)
     game.draw(0)
     const halo = game.table.fleet[0].cars[0].body.getObjectByName('AshpanGlow') as Object3D
     // Its halo is not under test here, only the light it throws.
@@ -117,6 +123,7 @@ const firelight = (page: Page) =>
     camera.updateMatrixWorld()
     return {
       inCab: rig.inCab,
+      night: game.sky.night,
       lamps: film.lamps?.cars.length ?? 0,
       again,
       lit,
@@ -166,17 +173,14 @@ test('the lamp in the ashpan draws no stripes on the ballast in the view from th
 }) => {
   // Only the Appalachian boards lay lamplight over the picture.
   await nightSteam(page, 'appalachian')
-  await page.evaluate(() => {
-    const game = window.trestle.game as unknown as Night
-    game.time = 1.85
-    game.setView('cab')
-  })
-  await expect.poll(async () => (await engine(page)).fire, { timeout: 60_000 }).toBeGreaterThan(2)
-  const { inCab, lamps, again, lit, beside } = await firelight(page)
+  await page.evaluate(() => (window.trestle.game as unknown as Night).setView('cab'))
+  await frames(page, 6)
+  const { inCab, night, lamps, again, lit, beside } = await firelight(page)
   expect(inCab).toBe(true)
+  expect(night).toBe(1)
   expect(lamps).toBe(3)
   // The painted pool under the engine is all the firelight there is so near the lens.
-  expect(beside, 'the lamp shows from beside the line').toBeGreaterThan(20)
+  expect(beside, 'the lamp shows from beside the line').toBeGreaterThan(40)
   expect(lit, 'the lamp leaves the view alone').toBeLessThanOrEqual(again + 2)
   expect(errors).toEqual([])
 })
