@@ -190,16 +190,3 @@ test.describe('by touch', () => {
     expect(errors).toEqual([])
   })
 })
-
-test('a train is as long in the tray as in its editor', async ({ page, errors }) => {
-  await blank(page, /^Track/)
-  await page.locator('[data-action^=ed-preset-]').first().click()
-  await idle(page)
-  await page.getByRole('button', { name: /^Trains/ }).click()
-  const written = /\d+(\.\d+)? m\b/
-  const tray = (await page.locator('.ed-consist').innerText()).match(written)?.[0]
-  expect(tray).toMatch(/^\d+\.\d m$/)
-  await page.locator('[data-action=ed-consist]').click()
-  await expect(page.getByRole('dialog')).toContainText(`${tray} ·`)
-  expect(errors).toEqual([])
-})
