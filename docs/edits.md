@@ -5,6 +5,7 @@ A draft can finish loading after another layout has already won. Until the candi
 The renderer compares inputs at the granularity of the work.
 
 - Uncut elevations depend on the size and landscape. Grading also depends on the alignment, terrain strokes, lanes and levelled sites. Plants and rolling stock can change without grading the terrain again.
+- A terrain stroke in hand is not an edit yet. `Field.trial()` works out the ground it would leave, and `mould()` in `src/view/landscape.ts` moves only the points under the brush on the live mesh. Letting go commits the stroke and makes the field again. Esc or a second finger settles the ground back.
 - A matching grade keeps the terrain mesh, structures and verge grass resident. Contact shadows are independent of the grade. The renderer applies the new shadow field to the retained ambient shading at commit.
 - Track geometry depends on the alignment and the presence of overhead wires. Signal aspects respond independently to point settings and route occupancy.
 - Unchanged village blocks share immutable buffers between overlapping loads. Material settings are local. Reference counts free the last copy of the geometry and its image maps.
