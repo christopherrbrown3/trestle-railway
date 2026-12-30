@@ -183,8 +183,9 @@ test('every American vehicle loads through same-origin decoders, and only Fine f
     .getAttribute('content')
   expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'")
   expect(policy).toContain("worker-src 'self'")
-  // A layout of today's trains needs no decoders and never fetches them.
+  // The first navigation is the one watched, so nothing it fetched can be missed.
   expect(seen.requests.filter((url) => url === new URL(probe).href)).toHaveLength(1)
+  // The Swiss trains decode their meshes without fetching any Basis scripts or workers.
   expect(seen.requests.filter((url) => /decoders-|\/basis\//.test(url))).toEqual([])
 
   await logDetails(page)

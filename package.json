@@ -15,6 +15,7 @@
     "lint": "biome check .",
     "test": "node --test 'test/*.test.ts'",
     "stock:pack": "node tools/stock/pack.mjs",
+    "stock:pack:single": "node tools/stock/pack-single.mjs",
     "stock:pack:fixture": "node tools/stock/pack.mjs --fixture",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build",
     "e2e": "playwright test"

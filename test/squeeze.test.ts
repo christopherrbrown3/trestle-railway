@@ -29,7 +29,7 @@ test('every packed model ships as tight as it goes', () => {
       )
       assert.ok(!bytes.includes('EXT_meshopt_compression'))
     }
-  assert.equal(count, 26)
+  assert.equal(count, 31)
 })
 
 test('squeezing keeps every number and stores equal axles once', async () => {
