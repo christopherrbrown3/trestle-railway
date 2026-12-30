@@ -157,6 +157,19 @@ type Source = { ready: Promise<Group>; users: number }
 const sources = new WeakMap<GLTFLoader, Source>()
 
 /**
+ * A black glow leaves the painted finish as it was, and gives it the same shader program as
+ * the lamps.
+ */
+function unlit(scene: Group) {
+  scene.traverse((item) => {
+    if (!(item instanceof Mesh)) return
+    const paint = item.material as MeshStandardMaterial
+    if (paint.name === 'Satin') paint.emissiveMap = paint.map
+  })
+  return scene
+}
+
+/**
  * The file pads its vertex colours with an alpha that is always one. Reading only the colour
  * lets the tipple draw with the village's own shader programs.
  */
@@ -175,7 +188,7 @@ function loadTipple(loader: GLTFLoader) {
   let source = sources.get(loader)
   if (!source) {
     const url = `${import.meta.env?.BASE_URL ?? './'}village/tipple.glb`
-    const ready = loader.loadAsync(url).then(({ scene }) => opaque(scene))
+    const ready = loader.loadAsync(url).then(({ scene }) => unlit(opaque(scene)))
     source = { ready, users: 0 }
     sources.set(loader, source)
     ready.catch(() => sources.delete(loader))

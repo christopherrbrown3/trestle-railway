@@ -119,6 +119,8 @@ export class Batch {
     }
     mesh.castShadow = cast
     mesh.receiveShadow = receive
+    // With nothing to colour, an empty batch would still compile a program of its own.
+    mesh.visible = this.matrices.length > 0
     root.add(mesh)
     this.matrices = []
     this.colors = []
