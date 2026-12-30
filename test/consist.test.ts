@@ -116,8 +116,8 @@ test('length and speed follow STOCK', () => {
   const v: Vehicle[] = ['diesel', 'boxcar', 'flatbed']
   assert.equal(consistLength(v), 31)
   assert.equal(topSpeed(v), Math.round(16 * 3.6))
-  assert.equal(summary(v), '3 vehicles · 31 m · up to 58 km/h')
-  assert.equal(summary(['electric']), '1 vehicle · 12 m · up to 76 km/h')
+  assert.equal(summary(v), '3 vehicles · 31.0 m · up to 58 km/h')
+  assert.equal(summary(['electric']), '1 vehicle · 12.0 m · up to 76 km/h')
   // The American lengths have hundredths, whose sums a float cannot always hold.
   assert.equal(summary(['northern', 'northerntender']), '2 vehicles · 33.3 m · up to 79 km/h')
 })

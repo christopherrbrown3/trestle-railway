@@ -207,7 +207,14 @@ test('Alpine and winter ground keep their own soil, lake and frost', () => {
         '#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>',
     }
     surface.onBeforeCompile(program as never, undefined as never)
-    assert.equal(sha(program.vertexShader + program.fragmentShader), 'b8a0c8bf50e9def5')
+    // Beyond them is only the survey drawn while the ground is being shaped, behind its own switch.
+    const drawn = program.fragmentShader
+    const plain = drawn
+      .replace(' winter, survey;', ' winter;')
+      .replace(/ *\n {4}#ifndef LAID\n {4}if\(survey>0\.\)\{[\s\S]*?\n {4}\}\n {4}#endif\n\n/, '')
+    assert.notEqual(plain, drawn)
+    assert.ok(!plain.includes('survey'))
+    assert.equal(sha(program.vertexShader + plain), 'b8a0c8bf50e9def5')
     assert.ok(earth.waterMat)
     assert.equal(sha(earth.waterMat.vertexShader + earth.waterMat.fragmentShader), 'd56639d40c0322c6')
     assert.equal(earth.surface.geometry.getAttribute('duff'), undefined)

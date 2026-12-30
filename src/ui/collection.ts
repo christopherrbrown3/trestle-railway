@@ -34,7 +34,7 @@ import {
   saveTarget,
   when,
 } from './collection-model.ts'
-import { errorText, icon, type Panels, safe, saveBlob } from './common.ts'
+import { AT_TOP, errorText, icon, type Panels, safe, saveBlob, seen } from './common.ts'
 
 /** Layouts that ship with Trestle. Production builds leave out any that is not `ready`. */
 const BUILT_IN = [
@@ -250,7 +250,8 @@ export class Collection {
     )
     const current = this.view?.root.querySelector<HTMLElement>('.current .frame')
     const first = this.view?.root.querySelector<HTMLElement>('.frame:not(:disabled)')
-    ;(current ?? first)?.focus()
+    // The open layout's card may start under the pinned actions; the first card does not.
+    ;[current, first].find((card) => card && seen(this.panels.dialog, card))?.focus(AT_TOP)
     this.drawPlans()
     for (const img of this.view?.root.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? [])
       showPhoto(img)
@@ -288,8 +289,10 @@ export class Collection {
       (choice) => this.chooseSave(choice, then),
     )
     const field = this.view?.root.querySelector<HTMLInputElement>('input[name=name]')
-    field?.focus()
-    field?.select()
+    if (field && seen(this.panels.dialog, field)) {
+      field.focus(AT_TOP)
+      field.select()
+    }
     void this.capture()
   }
 
@@ -482,7 +485,7 @@ export class Collection {
         if (choice === 'replace') return this.write(name, clash.id, `Replaced ${clash.name}`, then)
       },
     )
-    this.view?.root.querySelector<HTMLElement>('[data-choice=back]')?.focus()
+    this.view?.root.querySelector<HTMLElement>('[data-choice=back]')?.focus(AT_TOP)
   }
 
   private safeList() {
@@ -531,7 +534,7 @@ export class Collection {
         }
       },
     )
-    this.view?.root.querySelector<HTMLElement>('[data-choice=back]')?.focus()
+    this.view?.root.querySelector<HTMLElement>('[data-choice=back]')?.focus(AT_TOP)
   }
 
   /** Ask before replacing a layout with unsaved changes. */
@@ -565,7 +568,7 @@ export class Collection {
         if (choice === 'save') return this.save(next)
       },
     )
-    this.view?.root.querySelector<HTMLElement>('[data-choice=save]')?.focus()
+    this.view?.root.querySelector<HTMLElement>('[data-choice=save]')?.focus(AT_TOP)
   }
 
   /**
