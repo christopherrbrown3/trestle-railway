@@ -483,7 +483,9 @@ function pools() {
         // Warm light reflected from the walkway picks out the vertical webs and
         // bracing below rail level, even where they face away from the train. It comes off the
         // whole length of the deck, so it fades more gently on the way down the towers.
-        float upright=1.-abs(n.y);
+        // The ballast lies flat. From the cab the depth is too coarse to say so of every pixel
+        // of it, and a share this large would draw the error in stripes.
+        float upright=smoothstep(.3,.7,1.-abs(n.y))*smoothstep(12.,28.,far);
         float down=min(d*d,60.);
         if(fire) turned+=upright*(.85+.04*down)*smoothstep(.45,1.4,-to.y);
         if(vAlong.w>0.) {

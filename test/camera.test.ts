@@ -418,46 +418,86 @@ for (const view of ['follow', 'trackside'] as const)
     assert.ok(!sight.cover.crowds(lens), 'and the lens is not among its leaves')
   })
 
-test('in the cuts of Laurel Gap the chase lens shows the side of the engine, and seldom from overhead', (t) => {
-  const looks = t.mock.method(Sight.prototype, 'clearance').mock
-  const layout = laurelgap()
-  const graph = new RailGraph(layout.network)
-  const field = new Field(layout, graph)
-  for (const start of layout.trains) {
-    const train = structuredClone(start)
-    train.throttle = 0.5
-    const rig = new Cameras()
-    rig.camera.aspect = 1.6
-    rig.reset(field, true)
-    let frames = 0,
-      steep = 0,
-      endOn = 0,
-      wasCab = false
-    const prior = v()
-    for (let i = 0; i < 160 * 30; i++) {
-      if (i) stepTrains(graph, [train], 1 / 30)
-      const pose = trainPoses(graph, train)[0]
-      looks.resetCalls()
-      rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
-      // A look all round is shared out over the frames, so none of them stutters.
-      if (i) assert.ok(looks.callCount() < 700, `${looks.callCount()} looks in a frame`)
-      const lens = rig.camera.position
-      if (i && !rig.inCab && !wasCab)
-        assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump on ${train.cursor.track}`)
-      prior.copy(lens)
-      wasCab = rig.inCab
-      if (rig.inCab) continue
-      const off = lens.clone().sub(asV(pose.position))
-      frames++
-      const { x, z } = asV(pose.tangent)
-      if (Math.abs(off.x * x + off.z * z) > Math.cos(0.7) * Math.hypot(off.x, off.z)) endOn++
-      if (Math.atan2(off.y - 1.85, Math.hypot(off.x, off.z)) > CLIMB + 0.09) steep++
+// How much of a lap each train may spend with the lens steeply above it, straight off its nose,
+// and with an end of the engine out of the picture. An upright screen is too narrow for the whole
+// engine except from near its nose.
+for (const [shape, aspect, limits] of [
+  [
+    'wide',
+    1.6,
+    [
+      { high: 0.04, endOn: 0.15, cropped: 0.052 },
+      { high: 0.03, endOn: 1, cropped: 0.04 },
+    ],
+  ],
+  [
+    'upright',
+    390 / 844,
+    [
+      { high: 0.02, endOn: 1, cropped: 0.63 },
+      { high: 0.02, endOn: 1, cropped: 0.5 },
+    ],
+  ],
+] as const)
+  test(`on ${shape} screens Follow in Laurel Gap keeps low, steady and the engine in the picture`, (t) => {
+    const looks = t.mock.method(Sight.prototype, 'clearance').mock
+    const layout = laurelgap()
+    const graph = new RailGraph(layout.network)
+    const field = new Field(layout, graph)
+    for (const [n, start] of layout.trains.entries()) {
+      const train = structuredClone(start)
+      train.throttle = 0.5
+      const half = STOCK[train.vehicles[0]].length / 2
+      const rig = new Cameras()
+      const { camera } = rig
+      camera.aspect = aspect
+      rig.reset(field, true)
+      let frames = 0,
+        steep = 0,
+        high = 0,
+        endOn = 0,
+        cropped = 0,
+        wasCab = false
+      const prior = v()
+      for (let i = 0; i < 160 * 30; i++) {
+        if (i) stepTrains(graph, [train], 1 / 30)
+        const pose = trainPoses(graph, train)[0]
+        looks.resetCalls()
+        rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
+        // A look all round is shared out over the frames, so none of them stutters.
+        if (i) assert.ok(looks.callCount() < 700, `${looks.callCount()} looks in a frame`)
+        const lens = camera.position
+        if (i && !rig.inCab && !wasCab)
+          assert.ok(lens.distanceTo(prior) < 4.5, `Lens jump on ${train.cursor.track}`)
+        prior.copy(lens)
+        wasCab = rig.inCab
+        if (rig.inCab) continue
+        const at = asV(pose.position)
+        const along = asV(pose.tangent)
+        const off = lens.clone().sub(at)
+        const flat = Math.hypot(off.x, off.z)
+        const tilt = Math.atan2(off.y - 1.85, flat)
+        frames++
+        if (Math.abs(off.x * along.x + off.z * along.z) > Math.cos(Math.PI / 6) * flat) endOn++
+        if (tilt > CLIMB + 0.09) steep++
+        if (tilt > 0.66) high++
+        camera.updateMatrixWorld()
+        const whole = [-half, half].every((d) => {
+          const { x, y } = at.clone().addScaledVector(along, d).addScaledVector(Y, 2).project(camera)
+          return Math.abs(x) < 1 && Math.abs(y) < 1
+        })
+        if (!whole) cropped++
+      }
+      const most = limits[n]
+      const told = (what: string, count: number) => `${start.name}: ${count} of ${frames} ${what}`
+      t.diagnostic([steep, high, endOn, cropped].map((c) => (c / frames).toFixed(3)).join(' '))
+      assert.ok(steep / frames < 0.01, told('from overhead', steep))
+      assert.ok(high / frames < most.high, told('from above', high))
+      // More than a third of the lap used to be a nose before a dark boiler.
+      assert.ok(endOn / frames < most.endOn, told('from ahead', endOn))
+      assert.ok(cropped / frames < most.cropped, told('with an end cut off', cropped))
     }
-    assert.ok(steep / frames < 0.03, `${start.name}: ${steep} of ${frames} from above`)
-    // More than a third of the lap used to be a nose before a dark boiler.
-    assert.ok(endOn / frames < 0.15, `${start.name}: ${endOn} of ${frames} from ahead`)
-  }
-})
+  })
 
 test('a player who looks along the train in Follow keeps that view', () => {
   const layout = laurelgap()

@@ -561,6 +561,9 @@ export class Cameras {
             : this.bearing + 0.25 * portrait + inland * (PI - 1.3 - 0.5 * portrait),
           elevation: this.elevation,
           length: this.distance,
+          // An upright picture is too narrow for a whole engine from its side, and so is a
+          // Close-up. Every other engine shows its colours and its lamps best from ahead.
+          flank: !close && target.pose.vehicle === 'northern' ? smooth(1, 1.4, camera.aspect) : 0,
           marks: [
             ...this.marks(
               target,

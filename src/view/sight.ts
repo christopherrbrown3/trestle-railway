@@ -20,10 +20,10 @@ export const CLIMB = 0.79
 const SWINGS = [0, -0.35, 0.35, -0.75, 0.75, -1.25, 1.25]
 const LIFTS = [0, 0.22, 0.4]
 const REACHES = [1, 0.7, 0.45]
-/** The share of an arm that may run along the train, 45 degrees off its nose, before it costs. */
-const QUARTER = 0.71
+/** The share of an arm that may run along the train, 37 degrees off its nose, before it costs. */
+const QUARTER = 0.8
 /** From this tilt up, in radians, a look down on the train costs more. */
-const STEEP = 0.7
+const STEEP = 0.5
 /** Seconds between looks round for a better place. */
 const LOOK = 0.25
 /** Seconds before it looks all round again from a place that was the best to be had. */
@@ -56,6 +56,8 @@ export type Chase = {
   bearing: number
   elevation: number
   length: number
+  /** How much better the engine looks from its side than from ahead, from 0 to 1. */
+  flank: number
   marks: readonly Mark[]
   /** Whether a lens off this way of the train sees it in shadow. */
   shaded: (x: number, z: number) => boolean
@@ -285,18 +287,16 @@ export class Sight {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
     const home = this.boom(chase, 0, 1)
     const { tangent } = chase
-    // Only a cut through ledges leaves so few places that it matters which of them is taken.
-    const cuts = this.crags ? 1 : 0
     const endOn = (arm: { u: number; v: number }) => abs(arm.u * tangent.x + arm.v * tangent.z)
     let cost =
-      // End on, an engine is a nose before a dark boiler. Its side shows in a three-quarter view.
-      // A player who looks along the train keeps that view.
-      cuts * max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 9 +
+      // End on, a steam engine is a nose before a dark boiler. Its side shows in a three-quarter
+      // view. A player who looks along the train keeps that view.
+      chase.flank * max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 9 +
       min(abs(arm.swing), 2) * 0.45 +
       arm.lift * 0.9 +
       (1 - arm.reach) * 1.6 +
       // From so near, the ends of the engine are out of the picture.
-      cuts * max(0, 0.7 - arm.reach) * 6 +
+      max(0, 0.7 - arm.reach) * 6 +
       (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
     // No look along the arm can make up for a move that already costs more than the best. The
     // land comes first, for it is the quickest to ask, and the sight lines last.
@@ -304,8 +304,8 @@ export class Sight {
     const required = this.required(chase, u, v, length)
     const most = max(CLIMB, tilt)
     const angle = max(tilt, min(max(tilt + arm.lift, required), CLIMB))
-    // From steeply above, the side of the train is all roof.
-    cost += cuts * max(0, angle - max(STEEP, tilt)) * 3 + max(0, required - most) * 14
+    // From steeply above, the side of the train is all roof and the hills are out of the picture.
+    cost += max(0, angle - max(STEEP, tilt)) * 6 + max(0, required - most) * 14
     if (cost >= beat) return cost
     const shy = this.shyness(chase, u, v, angle, length)
     cost += (1 - shy) * 1.6
@@ -317,7 +317,7 @@ export class Sight {
     if (cost >= beat) return cost
     // A wall halfway round would press the lens up against the boiler on the way.
     const way = arm.swing - this.arm.swing
-    if (cuts && this.last && abs(way) > 0.6) {
+    if (this.last && abs(way) > 0.6) {
       const half = this.boom(chase, arm.swing - way / 2, (arm.reach + this.arm.reach) / 2)
       const steep = this.required(chase, half.u, half.v, half.length) - max(CLIMB, half.tilt)
       // A long way round takes the lens over the roof, with the wheels out of sight.
@@ -463,6 +463,8 @@ export class Sight {
       this.last.copy(wanted)
     }
     wanted.add(chase.anchor)
+    // The eased tilt may lag a bank that a swing comes to, though never so far as into the grass.
+    wanted.y = max(wanted.y, this.field.at(wanted.x, wanted.z) + 1.6)
     return arm.reach * this.pull * this.shy
   }
 }
