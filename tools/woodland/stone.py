@@ -19,7 +19,7 @@ CELL = 512
 STONES = ("outcrop1", "outcrop2", "outcrop3", "coalpile1")
 LEVELS = {"outcrop": (1700, 280), "coalpile": (900, 220)}
 """Triangles of the near and the far mesh."""
-LOOSE = (32, 8)
+LOOSE = (58, 10)
 """Loose pieces at each distance, eight triangles apiece."""
 BURIED = -2.45
 """Nothing below this can come out of the steepest bank."""
@@ -340,17 +340,17 @@ def lump(rng):
 
 
 def heap_height(x, y):
-    """Two overlapping tips. A scoop taken from the front leaves a steep bite and a low spill."""
+    """Two overlapping tips at the slope loose coal lies at. A scoop has bitten into the front."""
     a = np.hypot(x + 0.4, (y - 0.1) * 1.12)
-    b = np.hypot(x - 0.72, (y + 0.28) * 1.18)
-    ridge = np.maximum(1.58 - 0.86 * np.sqrt(a*a + 0.08), 1.16 - 0.81 * np.sqrt(b*b + 0.13))
-    bite = np.exp(-((x + 0.34)**2 / 0.21 + (y + 1.05)**2 / 0.29))
-    spill = np.exp(-((x - 1.36)**2 / 0.34 + (y - 0.6)**2 / 0.21))
-    # Runnels radiate from the crest. The largest lumps break the skyline even after reduction.
-    furrows = 0.06 * np.sin(9 * np.arctan2(y - 0.1, x + 0.4)) * smoothed(0.1, 0.65, a)
-    broken = Noise(5).many(x, y, np.zeros_like(x), 0.35, 4)
-    height = ridge - 0.28 * bite + 0.37 * spill + furrows + 0.4 * broken
-    return np.minimum(height, 1.94 * (1 - np.hypot(x / 2.21, y / 1.73)) + 0.13 * broken)
+    b = np.hypot(x - 0.86, (y + 0.24) * 1.15)
+    ridge = np.maximum(1.62 - 0.84 * np.sqrt(a*a + 0.12), 1.19 - 0.82 * np.sqrt(b*b + 0.1))
+    bite = np.exp(-((x + 0.3)**2 / 0.3 + (y + 1.05)**2 / 0.26))
+    spill = np.exp(-((x - 1.4)**2 / 0.34 + (y - 0.6)**2 / 0.21))
+    # Small slides leave shallow runnels. The roughness is that of coal, not of rock.
+    furrows = 0.035 * np.sin(7 * np.arctan2(y - 0.1, x + 0.4)) * smoothed(0.1, 0.65, a)
+    uneven = 0.15 * Noise(5).many(x, y, np.zeros_like(x), 0.42, 3)
+    height = ridge - 0.24 * bite + 0.26 * spill + furrows + uneven
+    return np.minimum(height, 1.94 * (1 - np.hypot(x / 2.21, y / 1.73)) + 0.4 * uneven)
 
 
 def heap_uv(x, y):
@@ -360,27 +360,37 @@ def heap_uv(x, y):
 
 
 def spill_coal(body, count):
-    """Keep the big, angular pieces at the foot in the silhouette. Sink their bases into the fines."""
+    """Big, angular lumps stand out of the slope and have rolled to the foot, so that the outline
+    is one of coal. The first of them are the largest and lie on the heap at every distance."""
     import bmesh
 
     rng = np.random.default_rng(106)
     bm = bmesh.new()
     bm.from_mesh(body)
     layer = bm.loops.layers.uv.active
-    for i, a in enumerate(rng.uniform(0, 2 * np.pi, LOOSE[0])[:count]):
-        radius = rng.uniform(0.92, 1.04)
+    for i in range(LOOSE[0]):
+        a = rng.uniform(0, 2 * np.pi)
+        foot = i % 5 < 2
+        radius = rng.uniform(0.92, 1.03) if foot else 0.88 * rng.uniform(0.02, 1) ** 0.6
         x, y = 2.19 * radius * np.cos(a), 1.71 * radius * np.sin(a)
-        # Keep the same large chips in both versions of the heap.
-        size = rng.uniform(0.12 if i < LOOSE[1] else 0.055, 0.155)
+        size = rng.uniform(0.13, 0.18) if i < LOOSE[1] else rng.uniform(0.07, 0.15)
+        # Loose lumps do not balance on a crest.
+        for tip in ((-0.4, 0.1), (0.86, -0.24)):
+            off = np.hypot(x - tip[0], y - tip[1])
+            if off < 0.42:
+                x, y = tip[0] + (x - tip[0]) * 0.42 / off, tip[1] + (y - tip[1]) * 0.42 / off
         turn = rng.uniform(0, 2 * np.pi)
-        foot = []
-        for k in range(4):
-            angle = turn + k * np.pi / 2
-            r = size * rng.uniform(0.65, 1.12)
-            foot.append(bm.verts.new((x + r * np.cos(angle), y + r * np.sin(angle), size * rng.uniform(-0.36, 0.29))))
-        peak = bm.verts.new((x + size * 0.23, y - size * 0.19, size * rng.uniform(0.57, 1.08)))
-        base = bm.verts.new((x, y, -0.21))
-        for left, right in zip(foot, foot[1:] + foot[:1]):
+        z = 0 if foot else float(heap_height(np.array([x]), np.array([y]))[0])
+        around = [(turn + k * np.pi / 2 + rng.uniform(-0.3, 0.3), size * rng.uniform(0.7, 1.15),
+                   size * rng.uniform(-0.2, 0.4)) for k in range(4)]
+        lean = rng.uniform(-0.4, 0.4, 2) * size
+        tall = size * rng.uniform(0.6, 0.95)
+        if i >= count:
+            continue
+        ring = [bm.verts.new((x + r * np.cos(t), y + r * np.sin(t), z + h)) for t, r, h in around]
+        peak = bm.verts.new((x + lean[0], y + lean[1], z + tall))
+        base = bm.verts.new((x, y, z - 0.21))
+        for left, right in zip(ring, ring[1:] + ring[:1]):
             for face in (bm.faces.new((left, right, peak)), bm.faces.new((right, left, base))):
                 for loop in face.loops:
                     loop[layer].uv = heap_uv(*loop.vert.co.xy)
@@ -394,7 +404,7 @@ def coal():
 
     rng = np.random.default_rng(77)
     bm = bmesh.new()
-    count = 3400
+    count = 2100
     k = np.arange(count) + 0.5
     r = np.sqrt(k / count) * 1.06
     a = np.pi * (1 + 5**0.5) * k + rng.normal(0, 0.2, count)
@@ -402,7 +412,7 @@ def coal():
     x, y = x + rng.normal(0, 0.03, count), y + rng.normal(0, 0.03, count)
     z = heap_height(x, y)
     # Big lumps roll to the foot of a heap; the crest is mostly small.
-    size = 0.032 + 0.075 * rng.uniform(size=count) ** 3 * (0.35 + 0.9 * r)
+    size = 0.046 + 0.085 * rng.uniform(size=count) ** 2 * (0.45 + 0.7 * r)
     points, faces, colours, n = [], [], [], 0
     forms = []
     for _ in range(24):

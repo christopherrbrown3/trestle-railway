@@ -70,6 +70,8 @@ export type Block = {
   depth: number
   /** How much of its top lies open before the next bed begins. */
   bench: number
+  /** Nought within a sound run of rock, one where the run has broken off. */
+  worn: number
   dice: number
 }
 /** Something that came down: a block or a patch of rubble at the foot of a face. */
@@ -139,7 +141,7 @@ export class Bedrock {
       // Some joints cut straight through a whole riser.
       const [own, spread, start] = roll(k, 5)
       const [, wide, from] = roll(riser, 7)
-      const alone = k > riser + 1 && own > 0.56
+      const alone = k > riser + 2 && own > 0.56
       const hard = smooth(0.4, 1.6, bed.top - bed.bottom)
       this.lie.push({
         rise: bed.bottom - foot,
@@ -311,12 +313,19 @@ export class Bedrock {
       const nx = course.nx / long,
         nz = course.nz / long
       const [dice, other, third] = roll(n + course.face * 17.3, k * 5.1)
-      // At the base of a riser some joints run through both beds. Leave the two as one
-      // unbroken face there. The shader still follows the buried parting across its front.
-      const joined =
-        k <= foot + 1 && this.lie[foot + 1]?.foot === foot && roll(n, foot + 0.73)[0] < 0.78
-      if (joined && k !== foot) continue
-      const last = joined ? k + 1 : k
+      // At the base of a riser many joints run through two beds, and here and there through
+      // three. They stay one unbroken face. The shader still follows the buried partings.
+      const whole = roll(n, foot + 0.73)[0]
+      let last = foot + (whole < 0.4 ? 2 : whole < 0.8 ? 1 : 0)
+      while (this.lie[last]?.foot !== foot) last--
+      if (k > foot && k <= last) continue
+      last = max(last, k)
+      // Under a brow only the beds that the hill still covers belong to the face.
+      const over = (top: number) => {
+        const back = (top - bed.bottom) / slope + 0.5
+        return y + top - bed.bottom > field.at(x - nx * back, z - nz * back)
+      }
+      while (last > k && over(beds[last].top)) last--
       const height = beds[last].top - bed.bottom
       // Whole runs of weak stone have slumped away, exposing the continuous rock behind them.
       // At the sides of a gully the surviving beds recede gradually into the bank.
@@ -326,10 +335,13 @@ export class Bedrock {
       // Slumped caps retreat in tongues, cutting diagonally across the run of the beds.
       const slump = smooth(-0.36, 0.42, noise(x * 0.11 + y * 0.08, z * 0.11 - y * 0.06))
       const relief = (1 - wear) * (1 - 0.54 * soft) * (1 - 0.82 * slump)
-      let push = clamp(this.stand(k, x, z, slope) * relief + 0.44 * (other - 0.5), 0.02, PROUD)
+      // Neighbours stand nearly flush, so that a course reads as one run of rock.
+      const uneven = 0.16 * (other - 0.5) + 0.3 * noise(x * 0.13 + k * 3.1, z * 0.13)
+      let push = clamp(this.stand(k, x, z, slope) * relief + uneven, 0.02, PROUD)
       // The wall is walked slantwise where it runs across the joints. Some joints have opened,
-      // others are shut tight and the ledge runs on.
-      let width = min(SPAN, length * (1.02 + 0.17 * third), (spacing * 1.16) / max(abs(nx), abs(nz)))
+      // most are shut tight and the ledge runs on into the next.
+      const shut = third < 0.72 ? 1.24 : 1
+      let width = min(SPAN, (min(length, spacing / max(abs(nx), abs(nz))) + 0.02) * shut)
       for (const along of [-0.5, 0, 0.5]) {
         const px = x + nz * along * width,
           pz = z - nx * along * width
@@ -376,6 +388,7 @@ export class Bedrock {
       blocks.push({
         at: { x, z, nx, nz, push, slope, low },
         bench: low > 0.1 ? 0 : bench,
+        worn: max(wear, slump * slump),
         x: x + nx * push,
         y: y - 0.02 - low,
         z: z + nz * push,
@@ -515,6 +528,8 @@ export class Bedrock {
   }
 }
 
+/** The ledges with a broken end, as tools/scenery/rock.py names them. */
+const SPURS = ['LedgeB', 'LedgeD', 'LedgeF']
 /** The largest reach of a block, a fallen one, and a patch of rubble or cobble, in metres. */
 const REACH = { ledge: 170, block: 100, rubble: 42, cobble: 80 }
 
@@ -538,7 +553,10 @@ export function rockface(rock: Bedrock, bed: Riverbed, kit: Kit, material: Mater
       let best = ledges[0],
         least = Infinity
       for (const [i, m] of ledges.entries()) {
-        const off = abs(Math.log(m.size.x / m.size.y) - shape) + 0.95 * roll(b.dice * 997, i)[0]
+        const off =
+          abs(Math.log(m.size.x / m.size.y) - shape) +
+          0.95 * roll(b.dice * 997, i)[0] +
+          0.7 * abs((SPURS.includes(m.name) ? 1 : 0) - b.worn)
         if (off < least) {
           least = off
           best = m

@@ -66,6 +66,10 @@ def flake(p, edge, away, along, cut, length):
     return p-away*d if d > 0 else p
 
 
+SPURS = ("LedgeB", "LedgeD", "LedgeF")
+"""Ledges that end in a broken spur. The game lays them where a run of a bed breaks off."""
+
+
 def ledge(name, width, height, depth):
     r = dice(name)
     seed = r.uniform(1, 9)
@@ -157,11 +161,12 @@ def ledge(name, width, height, depth):
     for edge, away, along, cut, length in flakes:
         out = [flake(p, edge, away, along, cut, length) for p in out]
 
-    # A broken spur retreats obliquely at one end. A second, steep joint takes a bite out of
-    # the face. Carry both cuts round the sides and over the lip of the closed sculpture.
+    # A steep joint takes a shallow bite out of the face. Every other ledge is also a broken spur
+    # that retreats obliquely at one end; the rest run flush into the next, or a course would
+    # look like a row of teeth. Carry both cuts round the sides and over the lip.
     split = r.uniform(-.55, .55)
     rake = r.uniform(-.48, .48)
-    retreat = r.uniform(.17, .42)
+    retreat = r.uniform(.17, .42)*(1 if name in SPURS else .16)
     for p in out:
         u, v = p.x/w, clamp(p.z/height)
         lip = 1-smooth(0, depth, p.y)

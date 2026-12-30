@@ -53,14 +53,16 @@ function walls(x: number, z: number) {
 }
 
 test('every ledge lies on the bed the ground is painted with', () => {
-  assert.ok(blocks.length > 6000, `${blocks.length} ledges`)
+  assert.ok(blocks.length > 4500, `${blocks.length} ledges`)
   const beds = strata(layout.seed)
   let seated = 0
   for (const b of blocks) {
     const match = beds.filter((k, i) =>
-      [k.top, beds[i + 1]?.top].some((top) => Math.abs(top - k.bottom - b.height) < 0.05),
+      [k.top, beds[i + 1]?.top, beds[i + 2]?.top].some(
+        (top) => Math.abs(top - k.bottom - b.height) < 0.05,
+      ),
     )
-    assert.ok(match.length, `one or two beds ${b.height} m thick`)
+    assert.ok(match.length, `one to three beds ${b.height} m thick`)
     // Its foot, where it comes out of the hill, is at the bottom of a bed.
     const push = 0.6
     const level = band(b.x - Math.sin(b.yaw) * push, b.y + 0.02, b.z - Math.cos(b.yaw) * push)
