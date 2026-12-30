@@ -104,59 +104,9 @@ test('Laurel Gap opens and runs, with its own trains and a Swiss engine', {
   at('Laurel Gap is open')
   await allMove(page)
   at('both trains run')
-  // DIAGNOSTIC (temporary): where the cab step's time goes.
-  await page.evaluate(() => {
-    const w = window as unknown as { trace: string[] }
-    w.trace = []
-    const game = window.trestle.game as unknown as {
-      view: string
-      film: { draw(...a: unknown[]): void; renderer: { info: any; domElement: HTMLCanvasElement } }
-    }
-    const canvas = document.querySelector('canvas#railway') as HTMLCanvasElement
-    let last = performance.now()
-    let drawn = canvas.dataset.drawn
-    const tick = () => {
-      const now = performance.now()
-      const gap = now - last
-      last = now
-      const submitted = canvas.dataset.drawn !== drawn
-      drawn = canvas.dataset.drawn
-      if (gap > 500 || submitted) {
-        const { render, programs, memory } = game.film.renderer.info
-        w.trace.push(
-          `t=${(now / 1000).toFixed(1)} gap=${(gap / 1000).toFixed(1)} view=${game.view} drew=${submitted} n=${drawn} calls=${render.calls} tris=${render.triangles} programs=${programs.length} textures=${memory.textures} size=${game.film.renderer.domElement.width}x${game.film.renderer.domElement.height}`,
-        )
-      }
-      requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-    for (const type of ['pointerdown', 'click'])
-      addEventListener(type, (e) => w.trace.push(`t=${(performance.now() / 1000).toFixed(1)} ${type} queued=${((performance.now() - e.timeStamp) / 1000).toFixed(1)}`), true)
-  })
-  const dump = async (step: string) => {
-    at(step)
-    const lines = await page.evaluate(() => (window as unknown as { trace: string[] }).trace.splice(0))
-    for (const line of lines) console.log(`      ${line}`)
-  }
-  await dump('tracing')
-  console.log(
-    await page.evaluate(() => {
-      const c = document.querySelector('canvas#railway') as HTMLCanvasElement
-      const gl = c.getContext('webgl2') as WebGL2RenderingContext
-      const d = gl.getExtension('WEBGL_debug_renderer_info')
-      return `renderer=${d && gl.getParameter(d.UNMASKED_RENDERER_WEBGL)} software=${c.dataset.software}`
-    }),
-  )
+  await page.getByRole('button', { name: 'Camera' }).click()
+  await page.getByRole('button', { name: /^Driver/ }).click()
   await frames(page, 3)
-  await dump('three overview-side frames')
-  await page.getByRole('button', { name: 'Camera' }).click({ timeout: 200_000 })
-  await dump('Camera clicked')
-  await page.getByRole('button', { name: /^Driver/ }).click({ timeout: 200_000 })
-  await dump('Driver clicked')
-  for (let i = 0; i < 3; i++) {
-    await frames(page, 1)
-    await dump(`cab frame ${i + 1}`)
-  }
   expect(await page.evaluate(() => window.trestle.game.view)).toBe('cab')
   at('the cab is drawn')
   await importBoard(page, withEngine(laurelgap(), ['electric', 'daycoach', 'daycoach']))

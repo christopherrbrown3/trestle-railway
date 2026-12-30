@@ -15,7 +15,6 @@ jobs:
   # layout-format.spec.ts takes 5.2 minutes of that, so six or seven shards still leave one shard
   # over 7 minutes. From that run's timings, eight keep every shard at about 6 minutes or less.
   chromium:
-    if: false
     name: chromium (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -58,7 +57,7 @@ jobs:
   # The Laurel Gap test of 2.0.0 draws the largest board, and with it one shard of three ran past
   # the limit again. Six pair the 12 tests and put its two beside quick ones.
   webkit:
-    name: webkit (${{ matrix.shard }}/6 ${{ matrix.sample }})
+    name: webkit (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     # Slow runners spend 6.5 to 9 minutes on the system dependencies and the smoke
     # tests up to 5.4 minutes: on PR #121 two shards passed every test before the
@@ -67,8 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [5]
-        sample: [a, b, c]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +89,7 @@ jobs:
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true
         with:
-          name: webkit-evidence-${{ matrix.shard }}-${{ matrix.sample }}
+          name: webkit-evidence-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 3
