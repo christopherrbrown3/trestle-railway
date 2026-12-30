@@ -138,6 +138,7 @@ import {
   landTheme,
   plateCount,
   plated,
+  summerPlate,
   THEMES,
   type TrayTheme,
   themeKinds,
@@ -1848,7 +1849,13 @@ export class Editor {
     this.syncBar()
     const mode = this.selection ? 'inspect' : this.tool
     const shelf = this.tray.querySelector<HTMLElement>('.ed-shelf')
-    if (shelf && mode === 'scenery' && shelf.dataset.theme === this.trayTheme()) {
+    // The land chooses between the autumn and green plates, so another land needs a new shelf.
+    if (
+      shelf &&
+      mode === 'scenery' &&
+      shelf.dataset.theme === this.trayTheme() &&
+      shelf.dataset.land === this.game.layout.land
+    ) {
       // Keep the live strip, including its scroll position and keyboard focus.
       for (const button of shelf.querySelectorAll('button'))
         button.setAttribute(
@@ -2045,10 +2052,14 @@ export class Editor {
           .map(
             ([group, kinds]) =>
               `<div class="ed-palette" role="group" aria-label="${group}" data-group="${group}">${kinds
-                .map(
-                  (k) =>
-                    `<button type="button" data-action="ed-kind-${k}" aria-pressed="${this.placing && k === this.kind}" style="--plate:${objects.indexOf(k)}"><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`,
-                )
+                .map((k) => {
+                  const summer = summerPlate(k, this.game.layout.land)
+                  const green =
+                    summer === undefined
+                      ? `style="--plate:${objects.indexOf(k)}"`
+                      : `class="ed-summer" style="--plate:${objects.indexOf(k)};--summer:${summer}"`
+                  return `<button type="button" data-action="ed-kind-${k}" aria-pressed="${this.placing && k === this.kind}" ${green}><i class="ed-mark">${icon(MARKS[k], 26)}</i><span>${safe(SCENERY[k].label)}</span></button>`
+                })
                 .join('')}</div>`,
           )
         const themes =
@@ -2071,7 +2082,7 @@ export class Editor {
             `class="ed-more-${way}" tabindex="-1" aria-hidden="true"`,
           )
         return `<div class="ed-shelf-head">${themes}<div class="ed-groups" role="group" aria-label="Scenery groups">${tabs}</div></div>
-<div class="ed-strip"><div class="ed-shelf" data-theme="${theme}">${groups.join('<i class="rule"></i>')}</div>${more('left', ChevronLeft)}${more('right', ChevronRight)}</div>
+<div class="ed-strip"><div class="ed-shelf" data-theme="${theme}" data-land="${this.game.layout.land}">${groups.join('<i class="rule"></i>')}</div>${more('left', ChevronLeft)}${more('right', ChevronRight)}</div>
 <div class="ed-facing">${control('ed-rot-left', 'Turn left', RotateCcw)}${control('ed-rot-right', 'Turn right', RotateCw)}<span class="ed-note" aria-live="polite">${this.facing()}</span></div><div class="ed-placing" data-on="${this.placing}" data-kind="${this.kind}" role="status">${this.placement()}</div>`
       }
       case 'terrain':

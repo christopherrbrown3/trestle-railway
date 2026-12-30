@@ -11,6 +11,8 @@ import {
   landTheme,
   plateCount,
   plated,
+  SUMMER,
+  summerPlate,
   THEMES,
   type TrayTheme,
   themeKinds,
@@ -117,6 +119,17 @@ test('a plate beyond the loaded strip falls back to its drawn mark', () => {
     assert.equal(plated(kind, 0), false, kind)
     assert.equal(plated(kind, objects.length), true, kind)
   }
+})
+
+test('the trees that turn show green plates off Appalachian land', () => {
+  assert.deepEqual(SUMMER, ['oak', 'maple', 'poplar'])
+  for (const land of Object.keys(LANDS) as Landscape[])
+    for (const kind of objects)
+      assert.equal(
+        summerPlate(kind, land),
+        land === 'appalachian' || !SUMMER.includes(kind) ? undefined : SUMMER.indexOf(kind),
+        `${kind} on ${land}`,
+      )
 })
 
 test('the bridge style picker offers only ready styles', () => {

@@ -101,15 +101,17 @@ def wing(m, r, side, z0, z1, tops=None):
             m.backing(0, q, lo, hi)
             m.run(0, q, lo, hi, r, first=i % 2)
         m.turned(course, facing(*start, (end[0]-start[0], end[1]-start[1])))
-    for q0, q1, top in zip(cuts, cuts[1:], levels):
+    for k, (q0, q1, top) in enumerate(zip(cuts, cuts[1:], levels)):
         rear = turn([at(q1, THICK), at(q0, THICK)])
-        # The rear and the riser of each step, mostly in the ground.
+        # The rear of each step, mostly in the ground.
         m.count += 1
         nx, ny = out
         m.patch([[(*rear[0], z), (*rear[1], z)] for z in (z0, top)], (-nx*side, -ny, 0))
-        m.count += 1
-        tip = [at(q1), at(q1, THICK)]
-        m.patch([[(*p, z) for p in tip] for z in (z0, top)], (along.x*side, along.y, 0))
+        # The riser shows its end of every course, down to the next step, so that from along the
+        # wing each coping stands on stone and not on a dark sheet. The last one is the tip.
+        foot = levels[k+1] if k+1 < len(levels) else z0
+        ends = [c for q, c in rows if c[0] >= foot-.001 and c[1] <= top+.001]
+        face(m, r, *turn([at(q1), at(q1, THICK)]), foot, top, ends, proud=(.02, .045))
         if not tops:
             continue
         # One long stone copes each step.

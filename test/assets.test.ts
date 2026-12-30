@@ -13,7 +13,7 @@ import { MeshoptDecoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import { Box3, Triangle, Vector3 } from 'three'
 import { GAUGES, STOCK, type Vehicle } from '../src/rail/types.ts'
-import { plateCount } from '../src/ui/tray-model.ts'
+import { plateCount, SUMMER } from '../src/ui/tray-model.ts'
 import { villageFootprints } from '../src/village/index.ts'
 import { lichtensee } from '../src/world/lichtensee.ts'
 import { objects } from '../src/world/types.ts'
@@ -463,6 +463,29 @@ test('one transparent model plate per scenery tool ships in the compact PNG', as
       }
     }
     assert.ok(solid > 100, `${kind} has no silhouette`)
+  }
+})
+
+test('the summer strip pictures oak, maple and poplar in green leaf', async () => {
+  const plates = read('public/scenery-summer.png')
+  assert.ok(plates.length <= 64 * KiB)
+  const info = await sharp(plates).metadata()
+  assert.equal(info.width, SUMMER.length * 160)
+  assert.equal(info.height, 120)
+  assert.equal(info.channels, 4)
+  for (const [index, kind] of SUMMER.entries()) {
+    const { data } = await sharp(plates)
+      .extract({ left: index * 160, top: 0, width: 160, height: 120 })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    let green = 0
+    let turned = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200) continue
+      if (data[i + 1] > data[i]) green++
+      else turned++
+    }
+    assert.ok(green > turned, `${kind}: ${green} green against ${turned}`)
   }
 })
 

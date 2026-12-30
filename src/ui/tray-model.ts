@@ -60,6 +60,18 @@ export function plated(kind: Kind, count: number): boolean {
   return objects.indexOf(kind) < count
 }
 
+/**
+ * The kinds whose leaves turn only on Appalachian land. Anywhere else they stand green, and
+ * public/scenery-summer.png pictures them that way, one plate each in this order.
+ */
+export const SUMMER: readonly Kind[] = ['oak', 'maple', 'poplar']
+
+/** Where a kind's green plate sits in the summer strip, if this land shows that one. */
+export function summerPlate(kind: Kind, land: Landscape): number | undefined {
+  const at = SUMMER.indexOf(kind)
+  return at < 0 || land === 'appalachian' ? undefined : at
+}
+
 /** The bridge styles this build offers. The picker appears only when there is more than one. */
 export function bridgeStyles(all?: boolean): BridgeStyle[] {
   return offered(Object.keys(BRIDGE_STYLES) as BridgeStyle[], (s) => BRIDGE_STYLES[s].ready, all)

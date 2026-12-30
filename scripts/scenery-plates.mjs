@@ -1,4 +1,5 @@
-// Rebuild the editor's single transparent strip from the models used on the board.
+// Rebuild the editor's transparent strips from the models used on the board: scenery.png, and
+// scenery-summer.png for the kinds that grow green off Appalachian land.
 import { writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { withRenderer } from './renderer.mjs'
@@ -8,12 +9,13 @@ const height = 120
 const inset = 4
 const size = 800
 const path = 'public/scenery.png'
+const summerPath = 'public/scenery-summer.png'
 await withRenderer('webkit', { width: size, height: size }, async (page, version) => {
   const errors = []
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text())
   })
-  const plates = await page.evaluate(
+  const { plates, summer } = await page.evaluate(
     async ({ size }) => {
       const THREE = await import('/node_modules/three/build/three.module.js')
       const { objects } = await import('/src/world/types.ts')
@@ -30,6 +32,7 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       const { isTown } = await import('/src/village/appalachian/town.ts')
       const { isTrackside } = await import('/src/village/appalachian/trackside.ts')
       const { emptyLayout } = await import('/src/world/lichtensee.ts')
+      const { SUMMER } = await import('/src/ui/tray-model.ts')
       const { Field } = await import('/src/world/field.ts')
       const { RailGraph } = await import('/src/rail/index.ts')
 
@@ -94,6 +97,10 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
       const bench = { ...emptyLayout('Plates', 'standard'), land: 'appalachian' }
       const bank = new Field(bench, new RailGraph(bench.network))
       bank.heights.fill(0)
+      // The same patch on plain land, where the leaves have not turned.
+      const lawn = emptyLayout('Plates', 'standard')
+      const meadow = new Field(lawn, new RailGraph(lawn.network))
+      meadow.heights.fill(0)
       const kit = fetchKit(gltf)
       await fetchDetail(gltf, kit, await kit.base)
 
@@ -172,13 +179,13 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
         }
       }
 
-      async function model(piece) {
+      async function model(piece, patch = bank) {
         const { kind } = piece
         // Coal is in Details on the shelf but comes from the same kit as sandstone.
         if (woodlandKind(kind, false)) {
           piece.x = -36
           piece.z = 48
-          const woods = woodland(bank, [piece], gltf, maps)
+          const woods = woodland(patch, [piece], gltf, maps)
           await woods.ready
           const [subject] = [...woods.plants, ...woods.stones]
           return { root: woods.root, detail: `${subject.model}-near`, dispose: woods.dispose }
@@ -209,7 +216,12 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
 
       try {
         const frames = []
-        for (const kind of objects) {
+        const green = []
+        const shots = [
+          ...objects.map((kind) => [kind, bank, frames]),
+          ...SUMMER.map((kind) => [kind, meadow, green]),
+        ]
+        for (const [kind, patch, strip] of shots) {
           // The 36 m depot needs twice the pixels to show close detail from end to end.
           const resolution = kind === 'depot' ? 2 * size : size
           if (copy.width !== resolution) {
@@ -218,14 +230,15 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
           }
           const [bearing, elevation, seed, exposure = 1.15] = sittings[kind]
           const piece = { kind, seed, id: kind, x: 0, y: 0, z: 0, lift: 0, yaw: 0, scale: 1 }
-          const subject = await model(piece)
+          const subject = await model(piece, patch)
           const { root, detail } = subject
           root.traverse((node) => {
             if (node.material?.transparent) node.visible = false
           })
           const autumn = SCENERY[kind].theme === 'appalachian'
-          scene.environment = autumn ? ridges : maps.alps
-          renderer.toneMappingExposure = exposure
+          scene.environment = autumn && patch === bank ? ridges : maps.alps
+          // The unturned leaves are pale enough to wash out under the exposure of the autumn ones.
+          renderer.toneMappingExposure = patch === meadow ? 0.82 : exposure
           // The tipple's origin is at rail top, the depot's on its paving.
           floor.constant =
             kind === 'tipple' ? RAIL_TOP : kind === 'depot' ? RAIL_TOP + SCENERY.platform.height : 0
@@ -246,11 +259,11 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
             !root.getObjectsByProperty('visible', true).some((m) => m.name.endsWith(detail))
           )
             throw Error(`Missing close detail: ${kind}`)
-          frames.push(frame(kind, resolution))
+          strip.push(frame(kind, resolution))
           subject.dispose?.()
           if (root.parent) release(root)
         }
-        return frames
+        return { plates: frames, summer: green }
       } finally {
         ridges.dispose()
         for (const map of Object.values(maps)) map.dispose()
@@ -264,28 +277,32 @@ await withRenderer('webkit', { width: size, height: size }, async (page, version
   // Reduce each silhouette once, with the same Lanczos filter even on the smallest lettering.
   const background = '#0000'
   const cell = { width: width - 2 * inset, height: height - 2 * inset, channels: 4 }
-  const cells = []
-  for (const [i, { png, box }] of plates.entries()) {
-    const input = await sharp(Buffer.from(png.split(',')[1], 'base64'))
-      .extract(box)
-      .resize(cell.width, cell.height, { fit: 'contain', background })
+  async function write(to, pictures) {
+    const cells = []
+    for (const [i, { png, box }] of pictures.entries()) {
+      const input = await sharp(Buffer.from(png.split(',')[1], 'base64'))
+        .extract(box)
+        .resize(cell.width, cell.height, { fit: 'contain', background })
+        .raw()
+        .toBuffer()
+      cells.push({ input, raw: cell, left: i * width + inset, top: inset })
+    }
+    const raw = { width: width * pictures.length, height, channels: 4 }
+    const rgba = await sharp({ create: { ...raw, background } })
+      .composite(cells)
       .raw()
       .toBuffer()
-    cells.push({ input, raw: cell, left: i * width + inset, top: inset })
+    // Rounding RGB to multiples of five costs at most two steps in eight bits. Keep the
+    // full alpha of fine edges, especially spokes and foliage.
+    for (let i = 0; i < rgba.length; i += 4)
+      for (let c = i; c < i + 3; c++) rgba[c] = Math.round(rgba[c] / 5) * 5
+    const data = await sharp(rgba, { raw })
+      .png({ compressionLevel: 9, adaptiveFiltering: true })
+      .toBuffer()
+    if (data.length > 512 * 1024) throw Error(`Scenery strip exceeds 512 KiB: ${data.length} bytes`)
+    await writeFile(to, data)
+    console.log(`WebKit ${version} • ${to} • ${raw.width} × ${height} • ${data.length} bytes`)
   }
-  const raw = { width: width * plates.length, height, channels: 4 }
-  const rgba = await sharp({ create: { ...raw, background } })
-    .composite(cells)
-    .raw()
-    .toBuffer()
-  // Rounding RGB to multiples of five costs at most two steps in eight bits. Keep the
-  // full alpha of fine edges, especially spokes and foliage.
-  for (let i = 0; i < rgba.length; i += 4)
-    for (let c = i; c < i + 3; c++) rgba[c] = Math.round(rgba[c] / 5) * 5
-  const data = await sharp(rgba, { raw })
-    .png({ compressionLevel: 9, adaptiveFiltering: true })
-    .toBuffer()
-  if (data.length > 512 * 1024) throw Error(`Scenery strip exceeds 512 KiB: ${data.length} bytes`)
-  await writeFile(path, data)
-  console.log(`WebKit ${version} • ${path} • ${raw.width} × ${height} • ${data.length} bytes`)
+  await write(path, plates)
+  await write(summerPath, summer)
 })
