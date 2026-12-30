@@ -21,7 +21,18 @@ test('the build drops the notes and indentation inside shaders and nothing else'
   ]
   const kept = source.map((line) => (line.trim().startsWith('//') ? '' : line.trimStart()))
   assert.equal(tidy(source.join('\n'), '/app/src/view/leaf.ts'), kept.join('\n'))
-  assert.equal(tidy(source.join('\n'), '/app/node_modules/three/three.js'), undefined)
+  assert.equal(
+    tidy(source.join('\n'), '/app/node_modules/three/build/three.core.js'),
+    kept.join('\n'),
+  )
+  assert.equal(
+    tidy(
+      'var fog = "#ifdef FOG\\n\\tfloat a;\\n\\n\\t\\ta=1.;\\n#endif";',
+      '/app/node_modules/three/build/three.module.js',
+    ),
+    'var fog = "#ifdef FOG\\nfloat a;\\na=1.;\\n#endif";',
+  )
+  assert.equal(tidy(source.join('\n'), '/app/node_modules/other/other.js'), undefined)
 })
 
 test('the build stands in for the Zstandard decoder that KTX2Loader would bring', () => {

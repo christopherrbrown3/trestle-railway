@@ -349,6 +349,27 @@ test('every plant ships whole at each level, rooted in the ground and inside its
     assert.equal(PIECE_COST[kind] ?? 0, 0)
 })
 
+test('the coal heap has an off-centre crest and loose coal inside the yard footprint', async () => {
+  const { stone } = await kit()
+  const { half, height } = SCENERY.coalpile
+  for (const level of [stone.near, stone.far]) {
+    const { read, box } = model(level, 'coalpile1')
+    const [x, y, z] = [0, 1, 2].map((k) => read('position', k))
+    // Even at the largest seed variation, nothing projects past the placement bounds.
+    assert.ok(x.every((n) => Math.abs(n) <= half[0]))
+    assert.ok(z.every((n) => Math.abs(n) <= half[1]))
+    assert.ok(box[1].max <= height && box[1].min < 0)
+    const top = y.indexOf(box[1].max)
+    assert.ok(Math.hypot(x[top], z[top]) > 0.25, 'the crest is centred')
+    const chips = new Set<number>()
+    for (const [i, h] of y.entries()) {
+      if (h > 0.035 && h < 0.2 && Math.hypot(x[i] / half[0], z[i] / half[1]) > 0.8)
+        chips.add(Math.floor(Math.atan2(x[i], z[i]) * 4))
+    }
+    assert.ok(chips.size >= 6, 'loose chunks spread round the foot')
+  }
+})
+
 test('planted trees fit the extents the editor registers', () => {
   for (const kind of ['oak', 'maple', 'poplar', 'laurel'] as const) {
     const { half, height } = SCENERY[kind]
