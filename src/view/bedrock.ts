@@ -104,6 +104,8 @@ const SPAN = 5.8
 /** The most air a block may show under its front, and how far in from the face that is judged. */
 const DAYLIGHT = 0.3
 const INSET = 0.25
+/** How far a block that stands on soil alone comes out of the bank. */
+const LIP = 0.35
 
 type Course = {
   bed: number
@@ -458,6 +460,24 @@ export class Bedrock {
     })
   }
 
+  /** Whether lower blocks run under most of a block's front. */
+  private borne(b: Found, below: readonly Found[]) {
+    const c = cos(b.yaw),
+      s = sin(b.yaw)
+    const held = [-0.35, 0, 0.35].filter((along) => {
+      const x = b.x + c * along * b.width - s * INSET,
+        z = b.z - s * along * b.width - c * INSET
+      return below.some(
+        (o) =>
+          o.y < b.y - 0.1 &&
+          o.y + o.height >= b.y - DAYLIGHT &&
+          abs(o.x - x) < SPAN &&
+          covers(o, x, z),
+      )
+    })
+    return held.length > 1
+  }
+
   private quarry(x0: number, z0: number, size: number): Block[] {
     // Far enough past the cell to find what holds up the blocks at its edge.
     const margin = SPAN + 0.5
@@ -470,6 +490,12 @@ export class Bedrock {
       const { x, z, nx, nz, slope, low } = b.at
       // One that juts out over nothing goes back into the bank until it rests, or not at all.
       let { push } = b.at
+      // With no ledge below to carry it, a block comes out of the bank only by a lip.
+      if (push > LIP && !this.borne(b, laid)) {
+        push = LIP
+        b.x = x + nx * push
+        b.z = z + nz * push
+      }
       while (!this.rests(b, laid) && push > -0.3) {
         push -= 0.2
         b.x = x + nx * push

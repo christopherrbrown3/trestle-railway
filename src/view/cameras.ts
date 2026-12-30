@@ -334,6 +334,8 @@ export class Cameras {
     const blind = !!this.post && this.post.lost > 1.2 && this.post.age > 3
     if (!this.post || away || blind) {
       const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
+      // Broomsedge on a brow hides an engine as well as the brow does.
+      const verge = field.layout.land === 'appalachian' ? 0.9 : 0
       let best = v(),
         least = Infinity,
         bored = false
@@ -382,7 +384,7 @@ export class Cameras {
               place.y = max(place.y + 1.38, ground + 2.1) + raise
               if (ground < position.y - 5) place.y = position.y - 2.3 + raise
               const score =
-                sight.hidden(marks, place) * 12 +
+                sight.hidden(marks, place, verge) * 12 +
                 (sight.crowds(place) ? 5 : 0) +
                 turn * 0.3 +
                 n * 0.15 +
