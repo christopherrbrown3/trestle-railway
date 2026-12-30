@@ -33,7 +33,7 @@ village.setNight(0.8)
 | fence | 4 × 0.4 × 1.2 |
 | depot | 36 × 17.8 × 10.2 |
 | tipple | 14 × 12 × 18 |
-| camphouse | 7.1 × 11.6 × 7.1 |
+| camphouse, with its yard | 10.4 × 11.6 × 7.1 |
 | store | 7.8 × 14.6 × 8.3 |
 | chapel | 7.6 × 17.2 × 16.1 |
 | tank | 7.2 × 9.6 × 12 |
@@ -56,7 +56,7 @@ A company house has three roofs with their own porches, and six paints. Its seed
 | Building | Vertices, middle and far | Station equivalents (54,000 vertices each) |
 | --- | ---: | ---: |
 | Depot | 53,891 | 0.998 |
-| Company house | 9,804 to 11,790 | 0.218 for the one with a kitchen |
+| Company house and yard | 9,430 to 10,162 | 0.188 for the one with a kitchen |
 | Company store | 22,873 | 0.424 |
 | Chapel | 17,864 | 0.331 |
 

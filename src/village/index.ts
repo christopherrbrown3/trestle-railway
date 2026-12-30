@@ -76,8 +76,10 @@ export const villageFootprints = {
     depth: 12,
     height: 18,
   },
+  // Fences, a privy and a washing line stand beside the walls.
   camphouse: {
-    width: 7.1,
+    width: 10.4,
+    walls: 7.1,
     depth: 11.6,
     height: 7.1,
   },
@@ -111,7 +113,10 @@ export const villageFootprints = {
     depth: 0.5,
     height: 3.8,
   },
-} as const satisfies Record<VillageKind, { width: number; depth: number; height: number }>
+} as const satisfies Record<
+  VillageKind,
+  { width: number; walls?: number; depth: number; height: number }
+>
 
 // Retain only occupied blocks. Neighbourhoods unchanged across overlapping
 // loads share their buffers, while each village keeps its own night controls.

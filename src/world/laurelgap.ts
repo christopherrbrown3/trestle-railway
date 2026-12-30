@@ -903,8 +903,51 @@ function eased(x: number, z: number, h: number) {
   return h + share * (smin(h, bank, 3) - h)
 }
 
+/**
+ * The bank across the double track from the chapel stands in every picture of the town. Hard beds
+ * hold it up in cliffs of six to ten metres with wide shelves between them, broken by washes that drop
+ * their stone in fans at its foot. It is only ever cut back, so it hides no train that it did not
+ * hide before. The heights are where each cliff stands, measured along the dip of the beds.
+ */
+const CRAGS = { west: 106, east: 214, front: -154.5, back: -183 }
+const TIERS = [17, 28.5, 36, 45, 52.5, 61, 70]
+/** How much of a place lies on the bank, from 0 to 1. */
+const onCrags = (x: number, z: number) =>
+  smooth(CRAGS.west, CRAGS.west + 16, x) *
+  smooth(CRAGS.east, CRAGS.east - 14, x) *
+  smooth(CRAGS.front, CRAGS.front - 3, z) *
+  smooth(CRAGS.back, CRAGS.back + 6, z)
+function cragged(x: number, z: number, h: number) {
+  const share = onCrags(x, z)
+  if (!share) return h
+  const wash = smooth(
+    0.3,
+    0,
+    Math.abs(noise(x * 0.083, z * 0.083) + 0.34 * noise(x * 0.23, z * 0.23)),
+  )
+  // Buttresses stand forward between bays, so no brow runs level across the whole bank.
+  const level =
+    h + 0.04 * x + 5 * noise(x / 21 + 4.7, z / 40) + 1.6 * noise(x / 7.5, z / 11 - 3.1) + 1.2 * wash
+  const i = TIERS.findIndex((top) => level < top)
+  if (i < 1) return h
+  const rise = TIERS[i] - TIERS[i - 1]
+  const t = (level - TIERS[i - 1]) / rise
+  // The west end of the bank is the gentler, so its shelves are wider and its cliffs still sheer.
+  const shelf = 0.83 - 0.12 * smooth(126, 152, x) + 0.07 * noise(x / 17 - 8.2, i * 3.7)
+  // Here and there a cliff dies out under soil and grass.
+  const bare = 0.45 + 0.55 * smooth(-0.5, -0.15, noise(x / 23 + 11 * i, i * 5.3))
+  const climb = t < shelf ? (0.13 * t) / shelf : 0.13 + (0.87 * (t - shelf)) / (1 - shelf)
+  // What a wash brought down lies in a fan against the lowest cliff.
+  const fan = 1 - 0.6 * wash * smooth(29, 24, h)
+  return h - share * (bare * fan * (t - climb) * rise + 1.6 * wash * smooth(24, 30, h))
+}
+
 /** Laurel Gap's ground before cuts and the player's sculpting. */
 export function laurelgapHeight(x: number, z: number) {
+  return cragged(x, z, plain(x, z))
+}
+/** The same with the bank across from the chapel in one plane, as its woods were laid out. */
+function plain(x: number, z: number) {
   return blasted(x, z, eased(x, z, stepped(x, z, laid(x, z))))
 }
 /** The same before the bank over the coal yard was laid back, which moves no tree elsewhere. */
@@ -1350,7 +1393,7 @@ function town(layout: Layout) {
   person('trackman', 103.6, -154.6, -0.35)
   for (const [who, u, v, turn] of [
     ['miner', 16.5, 13, -1.9],
-    ['miner', 18.1, 12.2, -1.5],
+    ['collier', 18.1, 12.2, -1.5],
     ['lady', -20.6, 8.9, 1.2],
     ['child', 27.4, 13.6, 0.4],
   ] as const) {
@@ -1588,8 +1631,8 @@ function grow(layout: Layout): Placement[] {
 
   const rng = random(2500)
   const pieces: Placement[] = []
-  const put = (kind: Kind, x: number, z: number, yaw: number, scale: number) => {
-    if (kind === 'laurel' && !fitted(kind, x, z, scale, scale)) return
+  const put = (kind: Kind, x: number, z: number, yaw: number, scale: number, seen = false) => {
+    if (kind === 'laurel' && !seen && !fitted(kind, x, z, scale, scale)) return
     pieces.push({
       id: `wood-${pieces.length}`,
       kind,
@@ -1841,8 +1884,8 @@ function grow(layout: Layout): Placement[] {
         yaw = last() * 6.28
       const back = Math.max(smooth(-78, -98, z), smooth(192, 212, x))
       if (dice > 0.68 * back || free[cell(x, z)] < 1.5 || view[cell(x, z)] < 0) continue
-      const slope = slopeAt(x, z, laurelgapHeight)
-      if (slope > 1.7 || laurelgapHeight(x, z) < 2) continue
+      const slope = slopeAt(x, z, plain)
+      if (slope > 1.7 || plain(x, z) < 2) continue
       let kin = growing[0],
         gap = Number.POSITIVE_INFINITY
       let own = gap
@@ -1875,9 +1918,44 @@ function grow(layout: Layout): Placement[] {
       }
     }
   }
-  return stands.concat(
-    benches,
-    cover,
-    pieces.map((p, i) => ({ ...p, id: `shoulder-${i}` })),
-  )
+  const shoulders = pieces.map((p, i) => ({ ...p, id: `shoulder-${i}` }))
+  pieces.length = 0
+  // The cliffs across from the chapel shed what stood on them. Laurel closes over the shelves in
+  // low thickets that hang over the brows, and great blocks lie where they came down at the foot.
+  const crags = random(2505)
+  const steepAt = (x: number, z: number) => slopeAt(x, z, laurelgapHeight)
+  const wood = stands
+    .concat(benches, cover, shoulders)
+    .filter((p) => onCrags(p.x, p.z) < 0.3 || steepAt(p.x, p.z) < 0.95)
+  for (let gz = CRAGS.back + 2; gz < CRAGS.front; gz += 1.9) {
+    for (let gx = CRAGS.west + 4; gx < CRAGS.east - 4; gx += 1.9) {
+      const x = gx + (crags() - 0.5) * 1.5,
+        z = gz + (crags() - 0.5) * 1.5,
+        dice = crags(),
+        size = crags(),
+        yaw = crags() * 6.28
+      if (onCrags(x, z) < 0.5 || free[cell(x, z)] < 0.2) continue
+      const slope = steepAt(x, z)
+      if (slope > 0.9) continue
+      const near = Math.min(...[...wood, ...pieces].map((p) => Math.hypot(p.x - x, p.z - z)))
+      // How far the ground climbs just behind, and how far it falls away in front.
+      const y = laurelgapHeight(x, z)
+      const wall = laurelgapHeight(x, z - 2.6) - y,
+        drop = y - laurelgapHeight(x, z + 2.4)
+      // What stands no higher than the bank did before it was cut back hides nothing new.
+      const room = Math.max(plain(x, z), under(x, z, 1.4)) - y
+      if (y < 25.5 && wall > 2) {
+        if (near > 3.2 && dice < 0.34) put('outcrop', x, z, yaw, 0.3 + 0.4 * size * size)
+      } else if (near > 1.4 && (drop > 0.8 || wall > 1.2)) {
+        const thick = noise(x / 11 + 1.3, z / 6 - 7.7)
+        const tall = Math.min(0.5 + 0.75 * size, room / 2.2)
+        // Where a cliff leaves the height for it, a young tree has come up out of the scrub.
+        const sapling = Math.min(0.34 + 0.2 * size, room / 15)
+        if (dice > 0.8 && near > 2.6 && sapling > 0.24)
+          put(size > 0.5 ? 'maple' : 'birch', x, z, yaw, sapling)
+        else if (thick > -0.22 && dice < 0.9 && tall > 0.3) put('laurel', x, z, yaw, tall, true)
+      }
+    }
+  }
+  return wood.concat(pieces.map((p, i) => ({ ...p, id: `crag-${i}` })))
 }

@@ -144,7 +144,10 @@ test('the miners on the lane have different silhouettes at walking distance', as
   const lane = laurelgap().pieces.filter(
     (p) => p.kind === 'traveler' && Math.hypot(p.x - 144, p.z + 74) < 2,
   )
-  assert.deepEqual(lane.map((p) => folkOf(p.seed)), ['miner', 'collier'])
+  assert.deepEqual(
+    lane.map((p) => folkOf(p.seed)),
+    ['miner', 'collier'],
+  )
   const scene = await parse()
   scene.updateMatrixWorld(true)
   for (const level of ['Full', 'Mid']) {

@@ -6,7 +6,10 @@ import type { Layout } from '../src/world/types.ts'
 import { expect, frames, test } from './fixture.ts'
 
 // The Blender townspeople go through the app's own decoders, shaders and level choice.
-test('seven townspeople stand on an Appalachian board from one download', async ({ page, errors }) => {
+test('seven townspeople stand on an Appalachian board from one download', async ({
+  page,
+  errors,
+}) => {
   test.setTimeout(150_000)
   let downloads = 0
   const complaints: string[] = []

@@ -19,6 +19,7 @@ import {
   trainPoses,
 } from '../src/rail/index.ts'
 import { planting } from '../src/view/planting.ts'
+import { villageFootprints } from '../src/village/index.ts'
 import { Field } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import type { Layout } from '../src/world/types.ts'
@@ -381,7 +382,8 @@ test('no house stands in a pit or on a perch, and no building is sunk into the g
   assert.equal(buildings.length, layout.pieces.filter((p) => p.kind === 'camphouse').length + 4)
   for (const p of buildings) {
     // A ring 6 m out from the walls, every metre or so.
-    const [w, d] = SCENERY[p.kind].half
+    const [half, d] = SCENERY[p.kind].half
+    const w = p.kind === 'camphouse' ? villageFootprints.camphouse.walls / 2 : half
     const c = Math.cos(p.yaw),
       s = Math.sin(p.yaw)
     const pad = field.at(p.x, p.z)
