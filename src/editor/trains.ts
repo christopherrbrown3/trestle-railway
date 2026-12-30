@@ -11,6 +11,7 @@ import {
   type Vehicle,
 } from '../rail/index.ts'
 import type { Layout } from '../world/types.ts'
+import { metres } from '../world/units.ts'
 
 export const STARTER: Vehicle[] = ['electric', 'coach', 'coach']
 const COLORS = ['#b72724', '#1f5a4a', '#2c4a7a', '#7a4a1f', '#5a2c6e']
@@ -104,7 +105,7 @@ function settle(graph: RailGraph, train: Train, others: readonly Train[], dirs: 
   }
   train.cursor = wanted
   throw new RangeError(
-    `There is no room for ${trainLength(train.vehicles)} m of train here. Try a longer stretch of track.`,
+    `There is no room for ${metres(trainLength(train.vehicles))} of train here. Try a longer stretch of track.`,
   )
 }
 
