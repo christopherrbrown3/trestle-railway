@@ -285,16 +285,18 @@ export class Sight {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
     const home = this.boom(chase, 0, 1)
     const { tangent } = chase
+    // Only a cut through ledges leaves so few places that it matters which of them is taken.
+    const cuts = this.crags ? 1 : 0
     const endOn = (arm: { u: number; v: number }) => abs(arm.u * tangent.x + arm.v * tangent.z)
     let cost =
       // End on, an engine is a nose before a dark boiler. Its side shows in a three-quarter view.
       // A player who looks along the train keeps that view.
-      max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 9 +
+      cuts * max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 9 +
       min(abs(arm.swing), 2) * 0.45 +
       arm.lift * 0.9 +
       (1 - arm.reach) * 1.6 +
       // From so near, the ends of the engine are out of the picture.
-      max(0, 0.7 - arm.reach) * 6 +
+      cuts * max(0, 0.7 - arm.reach) * 6 +
       (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
     // No look along the arm can make up for a move that already costs more than the best. The
     // land comes first, for it is the quickest to ask, and the sight lines last.
@@ -303,7 +305,7 @@ export class Sight {
     const most = max(CLIMB, tilt)
     const angle = max(tilt, min(max(tilt + arm.lift, required), CLIMB))
     // From steeply above, the side of the train is all roof.
-    cost += max(0, angle - max(STEEP, tilt)) * 3 + max(0, required - most) * 14
+    cost += cuts * max(0, angle - max(STEEP, tilt)) * 3 + max(0, required - most) * 14
     if (cost >= beat) return cost
     const shy = this.shyness(chase, u, v, angle, length)
     cost += (1 - shy) * 1.6
@@ -315,7 +317,7 @@ export class Sight {
     if (cost >= beat) return cost
     // A wall halfway round would press the lens up against the boiler on the way.
     const way = arm.swing - this.arm.swing
-    if (this.last && abs(way) > 0.6) {
+    if (cuts && this.last && abs(way) > 0.6) {
       const half = this.boom(chase, arm.swing - way / 2, (arm.reach + this.arm.reach) / 2)
       const steep = this.required(chase, half.u, half.v, half.length) - max(CLIMB, half.tilt)
       // A long way round takes the lens over the roof, with the wheels out of sight.
