@@ -43,6 +43,51 @@ const engine = (page: Page) =>
     }
   })
 
+/**
+ * How far the lamp in the ashpan changes any pixel of the view from the cab, out of 255, and how
+ * far a second drawing of the same view does.
+ */
+const firelight = (page: Page) =>
+  page.evaluate(() => {
+    const game = window.trestle.game as unknown as Night & {
+      closed: boolean
+      setQuality(quality: string): void
+      draw(dt: number): void
+      scene: unknown
+      camera: unknown
+      rig: { focus: number; blur: number; inCab: boolean }
+      film: {
+        lamps?: { cars: unknown[] }
+        draw(scene: unknown, camera: unknown, focus: number, blur: number): void
+      }
+    }
+    const { film, rig } = game
+    game.closed = true
+    game.setQuality('fine')
+    game.draw(0)
+    const halo = game.table.fleet[0].cars[0].body.getObjectByName('AshpanGlow') as Object3D
+    // Its halo is not under test here, only the light it throws.
+    halo.layers.disableAll()
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement
+    const gl = canvas.getContext('webgl2') as WebGL2RenderingContext
+    const take = (lit: boolean) => {
+      halo.visible = lit
+      film.draw(game.scene, game.camera, rig.focus, rig.blur)
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      return pixels
+    }
+    const most = (a: Uint8Array, b: Uint8Array) =>
+      a.reduce((worst, tone, i) => Math.max(worst, Math.abs(tone - b[i])), 0)
+    const dark = take(false)
+    return {
+      inCab: rig.inCab,
+      lamps: film.lamps?.cars.length ?? 0,
+      again: most(dark, take(false)),
+      lit: most(dark, take(true)),
+    }
+  })
+
 test('the Northern runs at night with its fire, smoke and whistle, and no console errors', async ({
   page,
   errors,
@@ -51,7 +96,12 @@ test('the Northern runs at night with its fire, smoke and whistle, and no consol
   page.on('console', (message) => {
     if (message.type() === 'error') console.push(message.text())
   })
-  const board: Layout = { ...emptyLayout('Night steam'), version: 2, gauge: 'standard' }
+  const board: Layout = {
+    ...emptyLayout('Night steam'),
+    version: 2,
+    gauge: 'standard',
+    land: 'appalachian',
+  }
   const loop = addRailTemplate(board, 'oval')
   const train = placeTrain(board, loop.spawn, {
     vehicles: ['northern', 'northerntender', 'daycoach'],
@@ -89,6 +139,13 @@ test('the Northern runs at night with its fire, smoke and whistle, and no consol
   await page.evaluate(() => (window.trestle.game as unknown as Night).setView('cab'))
   await frames(page, 6)
   expect((await engine(page)).needle).not.toEqual(day.needle)
+  // So near the ballast its lamp drew orange stripes across the ties. The painted pool is enough.
+  const { inCab, lamps, again, lit } = await firelight(page)
+  expect(inCab).toBe(true)
+  expect(lamps).toBe(3)
+  expect(lit, 'the lamp in the ashpan leaves the view from the cab alone').toBeLessThanOrEqual(
+    again + 2,
+  )
   expect(console).toEqual([])
   expect(errors).toEqual([])
 })
