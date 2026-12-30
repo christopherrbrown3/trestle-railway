@@ -7,6 +7,7 @@ import { Crags, type Ledges } from './crags.ts'
 import { type Plant, planting, woodlandKind } from './planting.ts'
 import type { Spans } from './spans.ts'
 import { type Rock, rocks } from './stones.ts'
+import type { Wires } from './wires.ts'
 
 /** What the woods of a table drew, if the caller has it to hand. */
 export type Growth = { plants: readonly Plant[]; stones: readonly Rock[] }
@@ -23,6 +24,8 @@ const REACHES = [1, 0.7, 0.45]
 const LOOK = 0.25
 /** A bridge brings the lens no nearer than this, in metres. That close it passes under the deck. */
 const NEAREST = 9
+/** The engine's middle, where the arm hangs, from rail top. */
+const MIDDLE = 1.85
 
 /** Where a chase arm is, relative to where the player left it. */
 export type Arm = { swing: number; lift: number; reach: number }
@@ -59,6 +62,7 @@ export class Sight {
   readonly cover: Cover
   private readonly crags?: Crags
   private readonly spans?: Spans
+  private readonly wires?: Wires
   /** Where the chase arm is now and where it is going. */
   private arm = { ...REST }
   private goal = { ...REST }
@@ -70,9 +74,10 @@ export class Sight {
   private shy = 1
   /** The lens from the train, a frame ago. */
   private last?: Vector3
-  constructor(field: Field, growth?: Growth, ledges?: Ledges, spans?: Spans) {
+  constructor(field: Field, growth?: Growth, ledges?: Ledges, spans?: Spans, wires?: Wires) {
     this.field = field
     this.spans = spans
+    this.wires = wires
     if (ledges) this.crags = new Crags(ledges)
     this.tops = field.heights.slice()
     const { pieces, land } = field.layout
@@ -210,7 +215,14 @@ export class Sight {
   private place(chase: Chase, u: number, v: number, angle: number, length: number, to: Vector3) {
     const span = length * cos(angle),
       { anchor } = chase
-    return to.set(anchor.x + u * span, anchor.y + length * sin(angle), anchor.z + v * span)
+    to.set(anchor.x + u * span, anchor.y + length * sin(angle), anchor.z + v * span)
+    // A player may still bring the lens down between the masts, or right up to the engine.
+    const share = smooth(0.08, 0.18, chase.elevation) * smooth(6.5, 8.5, length)
+    if (this.wires && share) {
+      const short = this.wires.floor(to.x, to.z, anchor.y - MIDDLE) - to.y
+      if (short > 0) to.y += short * share
+    }
+    return to
   }
 
   /** The share of an arm that keeps the lens on this side of any bridge. */
@@ -218,6 +230,19 @@ export class Sight {
     if (!this.spans || length <= NEAREST) return 1
     const lens = this.place(chase, u, v, angle, length, this.spare(chase.anchor))
     return max(NEAREST / length, this.spans.free(chase.anchor, lens))
+  }
+
+  /** How surely a bridge stands closer to the engine than the lens can come, now and shortly. */
+  private walledOff(chase: Chase, arm: Arm) {
+    if (!this.spans) return 0
+    let most = 0
+    for (const [i, there] of [chase, ...chase.ahead].entries()) {
+      const { u, v, length, tilt } = this.boom({ ...chase, ...there }, arm.swing, arm.reach)
+      const at = { ...chase, ...there }
+      const lens = this.place(at, u, v, tilt + arm.lift, length, this.spare(chase.anchor))
+      if (this.spans.free(at.anchor, lens, true) * length < NEAREST) most = max(most, i > 1 ? 0.5 : 1)
+    }
+    return most
   }
 
   private trial?: Vector3
@@ -257,10 +282,16 @@ export class Sight {
     const most = max(CLIMB, tilt)
     const angle = max(tilt, min(max(wanted, required), CLIMB))
     const shy = this.shyness(chase, u, v, angle, length)
+    // Before the lens is placed, for they share a vector.
+    const off = this.walledOff(chase, arm)
     const lens = this.place(chase, u, v, angle, length * shy, this.spare(chase.anchor))
     return (
       cost +
       (1 - shy) * 1.6 +
+      off * 6 +
+      // Over the wires a short arm would look down on the roof.
+      max(0, Math.asin(clamp((lens.y - chase.anchor.y) / (length * shy), 0, 1)) - max(angle, 0.4)) *
+        6 +
       this.hidden(chase.marks, lens) * 12 +
       (this.crowds(lens) ? 5 : 0) +
       max(0, required - most) * 14 +
@@ -313,7 +344,8 @@ export class Sight {
    * to do it unless no length of arm will do.
    */
   chase(chase: Chase, dt: number, wanted: Vector3) {
-    const now = dt === 0
+    // The first look of a ride takes the best arm at once. There is no swing to see yet.
+    const now = dt === 0 || !this.last
     this.since += dt
     this.held += dt
     if (now || this.since >= LOOK) {
