@@ -10,10 +10,27 @@ concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  # The Chromium suite runs in eight shards. Four stopped fitting the 9 minute suite limit: on
-  # run 51263886678 shard 3 passed 11 tests in 9.0 minutes, then timed out with 1 not run.
-  # layout-format.spec.ts takes 5.2 minutes of that, so six or seven shards still leave one shard
-  # over 7 minutes. From that run's timings, eight keep every shard at about 6 minutes or less.
+  # Lint, types, unit tests and the production build with its budgets, once per run. Every
+  # Chromium shard used to repeat this, about 2 minutes of each job's 12.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run verify
+  # Both browsers split their tests by the measured time of each one (scripts/e2e-shard.ts,
+  # e2e/timings.json). Playwright's own --shard splits by count, which left one Chromium shard
+  # at 520 s of the 540 s suite limit while others took under 300 s (#186). The estimate is
+  # about 280 s of tests for each of the eight shards; runners differ, and the first runs took
+  # 200 to 410 s.
   chromium:
     name: chromium (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
@@ -31,16 +48,16 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
-      - run: npm audit --audit-level=high
-      - run: npm run verify
-      # Reuse the downloaded browser between runs. The key differs from the WebKit job's,
-      # so neither job restores a cache that lacks its own browser.
+      # The smoke tests serve dist and check it was built from this commit.
+      - run: npm run build
+      # Reuse the downloaded browser between runs.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install chromium --only-shell
-      - run: npm run e2e -- --project=chromium --shard=${{ matrix.shard }}/8
+        timeout-minutes: 3
+      - run: node scripts/e2e-shard.ts ${{ matrix.shard }}/8 --project=chromium
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true
@@ -50,19 +67,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
   # Safari is the first target. Playwright's WebKit on Linux draws in software, too slowly for
-  # the whole suite in the job's time, so the smoke tests run beside the Chromium shards. Two
-  # shards stopped fitting the 9 minute suite limit: after PR #115 the shard holding the heavy
-  # levels test passed 4 tests in 8.8 minutes, at the edge of the limit, and slow runners time
-  # it out. Three shards put the heavy test beside only quick ones, near 5 minutes at most.
-  # The Laurel Gap test of 2.0.0 draws the largest board, and with it one shard of three ran past
-  # the limit again. Six pair the 12 tests and put its two beside quick ones.
+  # the whole suite in the job's time, so the smoke tests run beside the Chromium shards.
+  # The job runs in Playwright's own image, which already holds WebKit and its system packages.
+  # `playwright install --with-deps` fetched those from the Ubuntu mirror instead, which on slow
+  # days took 10 to 16 minutes and cancelled the job (#186). Keep the image's version equal to
+  # @playwright/test in package.json (test/ci-workflow.test.ts checks it).
   webkit:
     name: webkit (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    # Slow runners spend 6.5 to 9 minutes on the system dependencies and the smoke
-    # tests up to 5.4 minutes: on PR #121 two shards passed every test before the
-    # 12 minute cap cancelled them. 16 minutes leaves about 4 minutes of headroom.
-    timeout-minutes: 16
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute@sha256:b12142793c89073ba625e38174cb5b5b3229b67ab03748cba8e304acf352029b
+      # The runner's own user, so git accepts the checkout.
+      options: --user 1001
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -78,13 +95,7 @@ jobs:
       - run: npm ci
       # The smoke tests serve dist and check it was built from this commit.
       - run: npm run build
-      # Reuse the downloaded browsers between runs; the key follows the lock file.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -- --project=webkit --grep @smoke --shard=${{ matrix.shard }}/6
+      - run: node scripts/e2e-shard.ts ${{ matrix.shard }}/6 --project=webkit --grep=@smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Keep failure screenshots out of public workflow artifacts.
         if: failure() && github.event.repository.private == true
@@ -96,12 +107,13 @@ jobs:
   # The required check. It passes only when every job above passed, and it also runs, and
   # fails, when one of them failed or was cancelled.
   verify:
-    needs: [chromium, webkit]
+    needs: [checks, chromium, webkit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$CHROMIUM" = success && test "$WEBKIT" = success
+      - run: test "$CHECKS" = success && test "$CHROMIUM" = success && test "$WEBKIT" = success
         env:
+          CHECKS: ${{ needs.checks.result }}
           CHROMIUM: ${{ needs.chromium.result }}
           WEBKIT: ${{ needs.webkit.result }}
