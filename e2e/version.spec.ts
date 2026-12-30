@@ -44,11 +44,13 @@ plain(
 )
 
 test.describe('on a phone held upright', () => {
-  // A zone away from UTC, so a time shown in the device's own zone would fail here.
+  // A zone away from UTC, so a time shown in the device's own zone would fail here, and a locale
+  // that counts in the Buddhist calendar, so a date formatted for the device would too.
   test.use({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     timezoneId: 'America/New_York',
+    locale: 'th-TH',
   })
 
   test('the menu names the build and the About dialog copies the bug report details', {

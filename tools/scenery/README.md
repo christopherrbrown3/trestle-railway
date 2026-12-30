@@ -43,7 +43,7 @@ Five kits dress the ground of Appalachian land. Each is a list of named models a
 | `rock` | [rock.py](rock.py) | six closed ledges, three that run on into the next and three with a broken end, two fallen blocks, two boulders, two patches of rubble and two of cobble | 165 KiB | 220 KiB |
 | `portal` | [portal.py](portal.py) | the tunnel portal, stone by stone, with soot over the crown | 270 KiB | 420 KiB |
 | `undergrowth` | [undergrowth.py](undergrowth.py) | broomsedge, grass, plumes of goldenrod, fern, bramble, leaves, sticks and loose ballast | 124 KiB | 160 KiB |
-| `abutment` | [abutment.py](abutment.py) | a bridge abutment with stepped wing walls, two lifts to go below it and a footing for a trestle bent | 299 KiB | 330 KiB |
+| `abutment` | [abutment.py](abutment.py) | a bridge abutment with stepped wing walls, two lifts to go below it and a footing for a trestle bent | 307 KiB | 330 KiB |
 | `trestle` | [trestle.py](trestle.py) | the timbers, bolts and water barrel of a trestle, and a bumping post | 81 KiB | 90 KiB |
 
 A ledge is closed all round, and its ends are lit as if nothing stood beside them. Where a course stops, the end then shows as stone and not as a black hole.

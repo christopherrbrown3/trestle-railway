@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three'
 import { bearingAt, clearOf } from '../world/abutment.ts'
 import type { Alignment, Field } from '../world/field.ts'
-import { hypot, max, min } from '../world/math.ts'
+import { hypot, min } from '../world/math.ts'
 import { roadbed } from './engineering.ts'
 import type { Frame } from './parts.ts'
 
@@ -76,12 +76,22 @@ export class Ways {
       if (y >= p.y) continue
       const dx = x - p.x,
         dz = z - p.z
-      if (hypot(dx, dz) < 20)
+      if (dx * dx + dz * dz < 20 * 20)
         least = min(least, clearOf(dx * side.x + dz * side.z, dx * ahead.x + dz * ahead.z))
     }
-    for (const p of this.trestles)
-      if (y < p.y) least = min(least, max(0, hypot(p.x - x, p.z - z) - this.deck))
-    return least
+    if (least === 0) return 0
+    // Compare squared distances to the deck samples. Only the nearest one needs a square root.
+    const deckSquared = this.deck * this.deck
+    let distanceSquared = Infinity
+    for (const p of this.trestles) {
+      if (y >= p.y) continue
+      const dx = p.x - x,
+        dz = p.z - z
+      const squared = dx * dx + dz * dz
+      if (squared <= deckSquared) return 0
+      distanceSquared = min(distanceSquared, squared)
+    }
+    return min(least, Math.sqrt(distanceSquared) - this.deck)
   }
   /**
    * The spot on the nearest open line that ground at `x`, `y`, `z` lies beside, how far across it
