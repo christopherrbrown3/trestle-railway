@@ -28,8 +28,9 @@ jobs:
       - run: npm run verify
   # Both browsers split their tests by the measured time of each one (scripts/e2e-shard.ts,
   # e2e/timings.json). Playwright's own --shard splits by count, which left one Chromium shard
-  # at 520 s of the 540 s suite limit while others took under 300 s (#186). By the timings of
-  # December 2026 each of the eight shards takes about 280 s of tests.
+  # at 520 s of the 540 s suite limit while others took under 300 s (#186). The estimate is
+  # about 280 s of tests for each of the eight shards; runners differ, and the first runs took
+  # 200 to 410 s.
   chromium:
     name: chromium (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest

@@ -6,6 +6,10 @@
  *
  * Every job lists the same tests and splits them the same way, so each test lands in exactly one
  * shard. A test missing from e2e/timings.json still runs: it counts as DEFAULT_SECONDS.
+ *
+ * Playwright's test list splits each line at "›" and trims the parts, so a title with that sign
+ * or a space at its end selects nothing, or another test, without an error. The shard is listed
+ * again from its test list, and runs only if that selects exactly its own tests.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -67,6 +71,14 @@ function main([spec = '', ...options]: string[]) {
   console.log(
     `Shard ${current}/${total}: ${shard.tests.length} of ${tests.length} tests, about ${Math.round(shard.seconds)} s`,
   )
+  const picked = spawnSync('npx', [...command, `--test-list=${file}`, '--list', '--reporter=list'], {
+    encoding: 'utf8',
+  })
+  const lines = (list: Listed[]) => JSON.stringify(list.map((t) => t.line).sort())
+  if (picked.status !== 0 || lines(parseList(picked.stdout ?? '')) !== lines(shard.tests))
+    throw new Error(
+      `The test list does not select its ${shard.tests.length} tests. A title may not hold "›" or end in a space.\n${picked.stdout}${picked.stderr}`,
+    )
   const run = spawnSync('npx', [...command, `--test-list=${file}`], { stdio: 'inherit' })
   process.exit(run.status ?? 1)
 }
