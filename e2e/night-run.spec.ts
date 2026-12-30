@@ -22,6 +22,26 @@ type Night = {
   }
 }
 
+/** Bring in an oval with the Northern and a coach on it, their lamps lit. */
+async function nightSteam(page: Page, land?: Layout['land']) {
+  const board: Layout = { ...emptyLayout('Night steam'), version: 2, gauge: 'standard' }
+  if (land) board.land = land
+  const loop = addRailTemplate(board, 'oval')
+  const train = placeTrain(board, loop.spawn, {
+    vehicles: ['northern', 'northerntender', 'daycoach'],
+  })
+  Object.assign(train, { speed: 6, throttle: 0.7, lights: true })
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import file', exact: true }).click()
+  await (await chooser).setFiles({
+    name: 'night-steam.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(encodeLayout(board)),
+  })
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
+}
+
 /** The engine's fire, dials and emitters as they stand now. */
 const engine = (page: Page) =>
   page.evaluate(() => {
@@ -96,26 +116,7 @@ test('the Northern runs at night with its fire, smoke and whistle, and no consol
   page.on('console', (message) => {
     if (message.type() === 'error') console.push(message.text())
   })
-  const board: Layout = {
-    ...emptyLayout('Night steam'),
-    version: 2,
-    gauge: 'standard',
-    land: 'appalachian',
-  }
-  const loop = addRailTemplate(board, 'oval')
-  const train = placeTrain(board, loop.spawn, {
-    vehicles: ['northern', 'northerntender', 'daycoach'],
-  })
-  Object.assign(train, { speed: 6, throttle: 0.7, lights: true })
-  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
-  const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import file', exact: true }).click()
-  await (await chooser).setFiles({
-    name: 'night-steam.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(encodeLayout(board)),
-  })
-  await expect(page.locator('#modal')).toBeHidden({ timeout: 90_000 })
+  await nightSteam(page)
   await frames(page, 4)
   const day = await engine(page)
   expect(day.kind).toBe('northern')
@@ -139,13 +140,26 @@ test('the Northern runs at night with its fire, smoke and whistle, and no consol
   await page.evaluate(() => (window.trestle.game as unknown as Night).setView('cab'))
   await frames(page, 6)
   expect((await engine(page)).needle).not.toEqual(day.needle)
-  // So near the ballast its lamp drew orange stripes across the ties. The painted pool is enough.
+  expect(console).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('the lamp in the ashpan draws no stripes on the ballast in the view from the cab', async ({
+  page,
+  errors,
+}) => {
+  // Only the Appalachian boards lay lamplight over the picture.
+  await nightSteam(page, 'appalachian')
+  await page.evaluate(() => {
+    const game = window.trestle.game as unknown as Night
+    game.time = 1.85
+    game.setView('cab')
+  })
+  await expect.poll(async () => (await engine(page)).fire, { timeout: 60_000 }).toBeGreaterThan(2)
   const { inCab, lamps, again, lit } = await firelight(page)
   expect(inCab).toBe(true)
   expect(lamps).toBe(3)
-  expect(lit, 'the lamp in the ashpan leaves the view from the cab alone').toBeLessThanOrEqual(
-    again + 2,
-  )
-  expect(console).toEqual([])
+  // The painted pool under the engine is all the firelight there is so near the lens.
+  expect(lit, 'the lamp leaves the view alone').toBeLessThanOrEqual(again + 2)
   expect(errors).toEqual([])
 })
