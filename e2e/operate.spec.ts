@@ -196,3 +196,51 @@ test('a different layout opens running in its own light, not paused from the las
   )
   expect(errors).toEqual([])
 })
+
+test('Close-up goes along with the train, and Follow is with a train as soon as it is chosen', async ({
+  page,
+  errors,
+}) => {
+  await expect(page.locator('#loading')).toBeHidden()
+  type Spot = { x: number; y: number; z: number }
+  /** How far the driven engine is from where the lens looks, and how far it has gone. */
+  const lens = () =>
+    page.evaluate(() => {
+      const { game } = window.trestle as unknown as {
+        game: {
+          active: string
+          rig: { subject: Spot }
+          table: {
+            fleet: {
+              train: { id: string }
+              distance: number
+              cars: { body: { getWorldPosition(to: unknown): Spot } }[]
+            }[]
+          }
+          camera: { position: { clone(): unknown } }
+        }
+      }
+      const stock = game.table.fleet.find(({ train }) => train.id === game.active)
+      if (!stock) throw new Error('No train')
+      const engine = stock.cars[0].body.getWorldPosition(game.camera.position.clone())
+      const { subject } = game.rig
+      const off = Math.hypot(engine.x - subject.x, engine.y - subject.y, engine.z - subject.z)
+      return { off, gone: stock.distance }
+    })
+  await page.getByRole('button', { name: 'Camera', exact: true }).click()
+  await page.locator('#popover [data-action="view-4"]').click()
+  const { gone } = await lens()
+  await expect
+    .poll(async () => Math.abs((await lens()).gone - gone), { timeout: 60_000 })
+    .toBeGreaterThan(15)
+  expect((await lens()).off).toBeLessThan(8)
+
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  await page.locator('#modal [data-choice=builtin][data-id=wintertal]').click()
+  await expect(page.locator('#world')).toHaveText('Wintertal', { timeout: 120_000 })
+  await page.getByRole('button', { name: /Trains and switches/ }).click()
+  await page.locator('#popover [data-action="train-1"]').click()
+  await frames(page, 1)
+  expect((await lens()).off).toBeLessThan(20)
+  expect(errors).toEqual([])
+})
