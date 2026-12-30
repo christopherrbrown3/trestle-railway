@@ -20,8 +20,16 @@ export const CLIMB = 0.79
 const SWINGS = [0, -0.35, 0.35, -0.75, 0.75, -1.25, 1.25]
 const LIFTS = [0, 0.22, 0.4]
 const REACHES = [1, 0.7, 0.45]
+/** The share of an arm that may run along the train, 45 degrees off its nose, before it costs. */
+const QUARTER = 0.71
+/** From this tilt up, in radians, a look down on the train costs more. */
+const STEEP = 0.6
 /** Seconds between looks round for a better place. */
 const LOOK = 0.25
+/** Seconds before it looks all round again from a place that was the best to be had. */
+const AGAIN = 1.5
+/** How much better another place has to be before the lens moves there. */
+const MOVE = 0.8
 /** A bridge brings the lens no nearer than this, in metres. That close it passes under the deck. */
 const NEAREST = 9
 /** The engine's middle, where the arm hangs, from rail top. */
@@ -68,6 +76,11 @@ export class Sight {
   private goal = { ...REST }
   private since = 0
   private held = 0
+  /** Seconds since the last look all round, and the score of the best place it found. */
+  private sought = 0
+  private found = 0
+  /** A look all round under way, and the best place it has come by. */
+  private hunt?: { swings: number[]; next: number; best: Arm; least: number }
   private slope = 0
   private pull = 1
   /** The share of the arm that keeps the lens on the train's side of a bridge. */
@@ -269,62 +282,92 @@ export class Sight {
   private score(chase: Chase, arm: Arm, beat = Infinity) {
     const { u, v, length, tilt } = this.boom(chase, arm.swing, arm.reach)
     const home = this.boom(chase, 0, 1)
-    const cost =
+    const { tangent } = chase
+    const endOn = (arm: { u: number; v: number }) => abs(arm.u * tangent.x + arm.v * tangent.z)
+    let cost =
+      // End on, an engine is a nose before a dark boiler. Its side shows in a three-quarter view.
+      // A player who looks along the train keeps that view.
+      max(0, endOn({ u, v }) - max(QUARTER, endOn(home))) * 6 +
       min(abs(arm.swing), 2) * 0.45 +
       arm.lift * 0.9 +
       (1 - arm.reach) * 1.6 +
       (chase.shaded(u, v) && !chase.shaded(home.u, home.v) ? 0.5 : 0)
-    // No look along the arm can make up for a move that already costs more than the best.
+    // No look along the arm can make up for a move that already costs more than the best. The
+    // land comes first, for it is the quickest to ask, and the sight lines last.
     if (cost >= beat) return cost
-    const soon = this.walled(chase, arm)
-    const wanted = tilt + arm.lift
     const required = this.required(chase, u, v, length)
     const most = max(CLIMB, tilt)
-    const angle = max(tilt, min(max(wanted, required), CLIMB))
+    const angle = max(tilt, min(max(tilt + arm.lift, required), CLIMB))
+    // From steeply above, the side of the train is all roof.
+    cost += max(0, angle - max(STEEP, tilt)) * 3 + max(0, required - most) * 14
+    if (cost >= beat) return cost
     const shy = this.shyness(chase, u, v, angle, length)
+    cost += (1 - shy) * 1.6
+    if (cost >= beat) return cost
     // Before the lens is placed, for they share a vector.
-    const off = this.walledOff(chase, arm)
+    cost += this.walledOff(chase, arm) * 6
+    if (cost >= beat) return cost
+    cost += this.walled(chase, arm) * 8
+    if (cost >= beat) return cost
     const lens = this.place(chase, u, v, angle, length * shy, this.spare(chase.anchor))
     return (
       cost +
-      (1 - shy) * 1.6 +
-      off * 6 +
       // Over the wires a short arm would look down on the roof.
       max(0, Math.asin(clamp((lens.y - chase.anchor.y) / (length * shy), 0, 1)) - max(angle, 0.4)) *
         6 +
       this.hidden(chase.marks, lens) * 12 +
-      (this.crowds(lens) ? 5 : 0) +
-      max(0, required - most) * 14 +
-      soon * 8
+      (this.crowds(lens) ? 5 : 0)
     )
   }
 
-  private choose(chase: Chase, now: boolean) {
-    const rest = this.score(chase, REST)
-    if (rest < 0.05) {
-      // In the open the arm comes home, though not the moment a gap between two trees offers.
-      if (now || this.held > 1) this.goal = { ...REST }
-      return
+  /**
+   * Look for a better arm. `share` is how much of a look round to take now: all of it for the
+   * first picture of a ride, and otherwise a little each frame, so that no frame waits for it.
+   */
+  private choose(chase: Chase, now: boolean, share: number) {
+    let { hunt } = this
+    if (!hunt) {
+      if (!now && this.since < LOOK) return
+      this.since = 0
+      if (this.score(chase, REST, 0.05) < 0.05) {
+        // In the open the arm comes home, though not the moment a gap between two trees offers.
+        if (now || this.held > 1) this.goal = { ...REST }
+        return
+      }
+      // What the last look all round could not better is not worth another look so soon.
+      const enough = this.sought < AGAIN ? max(0.6, this.found + 0.15) : 0.6
+      if (!now && this.score(chase, this.goal, enough) < enough) return
+      // The last turns go right round to the other side of the train.
+      const across = PI - 2 * chase.bearing
+      const round = Math.atan2(sin(across), cos(across))
+      const swings = [...SWINGS, round, round - 0.45, round + 0.45]
+      // Only a place that is better by some way is worth the move.
+      const current = now ? Infinity : this.score(chase, this.goal)
+      hunt = this.hunt = { swings, next: 0, best: this.goal, least: current - MOVE }
     }
+    const all = hunt.swings.length * LIFTS.length * REACHES.length
+    const until = min(all, hunt.next + Math.ceil(all * share))
+    for (; hunt.next < until; hunt.next++) {
+      const n = hunt.next
+      const arm = {
+        swing: hunt.swings[Math.floor(n / (LIFTS.length * REACHES.length))],
+        lift: LIFTS[Math.floor(n / REACHES.length) % LIFTS.length],
+        reach: REACHES[n % REACHES.length],
+      }
+      const score = this.score(chase, arm, hunt.least)
+      if (score < hunt.least) {
+        hunt.least = score
+        hunt.best = arm
+      }
+    }
+    if (until < all) return
+    this.hunt = undefined
+    this.sought = 0
+    // The train has moved on since the look began, so the arm it has is asked again.
     const current = now ? Infinity : this.score(chase, this.goal)
-    if (current < 0.6) return
-    let best = REST,
-      least = rest
-    // The last turns go right round to the other side of the train.
-    const across = PI - 2 * chase.bearing
-    const round = Math.atan2(sin(across), cos(across))
-    for (const swing of [...SWINGS, round, round - 0.45, round + 0.45])
-      for (const lift of LIFTS)
-        for (const reach of REACHES) {
-          const arm = { swing, lift, reach }
-          const score = this.score(chase, arm, least)
-          if (score < least) {
-            least = score
-            best = arm
-          }
-        }
-    if (least < current - 0.8 && (now || this.held > 0.8 || current > 5)) {
-      this.goal = best
+    this.found = hunt.best === this.goal ? current : hunt.least
+    if (hunt.least < current - MOVE && (now || this.held > 0.8 || current > 5)) {
+      this.goal = { ...hunt.best }
       this.held = 0
     }
   }
@@ -333,9 +376,9 @@ export class Sight {
   rest() {
     this.arm = { ...REST }
     this.goal = { ...REST }
-    this.since = this.held = this.slope = 0
+    this.since = this.held = this.slope = this.sought = this.found = 0
     this.pull = this.shy = 1
-    this.last = undefined
+    this.last = this.hunt = undefined
   }
 
   /**
@@ -348,10 +391,8 @@ export class Sight {
     const now = dt === 0 || !this.last
     this.since += dt
     this.held += dt
-    if (now || this.since >= LOOK) {
-      this.since = 0
-      this.choose(chase, now)
-    }
+    this.sought += dt
+    this.choose(chase, now, now ? 1 : dt / LOOK)
     const { arm, goal } = this
     const ease = (from: number, to: number, rate: number, most: number) =>
       now ? to : from + clamp((to - from) * (1 - Math.exp(-dt * rate)), -most * dt, most * dt)

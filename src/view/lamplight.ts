@@ -178,7 +178,7 @@ export function carried({ kind, body, driven }: LitCar) {
           face: side.clone().multiplyScalar(s).addScaledVector(up, -0.43).normalize(),
           pitch: row.pitch,
           power: 1.9,
-          reach: 11,
+          reach: 13,
           air: 0.2,
         }),
       )
@@ -481,11 +481,13 @@ function pools() {
         // Far off the depth is too coarse for that, and everything catches the same share.
         float turned=mix(max(0.,.16-.84*dot(n,dir)),.55,smoothstep(220.,480.,far));
         // Warm light reflected from the walkway picks out the vertical webs and
-        // bracing below rail level, even where they face away from the train.
+        // bracing below rail level, even where they face away from the train. It comes off the
+        // whole length of the deck, so it fades more gently on the way down the towers.
         float upright=1.-abs(n.y);
-        if(fire) turned+=upright*.85*smoothstep(.45,1.4,-to.y);
+        float down=min(d*d,60.);
+        if(fire) turned+=upright*(.85+.04*down)*smoothstep(.45,1.4,-to.y);
         if(vAlong.w>0.) {
-          turned+=upright*3.8*smoothstep(2.25,3.,-to.y);
+          turned+=upright*(2.+.3*down)*smoothstep(2.25,3.,-to.y);
           // Each window throws its own patch, and the patches run together further out.
           turned*=mix(1.,.3+1.4*smoothstep(.2,.65,.5+.5*cos(dot(rel,row)/vAlong.w*6.2832)),exp(-.4*d));
         }
