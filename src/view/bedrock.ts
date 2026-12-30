@@ -74,6 +74,9 @@ export type Block = {
   worn: number
   dice: number
 }
+/** Where a plant roots on a block: under the lowest of its worn top. */
+export const soilOf = (b: Block) => b.y + 0.94 * b.height - 0.04
+
 /** Something that came down: a block or a patch of rubble at the foot of a face. */
 export type Fallen = {
   x: number

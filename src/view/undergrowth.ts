@@ -2,7 +2,7 @@ import { DoubleSide, MeshLambertMaterial, Quaternion, Vector3 } from 'three'
 import type { Field } from '../world/field.ts'
 import { clamp, cos, max, noise, PI, sin, smooth } from '../world/math.ts'
 import { crest, shoulder } from './ballast.ts'
-import type { Bedrock } from './bedrock.ts'
+import { type Bedrock, soilOf } from './bedrock.ts'
 import type { topography } from './landscape.ts'
 import type { Maps } from './materials.ts'
 import { type Heap, type Kit, Scatter } from './scatter.ts'
@@ -301,11 +301,11 @@ export function undergrowth(
     if (close) return
     // Soil gathers on the benches of a rock face, and something always roots in it.
     for (const block of rock.blocks(x0, z0, size)) {
-      if (block.bench < 0.45 || block.dice > 0.62) continue
+      if (block.bench < 0.45 || block.worn > 0.6 || block.dice > 0.62) continue
       const a = fract(block.dice * 91.3),
         b = fract(block.dice * 57.7),
         c = fract(block.dice * 311.1)
-      // Set roots behind the broken lip and clear of the sloping ends of the ledge.
+      // A broken end has no soil. Elsewhere set roots behind the lip and clear of the sloping ends of the ledge.
       const back = 0.34 + (block.bench - 0.45) * a,
         along = (b - 0.5) * block.width * 0.56
       const x = block.x - sin(block.yaw) * back + cos(block.yaw) * along,
@@ -313,7 +313,7 @@ export function undergrowth(
       const model =
         c < 0.34 ? fern : c < 0.72 ? tuft : c < 0.86 && block.bench > 1 ? bramble : seedhead
       const size = (model === bramble ? 0.55 : 0.7) + 0.5 * a
-      plant(heap, model, x, block.y + block.height - 0.09, z, size, 40 + 45 * b, b)
+      plant(heap, model, x, soilOf(block), z, size, 40 + 45 * b, b)
     }
   }
 

@@ -166,14 +166,15 @@ def ledge(name, width, height, depth):
     # look like a row of teeth. Carry both cuts round the sides and over the lip.
     split = r.uniform(-.55, .55)
     rake = r.uniform(-.48, .48)
-    retreat = r.uniform(.17, .42)*(1 if name in SPURS else .16)
+    broken_off = 1 if name in SPURS else .16
+    retreat = r.uniform(.17, .42)*broken_off
     for p in out:
         u, v = p.x/w, clamp(p.z/height)
         lip = 1-smooth(0, depth, p.y)
         end = smooth(.18, 1.18, s*u+.48*v)
         groove = clamp(1-abs(u-split+rake*(v-.5))/.27)**2
         p.y += depth*lip*(retreat*end+groove*(.07+.09*v))
-        p.z -= height*lip*v*v*(.19*end+.11*groove)
+        p.z -= height*lip*v*v*(.19*end*broken_off+.11*groove)
     return out, quads
 
 
