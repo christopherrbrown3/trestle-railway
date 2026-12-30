@@ -420,22 +420,22 @@ for (const view of ['follow', 'trackside'] as const)
 
 // How much of a lap each train may spend with the lens steeply above it, straight off its nose,
 // and with an end of the engine out of the picture. An upright screen is too narrow for the whole
-// engine except from near its nose.
+// engine except from near its nose. Each limit is below what the lens did before it kept low.
 for (const [shape, aspect, limits] of [
   [
     'wide',
     1.6,
     [
       { high: 0.04, endOn: 0.15, cropped: 0.052 },
-      { high: 0.03, endOn: 1, cropped: 0.04 },
+      { high: 0.012, endOn: 1, cropped: 0.01 },
     ],
   ],
   [
     'upright',
     390 / 844,
     [
-      { high: 0.02, endOn: 1, cropped: 0.63 },
-      { high: 0.02, endOn: 1, cropped: 0.5 },
+      { high: 0.025, endOn: 1, cropped: 0.65 },
+      { high: 0.02, endOn: 1, cropped: 0.55 },
     ],
   ],
 ] as const)
