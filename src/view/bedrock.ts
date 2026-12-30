@@ -1,6 +1,6 @@
 import { type Material, Quaternion, Vector3 } from 'three'
 import type { Field } from '../world/field.ts'
-import { abs, clamp, cos, hypot, max, min, mix, noise, PI, sin } from '../world/math.ts'
+import { abs, clamp, cos, hypot, max, min, mix, noise, PI, sin, smooth } from '../world/math.ts'
 import { type Bed, strata } from './landscape.ts'
 import { boulderOf, type Riverbed } from './riverbed.ts'
 import { type Heap, type Kit, Scatter } from './scatter.ts'
@@ -30,6 +30,13 @@ function swell(x: number, y: number, z: number, k: number) {
   )
 }
 const wave = (x: number, y: number, z: number) => swell(x + 7.3, y + 7.3, z + 7.3, 0.37) - 0.5
+
+/** A wash runs down several beds at a time. The same hollow collects the fallen shale below. */
+function wash(x: number, z: number) {
+  const channel = noise(x * 0.083, z * 0.083) + 0.34 * noise(x * 0.23, z * 0.23)
+  return smooth(0.26, 0, abs(channel))
+}
+
 /** Band height: the beds lie level in it, while in the world they dip and undulate a little. */
 export function band(x: number, y: number, z: number) {
   return y + 0.04 * x + (swell(x, y, z, 0.031) - 0.5) * 0.9 + wave(x, y, z) * 0.14
@@ -66,7 +73,15 @@ export type Block = {
   dice: number
 }
 /** Something that came down: a block or a patch of rubble at the foot of a face. */
-export type Fallen = { x: number; y: number; z: number; yaw: number; size: number; dice: number }
+export type Fallen = {
+  x: number
+  y: number
+  z: number
+  yaw: number
+  size: number
+  dice: number
+  fall?: { x: number; z: number }
+}
 
 /** A face at least this steep, rise over run, is bare rock. */
 export const STEEP = 1.05
@@ -79,8 +94,8 @@ const ABUTMENT = 0.35
 /** Places along a block where that is measured, and the least of a block worth laying there. */
 const PLACES = 8
 const STUB = 0.9
-/** A block lies no wider than this, so a cell finds all of its own by looking this far past its edge. */
-const SPAN = 4
+/** Maximum joint spacing and how far a cell must look past its edge for support. */
+const SPAN = 5.8
 /** The most air a block may show under its front, and how far in from the face that is judged. */
 const DAYLIGHT = 0.3
 const INSET = 0.25
@@ -105,7 +120,7 @@ export class Bedrock {
   private readonly beds: Bed[]
   private readonly ways: Ways
   /** How far each bed lies above the foot of its riser, and where its joints run. */
-  private readonly lie: { rise: number; spacing: number; phase: number }[] = []
+  private readonly lie: { rise: number; spacing: number; phase: number; foot: number }[] = []
   constructor(field: Field, ways: Ways) {
     this.field = field
     this.ways = ways
@@ -120,15 +135,17 @@ export class Bedrock {
         tall = 1.3 + 1.9 * roll(k, 3)[0]
         riser = k
       }
-      // Most joints cut straight through a whole riser. A few beds broke to a rhythm of their
-      // own. Without the first a face looks like brickwork, without the second like columns.
+      // Hard beds hold together in broad, bare faces. Thin beds break up along closer joints.
+      // Some joints cut straight through a whole riser.
       const [own, spread, start] = roll(k, 5)
       const [, wide, from] = roll(riser, 7)
-      const alone = own > 0.68
+      const alone = k > riser + 1 && own > 0.56
+      const hard = smooth(0.4, 1.6, bed.top - bed.bottom)
       this.lie.push({
         rise: bed.bottom - foot,
-        spacing: alone ? 1.5 + 2 * spread : 2 + 1.9 * wide,
-        phase: (alone ? start : from + 0.05 * (start - 0.5)) * 5,
+        foot: riser,
+        spacing: alone ? 1.4 + 2.1 * spread + 2.3 * hard : 2 + 3.8 * wide,
+        phase: (alone ? start : from) * 5,
       })
     }
   }
@@ -275,7 +292,9 @@ export class Bedrock {
     const { field, beds } = this
     const blocks: Found[] = []
     // Never into the way of a train, whatever runs there.
-    const clear = field.profile.clear + 0.6
+    // Keep a full ledge's depth between the swept path of a train and a rock lip.
+    // With a lower line around the bend even a short shelf can screen its wheels.
+    const clear = field.profile.clear + PROUD
     const taken = (x: number, z: number) =>
       field.at(x, z, field.site) > PLOT || field.at(x, z, field.lane) > 0.1
     for (const course of this.courses(x0, z0, x1, z1)) {
@@ -285,21 +304,32 @@ export class Bedrock {
       const y = course.y / length,
         slope = course.slope / length
       const bed = beds[k]
-      const { spacing } = this.lie[k]
+      const { spacing, foot } = this.lie[k]
       // A block is there whole or not at all, or the last row of a face would look like teeth.
       if (length < spacing * 0.4 || course.bare < length / 2) continue
       const long = hypot(course.nx, course.nz) || 1
       const nx = course.nx / long,
         nz = course.nz / long
       const [dice, other, third] = roll(n + course.face * 17.3, k * 5.1)
-      // The odd block has fallen out and lies at the foot of the face.
-      if (dice < 0.05) continue
-      // Hard beds stand out as ledges over the softer ones, more in some places than in others.
-      let push = clamp(this.stand(k, x, z, slope) + 0.22 * (other - 0.5), 0.02, PROUD + 0.3)
-      const height = bed.top - bed.bottom
+      // At the base of a riser some joints run through both beds. Leave the two as one
+      // unbroken face there. The shader still follows the buried parting across its front.
+      const joined =
+        k <= foot + 1 && this.lie[foot + 1]?.foot === foot && roll(n, foot + 0.73)[0] < 0.78
+      if (joined && k !== foot) continue
+      const last = joined ? k + 1 : k
+      const height = beds[last].top - bed.bottom
+      // Whole runs of weak stone have slumped away, exposing the continuous rock behind them.
+      // At the sides of a gully the surviving beds recede gradually into the bank.
+      const wear = wash(x, z)
+      const soft = 1 - smooth(0.4, 1.6, height)
+      if (dice < 0.04 + wear * (0.54 + 0.55 * soft)) continue
+      // Slumped caps retreat in tongues, cutting diagonally across the run of the beds.
+      const slump = smooth(-0.36, 0.42, noise(x * 0.11 + y * 0.08, z * 0.11 - y * 0.06))
+      const relief = (1 - wear) * (1 - 0.54 * soft) * (1 - 0.82 * slump)
+      let push = clamp(this.stand(k, x, z, slope) * relief + 0.44 * (other - 0.5), 0.02, PROUD)
       // The wall is walked slantwise where it runs across the joints. Some joints have opened,
       // others are shut tight and the ledge runs on.
-      let width = min(length * 1.08, spacing / max(abs(nx), abs(nz))) * (third > 0.45 ? 1.09 : 0.985)
+      let width = min(SPAN, length * (1.02 + 0.17 * third), (spacing * 1.16) / max(abs(nx), abs(nz)))
       for (const along of [-0.5, 0, 0.5]) {
         const px = x + nz * along * width,
           pz = z - nx * along * width
@@ -309,6 +339,7 @@ export class Bedrock {
       }
       if (push < 0) continue
       const depth = push + height / slope + 0.5
+      if (depth > SPAN) continue
       // An abutment or a trestle stands in a notch of its own, and the ledges are cut to fit it.
       const room = this.room(x, y, z, nx, nz, width, push, depth)
       if (room) {
@@ -319,9 +350,17 @@ export class Bedrock {
         z -= nx * shift
         width *= to - from
       }
-      // Where the hill eases off above the face, the last block lies down into the soil.
-      const behind = field.at(x - nx * (depth - push), z - nz * (depth - push))
-      const low = max(0, y + height - behind - 0.06)
+      // Where a cut rolls over into a shelf, bury the last lip in the soil. Even a narrow
+      // upstand on the brow can cut across the wheels of the train on the lower shelf.
+      const bx = x - nx * (depth - push),
+        bz = z - nz * (depth - push)
+      const offset = 0.32 * width
+      const behind = min(
+        field.at(bx, bz),
+        field.at(bx + nz * offset, bz - nx * offset),
+        field.at(bx - nz * offset, bz + nx * offset),
+      )
+      const low = max(0, y + height - behind + 0.28)
       if (low > height * 0.75) continue
       // Nor into a tunnel from behind.
       let free = true
@@ -330,9 +369,9 @@ export class Bedrock {
           this.ways.gap(x - nx * back, y - low, z - nz * back, y - low + height, true) >
           field.profile.clear + 1.15 + width * 0.42
       if (!free) continue
-      const next = beds[k + 1]
+      const next = beds[last + 1]
       const bench = next
-        ? push + (next.bottom - bed.bottom) / slope - this.stand(k + 1, x, z, slope)
+        ? push + (next.bottom - bed.bottom) / slope - this.stand(last + 1, x, z, slope)
         : 0
       blocks.push({
         at: { x, z, nx, nz, push, slope, low },
@@ -342,7 +381,7 @@ export class Bedrock {
         z: z + nz * push,
         yaw: Math.atan2(nx, nz) + (other - 0.5) * 0.06,
         width,
-        height: height * (1 + 0.03 * other),
+        height: height + min(0.04, 0.03 * height) * other,
         depth,
         dice,
       })
@@ -405,7 +444,7 @@ export class Bedrock {
 
   private quarry(x0: number, z0: number, size: number): Block[] {
     // Far enough past the cell to find what holds up the blocks at its edge.
-    const margin = 1.5 * SPAN
+    const margin = SPAN + 0.5
     const found = this.found(x0 - margin, z0 - margin, x0 + size + margin, z0 + size + margin)
     // From the foot of each face upward, so that what a block stands on is already settled.
     found.sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z)
@@ -456,18 +495,21 @@ export class Bedrock {
             break
           }
         if (!gap) continue
-        const chance = 0.42 * (1 - gap / 5.5) * (0.5 + noise(x * 0.11, z * 0.11))
+        // A fan of scree at the mouth of the wash, with only occasional blocks between fans.
+        const chance = (1 - gap / 5.5) * (0.1 + 0.68 * wash(x, z) + 0.18 * noise(x * 0.11, z * 0.11))
         if (c > chance) continue
         const dice = fract(c * 91.7)
         const large = dice > 0.66
         const y = field.at(x, z)
-        const rail = this.ways.gap(x, y, z)
+        const rail = this.ways.gap(x, y, z, y + (large ? 1 : 0.3))
         const stone = 0.6 + 0.75 * b * b
-        if (rail < (large ? field.profile.clear + 0.7 : field.profile.ballastToe + 0.35)) continue
+        if (rail < (large ? field.profile.clear + 0.95 : field.profile.ballastToe + 0.75)) continue
         if (field.at(x, z, field.site) > 0.05 || field.at(x, z, field.lane) > 0.05) continue
         // On a slope it beds down until its downhill edge is in the soil.
         const bed = large ? min(0.5, slope * 0.45) * stone : 0
-        found.push({ x, y: y - bed, z, yaw: a * 2 * PI, size: stone, dice })
+        // A patch of smaller stones follows the slope all the way to its downhill edge.
+        const fall = large ? undefined : { x: gx * slope, z: gz * slope }
+        found.push({ x, y: y - bed, z, yaw: a * 2 * PI, size: stone, dice, fall })
       }
     return found
   }
@@ -496,7 +538,7 @@ export function rockface(rock: Bedrock, bed: Riverbed, kit: Kit, material: Mater
       let best = ledges[0],
         least = Infinity
       for (const [i, m] of ledges.entries()) {
-        const off = abs(Math.log(m.size.x / m.size.y) - shape) + 0.5 * roll(b.dice * 997, i)[0]
+        const off = abs(Math.log(m.size.x / m.size.y) - shape) + 0.95 * roll(b.dice * 997, i)[0]
         if (off < least) {
           least = off
           best = m
@@ -520,11 +562,14 @@ export function rockface(rock: Bedrock, bed: Riverbed, kit: Kit, material: Mater
       // A block has sunk into the soil by a fifth of its height and rarely lies level.
       heap.put(
         model.i,
-        at.set(f.x, f.y - (large ? 0.17 * s : 0.01), f.z),
+        at.set(f.x, f.y - (large ? 0.17 * s : 0.04), f.z),
         turn.setFromAxisAngle(up, f.yaw),
         scale.setScalar(s),
         (large ? REACH.block : REACH.rubble) * (0.7 + 0.3 * fract(f.dice * 31.7)),
         sink.set(0, large ? -1.1 * s : -0.25, 0),
+        undefined,
+        1,
+        f.fall,
       )
     }
     for (const b of bed.within(x, z, size))

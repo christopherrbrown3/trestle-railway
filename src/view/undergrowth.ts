@@ -56,8 +56,11 @@ function plants(maps: Maps, air: Air) {
         // A blade never gets thinner than about a pixel, or a meadow would sparkle.
         if(blade){
           float far=distance(cameraPosition,root+leaf);
-          float have=color.a*${WIDE.toFixed(3)}*sqrt(size2);
-          bend+=normalize(stand*across)*max(0.,.8*far/(projectionMatrix[1][1]*lines)-have);
+          float spread=max(0.,.8*far/(projectionMatrix[1][1]*lines)-color.a*${WIDE.toFixed(3)}*sqrt(size2));
+          // The far tuft can also be the fallback in a crowded foreground. Only fan
+          // out its two root vertices once the individual straws are too small to see.
+          if(color.a>.97) spread=.068*sqrt(size2)*smoothstep(2.,13.,far/projectionMatrix[1][1]);
+          bend+=normalize(stand*across)*spread;
         }
         transformed+=bend*stand/size2;
       `,
@@ -79,6 +82,12 @@ function plants(maps: Maps, air: Air) {
           '#include <color_fragment>',
           `
         #include <color_fragment>
+        // Fade every spray at the lens, leaving loose ballast alone. A fine screen of holes
+        // softens in the film's foreground blur without sorting or a transparent pass.
+        if(thin>.5 && vViewPosition.z<1.5){
+          float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+          if(grain>=smoothstep(.65,1.5,length(vViewPosition))) discard;
+        }
         // Broken stone is mottled. A plant's colour is all in its blades.
         if(thin<.5) diffuseColor.rgb*=.3+2.1*textureLod(mixedSoil,grit.xz*2.3+grit.y*vec2(1.9,-1.4),.5).r;
       `,
@@ -296,14 +305,15 @@ export function undergrowth(
       const a = fract(block.dice * 91.3),
         b = fract(block.dice * 57.7),
         c = fract(block.dice * 311.1)
-      const back = 0.22 + (block.bench - 0.35) * a,
-        along = (b - 0.5) * block.width * 0.8
+      // Set roots behind the broken lip and clear of the sloping ends of the ledge.
+      const back = 0.34 + (block.bench - 0.45) * a,
+        along = (b - 0.5) * block.width * 0.56
       const x = block.x - sin(block.yaw) * back + cos(block.yaw) * along,
         z = block.z - cos(block.yaw) * back - sin(block.yaw) * along
       const model =
         c < 0.34 ? fern : c < 0.72 ? tuft : c < 0.86 && block.bench > 1 ? bramble : seedhead
       const size = (model === bramble ? 0.55 : 0.7) + 0.5 * a
-      plant(heap, model, x, block.y + block.height - 0.03, z, size, 40 + 45 * b, b)
+      plant(heap, model, x, block.y + block.height - 0.09, z, size, 40 + 45 * b, b)
     }
   }
 

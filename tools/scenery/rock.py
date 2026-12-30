@@ -156,6 +156,19 @@ def ledge(name, width, height, depth):
                        Vector((s*.6, 0, .8)), r.uniform(.1, .22), .9))
     for edge, away, along, cut, length in flakes:
         out = [flake(p, edge, away, along, cut, length) for p in out]
+
+    # A broken spur retreats obliquely at one end. A second, steep joint takes a bite out of
+    # the face. Carry both cuts round the sides and over the lip of the closed sculpture.
+    split = r.uniform(-.55, .55)
+    rake = r.uniform(-.48, .48)
+    retreat = r.uniform(.17, .42)
+    for p in out:
+        u, v = p.x/w, clamp(p.z/height)
+        lip = 1-smooth(0, depth, p.y)
+        end = smooth(.18, 1.18, s*u+.48*v)
+        groove = clamp(1-abs(u-split+rake*(v-.5))/.27)**2
+        p.y += depth*lip*(retreat*end+groove*(.07+.09*v))
+        p.z -= height*lip*v*v*(.19*end+.11*groove)
     return out, quads
 
 

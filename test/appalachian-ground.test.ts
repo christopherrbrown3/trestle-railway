@@ -177,6 +177,23 @@ test('Appalachian ground has its own soil with litter under the drawn crowns and
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
+test('black fines follow the coal heap at its scale and disappear when it is removed', () => {
+  const { field, earth } = hollow('appalachian')
+  const duff = earth.surface.geometry.getAttribute('duff')
+  const at = (x: number) =>
+    duff.getY((field.layout.depth / 2 + 23) * field.stride + field.layout.width / 2 + x)
+  const heap = { ...field.layout.pieces[0], kind: 'coalpile' as const, x: 0, z: 23 }
+  field.layout.pieces.push(heap)
+  earth.shade(field)
+  assert.ok(at(0) > 1.8 && at(4) <= 1)
+  heap.scale = 2
+  earth.shade(field)
+  assert.ok(at(4) > 1.5)
+  field.layout.pieces.pop()
+  earth.shade(field)
+  assert.equal(at(0), 0)
+})
+
 test('Alpine and winter ground keep their own soil, lake and frost', () => {
   for (const land of ['alpine', 'winter'] as const) {
     const { earth } = hollow(land)

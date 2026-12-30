@@ -145,7 +145,7 @@ export function strata(seed: number): Bed[] {
       left = 2 + Math.floor(rng() * 6)
       tone = 0.2 + 0.6 * rng()
     }
-    const thickness = clamp(mean * (0.7 + 0.6 * rng()), 0.4, 1.6)
+    const thickness = clamp(mean + 1.1 * (rng() - 0.5), 0.4, 1.6)
     const parting = 0.1 + 0.1 * rng()
     const roll = rng()
     const shade =
@@ -453,19 +453,21 @@ function hollowGround(maps: Maps, seed: number) {
       present=(1.-bed.g)*step(.38,fract(id*31.7));
       #ifdef LAID
        // A modelled ledge has real joints, a real lip and a real shadow under it.
-       present=0.; tilt=0.; gap*=.25;
+       present=0.; tilt=0.; gap=.12;
       #endif
       joint=mix(joints.x,joints.y,side)*present;
       // Neighbouring blocks stand a little proud or back of each other and weather differently.
       vec2 blocks=floor(cells);
       block=mix(fract(sin(blocks.x*12.9898+id*78.23)*43758.55),fract(sin(blocks.y*12.9898+id*78.23)*43758.55),side);
       groove=mix(sign(fract(cells.x)-.5)*joints.x,sign(fract(cells.y)-.5)*joints.y,side)*present;
-      // Rust and dark seep stains run down from the partings, and no farther than this.
-      if(bed.a<.44){
-        float lod=clamp(log2(length(vViewPosition)*.2),1.,7.);
-        float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.55,b*.035),lod).g,textureLod(mixedSoil,vec2(p.z*.55,b*.035),lod).g,side));
-        float drip=smoothstep(.55,.82,streak)*(1.-smoothstep(.0,.25+.45*streak,bed.a*1.6));
-        sand=mix(sand,mix(${rgb(0x9a6a45, 0.8)},${rgb(0x3a3226)},smoothstep(.4,.7,broad.r)),drip*.7);
+      // Water follows the same vertical joints across successive beds. Narrow rust streaks
+      // bleed out below a parting, wider damp patches continue down several ledges.
+      if(abs(g.y)<.85){
+        float lod=clamp(log2(length(vViewPosition)*.16),1.,7.);
+        float streak=sqrt(mix(textureLod(mixedSoil,vec2(p.x*.23,b*.018),lod).g,textureLod(mixedSoil,vec2(p.z*.23,b*.018),lod).g,side));
+        float drip=smoothstep(.51,.68,streak+(scrub.g-.54)*.45)*(.38+.62*(1.-smoothstep(.0,.46,bed.a)));
+        vec3 seep=mix(vec3(1.06,.55,.29),vec3(.34,.31,.29),smoothstep(.43,.59,broad.r));
+        sand*=mix(vec3(1.),seep,drip);
       }
       // Recessed shale partings that pinch and swell and close up in places, some deep and
       // some tight, and the one coal seam that crops out by the tipple.
@@ -491,10 +493,12 @@ function hollowGround(maps: Maps, seed: number) {
        float own=inset.z;
        if(abs(vColor.b-.5)<.1)
         sand=mix(${rgb(0xb89a70)},${rgb(0x8f7a5c)},fract(own*5.3))*mix(1.,detail,.6)*(.86+.28*broad.b);
-       // No two blocks have weathered alike: some have bleached, some rusted, some gone grey.
+       // Sun and weather act on a whole face. Only a little tone belongs to each ledge.
+       vec3 faceTone=sand;
        sand*=.8+.42*fract(own*7.3);
        sand=mix(sand,vec3(dot(sand,${LUMA}))*vec3(1.02,1.,.95),.55*smoothstep(.55,.95,fract(own*3.7)));
        sand=mix(sand,sand*vec3(1.12,.86,.62),.6*smoothstep(.7,1.,fract(own*11.9)));
+       sand=mix(sand,faceTone,.68*step(.9,vColor.b));
        // Lichen and soot blacken the brows that the rain runs over.
        sand*=1.-.38*smoothstep(.5,.8,scrub.r+(grit4-1.)*.22)*(1.-.5*own);
       #endif
@@ -525,7 +529,10 @@ function hollowGround(maps: Maps, seed: number) {
     float black=smoothstep(.78,1.06,litter.y+(scrub.g-.54)*1.3+(fine.r-.56)*.9-lane*.3);
     vec3 crust=mix(${rgb(0x6c573f)},${rgb(0xa0866a)},smoothstep(.5,.63,fine.r*.5+broad.r*.5+lane*.03));
     layer=mix(layer,mix(crust,${rgb(0x352e27)},black)*(.5+.5*dot(grit,${LUMA})),dusty);
-    float low=smoothstep(.3,.6,litter.y)*smoothstep(.985,.997,g.y);
+    // Values over one mark loose fines right at a heap's foot. They cover the wet yard.
+    float fines=smoothstep(1.,1.85,litter.y+(scrub.g-.55)*.5);
+    layer=mix(layer,${rgb(0x201f20)}*(.35+.65*dot(grit,${LUMA})),fines);
+    float low=smoothstep(.3,.6,litter.y)*smoothstep(.985,.997,g.y)*(1.-fines);
     float pool=0.;
     if(low>0.){
      float hollow=sqrt(textureLod(mixedSoil,st*.031+.19,4.5).r)+(fine.r-.56)*.05;
@@ -721,7 +728,8 @@ function dust(field: Field, duff: Float32BufferAttribute) {
       const f =
         smooth(reach, reach * 0.35, hypot(dx, dz) * (1 + 0.16 * noise(dx * 0.21, dz * 0.21))) *
         (0.12 + 0.88 * smooth(yard + 3.4, yard + 1.2, field.heights[i]))
-      data[i * 2 + 1] = max(data[i * 2 + 1], f)
+      const fines = piece.kind === 'coalpile' ? smooth(3.5, 1.9, hypot(dx, dz) / piece.scale) : 0
+      data[i * 2 + 1] = max(data[i * 2 + 1], f * (1 + fines))
     })
   }
   duff.needsUpdate = true
