@@ -220,6 +220,31 @@ test('both scenery trays show the matching plate for every kind', { tag: '@smoke
   expect(errors).toEqual([])
 })
 
+test('opening Laurel Gap under an open tray brings back the autumn plates', async ({
+  page,
+  errors,
+}) => {
+  test.setTimeout(300_000)
+  await page.getByRole('button', { name: 'Layouts' }).click()
+  await page.locator('[data-choice=blank]').click()
+  await page.getByRole('button', { name: /^Scenery/ }).click()
+  await themes(page).getByRole('button', { name: 'Appalachian' }).click()
+  const oak = page.locator('.ed-shelf [data-action=ed-kind-oak]')
+  const plate = () => oak.evaluate((b) => getComputedStyle(b, '::before').backgroundImage)
+  await expect.poll(plate).toContain('/scenery-summer.png')
+
+  // Laurel Gap opens on the same theme, so only the land tells the shelf to change.
+  await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+  await page.locator('[data-choice=builtin][data-id="laurelgap"]').click()
+  await expect(page.locator('#modal')).toBeHidden({ timeout: 240_000 })
+  await expect(page.locator('#world')).toHaveText('Laurel Gap')
+  // A layout opens in Operate. The tray it left behind is drawn again on the way back to Build.
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  await expect(oak).toBeVisible()
+  await expect.poll(plate).toContain('/scenery.png')
+  expect(errors).toEqual([])
+})
+
 test('the scenery tray switches theme without changing the chosen kind', async ({ page, errors }) => {
   // A cached 1.1.2 strip has only the first seventeen plates. Keep testing the mixed shelf.
   const short = await sharp('public/scenery.png')
