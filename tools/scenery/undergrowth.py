@@ -9,6 +9,7 @@ Tuft is one plant of grass on its own.
 The vertex colours are the plant's own colours. Alpha tells the game's shader what a vertex
 belongs to: above zero it is the edge of a blade, alpha is half the blade's width in units of
 WIDE, and the normal points across the blade, so a blade can keep to a pixel in the distance.
+The broadest code (250) marks a whole distant tuft on a narrow, pointed blade.
 Zero is a leaf with an ordinary normal, and one is a stone, which neither sways nor lets light
 through.
 """
@@ -74,15 +75,13 @@ class Plant:
         tip = self.vertex(spine[-1], side, colors[len(spine)-1], 1/255)
         self.faces.append((last[0], last[1], tip))
 
-    def brush(self, root, top, width, colors):
-        """A tuft too far off to count its blades: one point at the root, wide and ragged above."""
+    def brush(self, root, top, colors):
+        """A tuft spreads out with distance. Even the coarsest level can pass close to the lens."""
         a = self.r.uniform(0, 2*pi)
         side = Vector((cos(a), sin(a), 0))
-        foot = self.vertex(root, side, colors[0], 1/255)
-        lift = Vector((0, 0, self.r.uniform(-.3, .3)*top.z))
-        pair = [self.vertex(top+side*width*s+lift*s, side*s, colors[1], clamp(width/WIDE, 2/255, 250/255))
-                for s in (-1, 1)]
-        self.faces.append((foot, pair[1], pair[0]))
+        pair = [self.vertex(root+side*.005*s, side*s, colors[0], 250/255) for s in (-1, 1)]
+        tip = self.vertex(top*self.r.uniform(.93, 1.15), side, colors[1], 1/255)
+        self.faces.append((pair[0], pair[1], tip))
 
     def leaf(self, at, along, up, length, width, color, points=2):
         """A folded leaf. More points give it lobes."""
@@ -156,35 +155,51 @@ def strewn(count, r):
 STRAW = ("c98f4e", "b97c3e", "d0a262", "a87040", "d8b47a")
 
 
+def plume(p, spine, count, spread, width):
+    """Fine sprays spiral up the last joint, tapering into the straw-coloured tip."""
+    r = p.r
+    tip = spine[-1]
+    axis = (tip-spine[-2]).normalized()
+    start = tip-axis*min((tip-spine[-2]).length, r.uniform(.105, .16))
+    turn = r.uniform(0, 2*pi)
+    for k in range(count):
+        t = (k+r.uniform(.1, .9))/count
+        turn += 2.4
+        foot = start.lerp(tip, t)
+        out = Vector((cos(turn), sin(turn), 0))*spread*(1-.65*t)
+        end = foot+(out+axis*r.uniform(.048, .085))*r.uniform(.72, 1.15)
+        p.blade([foot, end], [width*(1-.45*t)], shades("b9894b", "e2bc77", 2, r, .12, .75))
+
+
 def sedge(level):
     """A drift of broomsedge: stiff, coppery stems in clumps, with pale tufts of seed on them."""
     p = Plant("Sedge", level)
     r = p.r
-    count, n, fat = ((19, 2, 1.1), (5, 2, 2.3), (1, 1, 5.6))[level]
+    count, n, fat = ((13, 2, 1.25), (4, 2, 2.3), (1, 1, 5.6))[level]
     # The same clumps at every level, so a drift keeps its shape as it comes nearer.
     where = dice("Sedge clumps")
     for x, y in strewn(8, where):
         high = where.uniform(.62, 1.02)
         tone = where.choice(STRAW)
         lean = where.uniform(0, 2*pi)
-        for _ in range(count):
+        for i in range(count):
             a, d = r.uniform(0, 2*pi), .1*r.random()**.6
             spine = arc((x+cos(a)*d, y+sin(a)*d, -.02), a+.5*sin(lean-a), radians(r.uniform(70, 88)),
                         radians(r.uniform(6, 40)), high*r.uniform(.6, 1.06), n)
             width = r.uniform(.0036, .0058)*fat
             other = tone if r.random() < .7 else r.choice(STRAW)
             if level < 2:
+                if i < 2-level:
+                    # Give the spray a stem all the way to the root.
+                    spine = arc(spine[0], a, radians(84), radians(r.uniform(6, 21)), high, n)
+                    width = .0025*fat
+                    plume(p, spine, (7, 3)[level], .022, .0016*fat)
                 p.blade(spine, [width, width*.86], shades("6e4c26", other, n+1, r, .16, (.34, .46)[level]))
         if level == 2:
             for tall in (1, .8):
                 a = lean+r.uniform(-1.2, 1.2)
-                p.brush(Vector((x, y, -.02)), Vector((x+cos(a)*.08, y+sin(a)*.08, high*.92*tall)), .058,
+                p.brush(Vector((x, y, -.02)), Vector((x+cos(a)*.08, y+sin(a)*.08, high*.92*tall)),
                         shades("8a6234", tone, 2, r, .14, .62))
-        if level == 0:
-            for _ in range(3):
-                a = r.uniform(0, 2*pi)
-                at = Vector((x+cos(a)*.07, y+sin(a)*.07, high*r.uniform(.5, .9)))
-                p.blade([at, at+Vector((cos(a)*.03, sin(a)*.03, .1))], [.009], shades("d9b98a", "ecd9b4", 2, r, .1, .8))
     return p.finish()
 
 
@@ -212,7 +227,7 @@ def grass(level):
         else:
             for tall in (.95, .7):
                 b = a+r.uniform(-1.5, 1.5)
-                p.brush(Vector((x, y, -.02)), Vector((x+.07*cos(b), y+.07*sin(b), long_*tall)), .075, shade)
+                p.brush(Vector((x, y, -.02)), Vector((x+.07*cos(b), y+.07*sin(b), long_*tall)), shade)
     return p.finish()
 
 
@@ -231,7 +246,7 @@ def tuft(level):
 
 
 def seedhead(level):
-    """Goldenrod and aster gone to seed: brown stems, curled leaves and grey plumes."""
+    """Goldenrod gone to seed: brown stems, curled leaves and branching plumes."""
     p = Plant("Seedhead", level)
     r = p.r
     for i in range((7, 5, 4)[level]):
@@ -242,19 +257,14 @@ def seedhead(level):
         fat = (1, 1.7, 3.2)[level]
         p.blade(spine, [.0042*fat]*n, shades("4e3a22", "7a5d3a", n+1, r))
         if level < 2:
-            for k in range((9, 3)[level]):
-                t = r.uniform(.15, .8)
-                q = spine[0].lerp(spine[-1], t)
+            for k in range((8, 3)[level]):
+                t = r.uniform(.15, .8)*n
+                q = spine[int(t)].lerp(spine[int(t)+1], t-int(t))
                 b = r.uniform(0, 2*pi)
                 way = Vector((cos(b), sin(b), r.uniform(-.7, .3)))
                 p.leaf(q, way, Vector((0, 0, 1)), r.uniform(.05, .1)*(1, 1.7)[level], .018*(1, 1.9)[level],
                        mixed("5a4a26", "8a7440", r.random()))
-        top = spine[-1]
-        for k in range((7, 4, 2)[level]):
-            b = r.uniform(0, 2*pi)
-            down = top-Vector((0, 0, .15*r.random()))
-            tip = down+Vector((cos(b)*.09, sin(b)*.09, r.uniform(.02, .09)))*(1, 1.2, 1.5)[level]
-            p.blade([down, tip], [.011*(1, 1.6, 2.7)[level]], shades("a08a62", "cdbd98", 2, r))
+        plume(p, spine, (14, 5, 2)[level], .053, .0023*fat)
     return p.finish()
 
 

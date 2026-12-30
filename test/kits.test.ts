@@ -155,3 +155,33 @@ test('the colours of a plant say whether a vertex is a blade, a leaf or a stone'
   const mixed = kinds('Bramble')
   assert.ok(mixed.blade > 0 && mixed.leaf > 0 && !mixed.stone)
 })
+
+test('close broomsedge and goldenrod carry sprays of fine straw on their stems', async () => {
+  const { models, index, position, color } = await kitOf('undergrowth')
+  for (const name of ['Sedge', 'Seedhead']) {
+    const plant = models.find((m) => m.name === name)
+    assert.ok(plant)
+    const { start, count } = plant.levels[0]
+    // Alpha encodes the half-width in units of 30 mm. Exclude the pointed tip of each blade.
+    const edges = new Set(index.subarray(start, start + count))
+    const fine = [...edges].filter((v) => {
+      const width = (60 * color[4 * v + 3]) / 255
+      return position[3 * v + 1] > 0.35 && width > 0.3 && width < 5
+    })
+    assert.ok(fine.length > 100, `${name} has only ${fine.length} fine plume edges`)
+  }
+})
+
+test('distant grass used as a close fallback fans out at the root and ends in points', async () => {
+  const { models, index, position, color } = await kitOf('undergrowth')
+  for (const name of ['Sedge', 'Grass']) {
+    const patch = models.find((m) => m.name === name)
+    assert.ok(patch)
+    const { start, count } = patch.levels[2]
+    for (let i = start; i < start + count; i += 3) {
+      const roots = [...index.subarray(i, i + 3)].filter((v) => color[4 * v + 3] === 250)
+      assert.equal(roots.length, 2)
+      assert.ok(roots.every((v) => position[3 * v + 1] < 0))
+    }
+  }
+})

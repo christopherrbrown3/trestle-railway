@@ -623,6 +623,46 @@ for (const view of ['follow', 'trackside'] as const)
     }
   })
 
+test('a lineside post for the coal train looks over the grass on a bank and stands clear of every line', () => {
+  const layout = laurelgap()
+  const graph = new RailGraph(layout.network)
+  const field = new Field(layout, graph)
+  const ways = new Ways(field, graph)
+  const { rock } = quarried(layout, field, graph)
+  const train = structuredClone(layout.trains[1])
+  train.throttle = 0.5
+  const rig = new Cameras()
+  rig.camera.aspect = 1.6
+  rig.ledges = rock
+  rig.reset(field, true)
+  let seen = 0,
+    lost = 0,
+    far = 0
+  for (let i = 0; far < 2000 && i < 30000; i++) {
+    // A fresh post every four seconds.
+    if (i % 120 === 0) rig.set('trackside', field, true)
+    if (i) stepTrains(graph, [train], 1 / 30)
+    far += Math.abs(train.speed) / 30
+    const pose = trainPoses(graph, train)[0]
+    rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: asV(pose.position) })
+    if (rig.inCab || i % 6 || graph.span(train.cursor.track).track.structure === 'tunnel') continue
+    seen++
+    const engine = asV(pose.position).addScaledVector(Y, 1.8)
+    const spot = engine.clone()
+    const lens = rig.camera.position
+    assert.ok(ways.gap(lens.x, lens.y, lens.z) > 4, `a train would run through ${lens.toArray()}`)
+    const length = engine.distanceTo(lens)
+    for (let d = 3.5; d < length - 0.5; d += 0.5) {
+      spot.lerpVectors(engine, lens, d / length)
+      if (field.at(spot.x, spot.z) + 0.7 < spot.y) continue
+      lost++
+      break
+    }
+  }
+  assert.ok(seen > 1000, `only ${seen} looks`)
+  assert.ok(lost / seen < 0.01, `grass and soil hide ${lost} of ${seen}`)
+})
+
 test('Follow keeps the diesel in sight from its roof down to the rail', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)

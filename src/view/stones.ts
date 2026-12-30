@@ -33,7 +33,7 @@ export type Rock = {
   scale: [number, number, number]
   /**
    * The ground round it: metres up for a metre along x and z, how far it lies above the foot,
-   * and how high leaves and soil lie against the stone. They do not stay on a steep bank.
+   * and how high the ground cover lies against the stone. Negative means coal fines, positive soil.
    */
   bank: [number, number, number, number]
 }
@@ -61,16 +61,17 @@ export function rocks(field: Field, pieces: readonly Placement[]): Rock[] {
     const slope = hypot(gx, gz)
     const ground = surfaceY(field, piece)
     if (piece.kind === 'coalpile') {
-      const size = scale * (0.94 + 0.08 * rng())
-      const tall = scale * (0.85 + 0.15 * rng())
+      const size = scale * (0.92 + 0.08 * rng())
+      const tall = scale * (0.74 + 0.26 * rng())
       found.push({
         model: 'coalpile1',
         x,
         y: ground,
         z,
-        yaw: piece.yaw,
+        // Tip the next load from either end of the same yard footprint.
+        yaw: piece.yaw + (rng() < 0.5 ? Math.PI : 0),
         scale: [size, tall, size],
-        bank: [gx, gz, 0, 0.1 * tall],
+        bank: [gx, gz, 0, -0.15 * tall],
       })
       continue
     }
@@ -158,11 +159,12 @@ function rockface(sheet: Sheet, grain: Grain) {
        vec2 fromX = vSpot.zy * vec2(.19, .3), fromY = vSpot.xz * .23, fromZ = vSpot.xy * vec2(.19, .3);
        float fine = dot(texture2D(grain, fromX).rgb * side.x + texture2D(grain, fromY).rgb * side.y
          + texture2D(grain, fromZ).rgb * side.z, vec3(.2126, .7152, .0722)) / .073;
-       float drift = 1. - smoothstep(.1, 1., vBank.x / vBank.y + (rock.r - .6) * 1.1 + (fine - .9) * .5);
+       float drift = 1. - smoothstep(.1, 1., vBank.x / abs(vBank.y) + (rock.r - .6) * 1.1 + (fine - .9) * .5);
+       vec3 dust = vBank.y < 0. ? vec3(.012, .012, .014) : vec3(.15, .083, .037);
        // Iron stains the sandstone of these hills. Coal is too dark to show it.
        vec3 stain = mix(vec3(1.), vec3(.88, .74, .6), smoothstep(.2, .45, rock.r));
        diffuseColor.rgb = mix(rock.rgb * rock.rgb * stain * mix(.45, 1.55, saturate(fine * .5)),
-         vec3(.15, .083, .037) * (.35 + .65 * fine), drift * .85);
+         dust * (.35 + .65 * fine), drift * .85);
        // The river keeps the foot of a stone dark and a little glossy, up to a ragged line.
        float wet = 1. - smoothstep(.12, .45, vLevel + (rock.r - .6) * .4 + (fine - .9) * .12);
        diffuseColor.rgb *= 1. - .55 * wet;

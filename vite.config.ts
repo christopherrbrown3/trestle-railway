@@ -77,7 +77,8 @@ function withoutZstd(): Plugin {
 
 /**
  * A shader is a string, so the minifier leaves the notes and the indentation inside it in the
- * download: about 6 KiB of gzipped script. They go before the build sees them.
+ * download: about 6 KiB of gzipped script, and another in three's own shaders. They go before
+ * the build sees them.
  */
 function withoutNotes(): Plugin {
   return {
@@ -85,7 +86,11 @@ function withoutNotes(): Plugin {
     apply: 'build',
     enforce: 'pre',
     transform(code, id) {
-      if (/[\\/]src[\\/][^?]*\.ts$/.test(id)) return code.replace(/^[ \t]*(\/\/.*$)?/gm, '')
+      const tidy = code.replace(/^[ \t]*(\/\/.*$)?/gm, '')
+      // The renderer's own shaders are strings on one line, with their breaks and tabs escaped.
+      if (/three[\\/]build[\\/]three\.module\.js$/.test(id))
+        return tidy.replace(/\\n(?:\\[nt])+/g, '\\n')
+      if (/[\\/]src[\\/][^?]*\.ts$|node_modules[\\/]three[\\/][^?]*\.js$/.test(id)) return tidy
     },
   }
 }
