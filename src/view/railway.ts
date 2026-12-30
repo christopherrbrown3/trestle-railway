@@ -23,7 +23,7 @@ import { AudioDesk, voiceOf } from '../sound.ts'
 import { loadVehicle, type VehicleModel } from '../stock/index.ts'
 import { allowance, LevelPicker, phoneLike } from '../stock/levels.ts'
 import { gltf, useRenderer } from '../stock/loader.ts'
-import { createVillage, type VillageKind, villageFootprints } from '../village/index.ts'
+import { createVillage, type VillageKind, villageFootprints, yardFits } from '../village/index.ts'
 import { Field, plantValley, surfaceY, type Trial } from '../world/field.ts'
 import { clamp, max, mix, smooth } from '../world/math.ts'
 import type { Layout } from '../world/types.ts'
@@ -168,6 +168,7 @@ class Table {
         ...p,
         kind: p.kind as VillageKind,
         y: surfaceY(this.field, p),
+        ...(p.kind === 'camphouse' && !yardFits(this.field, p) && { bare: true as const }),
       }))
     const appalachian = layout.land === 'appalachian'
     this.addresses = JSON.stringify([winter, appalachian, buildings])
