@@ -136,7 +136,7 @@ test('a board filled under the lighter weights of earlier models still opens, sa
   for (const [kind, most, now] of [
     ['depot', 82, 80],
     ['store', 230, 188],
-    ['camphouse', 389, 366],
+    ['camphouse', 389, 425],
     ['chapel', 174, 241],
   ] as const) {
     const full = place({ ...board(), version: 2, land: 'appalachian' }, kind, most)

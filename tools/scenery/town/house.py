@@ -9,9 +9,10 @@ from math import cos, hypot, pi, sin
 from mathutils import Vector
 
 from frame import LAP, cased, clapboards, tin, underside, weather
-from joinery import O, SIDES, X, Y, Z, beam, bench, block, bolt, lathe, lod, slab, tube
+from joinery import O, SIDES, X, Y, Z, beam, bench, block, board, bolt, corner, lathe, lod, slab, tube
 from shell import GLOW, ashlar, bent, cover, panelled, place, roll, seen, shade_lamp
 from trims import COURSE
+from yard import yards
 
 SEED = 1912
 PIVOT = "House"
@@ -32,6 +33,21 @@ TOP,FRONT = HEAD-.27,2.84       # its roof, at the wall and at the eave
 DUST = .10
 
 WINDOWS = {"front":(-1.93,1.93),"side":(-1.45,1.45)}
+
+
+def lining(poly, spot, drop=0):
+    """Keep the undersides closed. From the next street a dark soffit needs only one face."""
+    if lod.full:
+        if drop:
+            underside(poly,spot,drop)
+        else:
+            cover(poly,"plank",spot,step=9)
+        return
+    rect,_ = board("plank")
+    order = (3,2,1,0) if drop else (0,1,2,3)
+    uv = [corner(rect,u,v) for u,v in ((0,0),(1,0),(1,1),(0,1))]
+    with bench.shaded(.62 if drop else 1):
+        bench.surface([spot(u,v)-Y*drop for u,v in poly],[order],[tuple(uv[i] for i in order)])
 
 
 def wall_front():
@@ -132,7 +148,7 @@ def porch_roof():
     poly = [(-w/2,0),(w/2,0),(w/2,long_),(-w/2,long_)]
     with bench.shaded(.80,.70,.62):
         tin(poly,spot)
-    underside(poly,spot,.045)
+    lining(poly,spot,.045)
     k = lod(6,3,1)
     for i in range(k):                       # the eave board follows the sag
         a,b = (spot(-w/2+w*t/k,0) for t in (i,i+1))
@@ -368,7 +384,7 @@ def pyramid():
             return Vector((u,base+(peak-base)*t-sag*sin(pi*t)*cos(pi*u/(2*half)),run*(1-t)))
         poly = [(-half,0),(half,0),(top,long_),(-top,long_)] if top else [(-half,0),(half,0),(0,long_)]
         tin(poly,spot)
-        underside([(-half,0),(half,0),(half-.5,.62),(-half+.5,.62)],spot,.05)
+        lining([(-half,0),(half,0),(half-.5,.62),(-half+.5,.62)],spot,.05)
         k = lod(3,1,1)
         for i in range(k):
             a,b = (spot(-half+2*half*t/k,0)-Y*.054 for t in (i,i+1))
@@ -402,7 +418,7 @@ def gabled(width, depth, peak, tint, sag):
             poly = [(-long_z/2,0),(long_z/2,0),(long_z/2,long_),(-long_z/2,long_)]
             with bench.shaded(*tint):
                 tin(poly,spot)
-            underside(poly,spot,.05)
+            lining(poly,spot,.05)
             k = lod(4,2,1)
             for i in range(k):
                 a,b = (spot(-long_z/2+long_z*t/k,0)-Y*.046 for t in (i,i+1))
@@ -455,7 +471,7 @@ def kitchen():
     poly = [(-w/2-.22,0),(w/2+.22,0),(w/2+.22,long_),(-w/2-.22,long_)]
     with bench.shaded(.66,.48,.40):
         tin(poly,spot)
-    underside(poly,spot,.04)
+    lining(poly,spot,.04)
     beam(spot(-w/2-.22,0)-Y*.05,spot(w/2+.22,0)-Y*.046,.10,.026,"plank",face=Z,bevel=0,keep=(0,1,3))
     for s in SIDES:
         beam(spot(s*(w/2+.22),0)-Y*.046,spot(s*(w/2+.22),long_)-Y*.046,.10,.026,"plank",face=X*s,bevel=0,ends=None,keep=(0,1,3))
@@ -524,8 +540,8 @@ def build(kind):
         for s in SIDES:
             beam((-W/2-.01,.53,s*(D/2-.08)),(W/2+.01,.53,s*(D/2-.08)),.20,.18,"plank",face=Z*s,bevel=.010,keep=(0,1,2,3))
             beam((s*(W/2-.08),.53,-D/2+.1),(s*(W/2-.08),.53,D/2-.1),.20,.18,"plank",face=X*s,bevel=.010,ends=None)
-        cover([(-W/2,-D/2),(W/2,-D/2),(W/2,D/2),(-W/2,D/2)],"plank",lambda u,v: Vector((u,.56,v)),step=9)
-        cover([(-SPAN/2,0),(SPAN/2,0),(SPAN/2,OUT-.1),(-SPAN/2,OUT-.1)],"plank",lambda u,v: Vector((u,FLOOR-.075,D/2+v)),step=9)
+        lining([(-W/2,-D/2),(W/2,-D/2),(W/2,D/2),(-W/2,D/2)],lambda u,v: Vector((u,.56,v)))
+        lining([(-SPAN/2,0),(SPAN/2,0),(SPAN/2,OUT-.1),(-SPAN/2,OUT-.1)],lambda u,v: Vector((u,FLOOR-.075,D/2+v)))
     with bench.at((0,0,D/2)):
         place("porch_lamp",porch_lamp,(.78,2.72,.28),light=GLOW)
     place("deck",deck)
@@ -573,6 +589,7 @@ def build(kind):
         place("bucket",bucket,(-1.1,FLOOR-.02,D/2+.30))
         with bench.at((-W/2,0,.05)):
             place("kindling",kindling,(-.02,0,0),-pi/2)
+    yards(kind,kindling)
 
 
 def corner_boards():

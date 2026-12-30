@@ -33,7 +33,7 @@ village.setNight(0.8)
 | fence | 4 × 0.4 × 1.2 |
 | depot | 36 × 17.8 × 10.2 |
 | tipple | 14 × 12 × 18 |
-| camphouse | 7.1 × 11.6 × 7.1 |
+| camphouse, with its yard | 10.4 × 11.6 × 7.1 |
 | store | 7.8 × 14.6 × 8.3 |
 | chapel | 7.6 × 17.2 × 16.1 |
 | tank | 7.2 × 9.6 × 12 |
@@ -51,12 +51,12 @@ The depot, company house, store and chapel are [Blender models](../tools/scenery
 
 A building is a shell and parts, such as a window, a bracket or a bay of canopy. The file holds each part once and says where its copies stand. [Town](../src/village/appalachian/town.ts) puts them together when `town.glb` arrives. `town-detail.glb` holds the full level and loads when a camera comes near, by the same rules as the [trackside pieces](#trackside-pieces). Until then, or if a file fails, plain outlines of the same size hold the places.
 
-A company house has three roofs with their own porches, and six paints. Its seed picks among them, but houses within 26 m of each other never share a paint, and houses within 17 m never share a roof. The seed also picks the colour of the woodwork on a depot and a store. After dusk some rooms are lit and lamps burn on porches and under the canopy. Their light falls on the ground and walls around them through the [lamplight pass](../src/view/lamplight.ts).
+A company house has three roofs with their own porches and yards, and six paints. Rail fences, a privy, a washing line and stove wood stand beside the walls. The editor keeps only the walls (7.1 m across) clear of the track and the rim of the board. Where the whole lot would not clear them, the house stands without its yard (`yardFits`), as on boards saved before houses had yards. Its seed picks among them, but houses within 26 m of each other never share a paint, and houses within 17 m never share a roof. The seed also picks the colour of the woodwork on a depot and a store. After dusk some rooms are lit and lamps burn on porches and under the canopy. Their light falls on the ground and walls around them through the [lamplight pass](../src/view/lamplight.ts).
 
 | Building | Vertices, middle and far | Station equivalents (54,000 vertices each) |
 | --- | ---: | ---: |
 | Depot | 53,891 | 0.998 |
-| Company house | 9,804 to 11,790 | 0.218 for the one with a kitchen |
+| Company house and yard | 9,430 to 10,162 | 0.188 for the one with a kitchen |
 | Company store | 22,873 | 0.424 |
 | Chapel | 17,864 | 0.331 |
 
@@ -64,7 +64,7 @@ The editor charges the highest count for each kind. [Town tests](../test/town.te
 
 ### Townspeople
 
-On Appalachian land a `traveler` is one of six [Blender people](../tools/scenery/people/README.md) in the dress of the 1940s: a station agent, a miner, a lady, a child who waves, a trackman and a traveller. The seed picks the person, and small changes of height and tone keep two of the same apart. [People](../src/village/appalachian/people.ts) loads `people.glb` with the first board that has one of them and draws everyone who is the same person at the same level as instances. The full level shows from 40 device pixels per metre where close detail is allowed, the middle one from 10, the far one from 4 and a crowd level of 58 triangles from 1.6. Below that nobody is drawn, and only the two closer levels cast shadows. Somebody placed larger keeps each level from further off. Everybody in the picture shares one budget, shadows included: 120,000 triangles where close detail is allowed and 36,000 elsewhere. All of Laurel Gap fits at its best level. On a board packed with travellers half of the room goes to the nearest at full detail, and the rest get plainer from the back until they fit. The last step is a dot of 15 triangles, drawn only when the picture is full. The [render budget](library.md#render-budget) lets a layout hold 2,285 travellers, and all of them fit as dots, so nobody drops out. If a change to the models ever broke that, the furthest would go before the budget did. Alpine and winter layouts keep the plain figure and download nothing.
+On Appalachian land a `traveler` is one of seven [Blender people](../tools/scenery/people/README.md) in the dress of the 1940s: a station agent, two miners, a lady, a child who waves, a trackman and a traveller. The seed picks the person, and small changes of height and tone keep two of the same apart. [People](../src/village/appalachian/people.ts) loads `people.glb` with the first board that has one of them and draws everyone who is the same person at the same level as instances. The full level shows from 40 device pixels per metre where close detail is allowed, the middle one from 10, the far one from 4 and a crowd level of 58 triangles from 1.6. Below that nobody is drawn, and only the two closer levels cast shadows. Somebody placed larger keeps each level from further off. Everybody in the picture shares one budget, shadows included: 120,000 triangles where close detail is allowed and 36,000 elsewhere. All of Laurel Gap fits at its best level. On a board packed with travellers half of the room goes to the nearest at full detail, and the rest get plainer from the back until they fit. The last step is a dot of 15 triangles, drawn only when the picture is full. The [render budget](library.md#render-budget) lets a layout hold 2,285 travellers, and all of them fit as dots, so nobody drops out. If a change to the models ever broke that, the furthest would go before the budget did. Alpine and winter layouts keep the plain figure and download nothing.
 
 ### Trackside pieces
 

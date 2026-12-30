@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Mesh } from 'three'
-import { placePiece, SCENERY } from '../src/editor/scenery.ts'
+import {
+  changePiece,
+  duplicatePiece,
+  placePiece,
+  SCENERY,
+  siteProblem,
+} from '../src/editor/scenery.ts'
 import { PIECE_COST } from '../src/library/layout.ts'
 import { RailGraph } from '../src/rail/index.ts'
 import { houses, SIDINGS, town } from '../src/village/appalachian/town.ts'
-import { createVillage, type VillagePlacement, villageFootprints } from '../src/village/index.ts'
+import {
+  createVillage,
+  type VillagePlacement,
+  villageFootprints,
+  yardFits,
+} from '../src/village/index.ts'
 import { Field, surfaceY } from '../src/world/field.ts'
 import { laurelgap } from '../src/world/laurelgap.ts'
 import { emptyLayout } from '../src/world/lichtensee.ts'
@@ -71,7 +82,8 @@ test('a house keeps its paint and its roof by its seed', () => {
   const row = [1, 2, 3, 4, 5, 6].map(paint)
   assert.equal(new Set(row).size, SIDINGS)
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(paint), row)
-  assert.deepEqual(town.models.camphouse?.pivot, ['HouseA', 'HouseB', 'HouseC'])
+  const own = ['HouseA', 'HouseB', 'HouseC']
+  assert.deepEqual(town.models.camphouse?.pivot, [...own, ...own.map((name) => `${name}Bare`)])
 })
 
 test('no house of Laurel Gap wears the colour or the roof of the one next door', () => {
@@ -91,4 +103,48 @@ test('no house of Laurel Gap wears the colour or the roof of the one next door',
         if (apart < 17) assert.notEqual(a?.roof, b?.roof, `${p.x}, ${p.z} and ${q.x}, ${q.z}`)
       }
   }
+})
+
+test('a house saved close to the track loses its yard, not its place, and can still be moved', () => {
+  for (const gauge of ['metre', 'standard'] as const) {
+    const board = emptyLayout('Saved')
+    board.land = 'appalachian'
+    board.version = 2
+    board.gauge = gauge
+    board.network.nodes.push({ id: 'w', x: -60, y: 5.51, z: 0 }, { id: 'e', x: 60, y: 5.51, z: 0 })
+    board.network.tracks.push({ id: 'main', a: 'w', b: 'e', structure: 'ground' })
+    const graph = new RailGraph(board.network)
+    const field = new Field(board, graph)
+    // As near as 2.0.x let its walls come to the middle of the track, side on.
+    const saved = { kind: 'camphouse' as const, x: 0, z: 6.15, yaw: Math.PI / 2, scale: 1 }
+    const edge = board.width / 2 - 0.5 - villageFootprints.camphouse.walls / 2
+    const id = (z: number, x = 0) => placePiece(board, field, graph, { ...saved, x, z }).id
+    const near = id(6.15)
+    const at = (id: string) => board.pieces.find((p) => p.id === id) ?? assert.fail(id)
+    assert.equal(siteProblem(board, field, at(near)), undefined)
+    assert.equal(yardFits(field, at(near)), false)
+    // Away from the track, along it, and up.
+    changePiece(board, field, near, { z: 7.15 })
+    changePiece(board, field, near, { x: 1 })
+    changePiece(board, field, near, { lift: 0.5 })
+    assert.equal(yardFits(field, at(near)), false)
+    duplicatePiece(board, field, near)
+    // Walls still keep clear.
+    assert.throws(() => changePiece(board, field, near, { z: 5 }), /clear of the track/)
+    // With room for it, the yard comes back.
+    changePiece(board, field, near, { z: 14 })
+    assert.equal(yardFits(field, at(near)), true)
+    // At the rim of the table as well.
+    const rim = placePiece(board, field, graph, { ...saved, x: edge - 0.1, z: 30, yaw: 0 })
+    assert.equal(yardFits(field, rim), false)
+    changePiece(board, field, rim.id, { x: edge - 4 })
+    assert.equal(yardFits(field, rim), true)
+  }
+})
+
+test('every house of Laurel Gap has room for its yard', () => {
+  const layout = laurelgap()
+  const field = new Field(layout, new RailGraph(layout.network))
+  for (const p of layout.pieces.filter((p) => p.kind === 'camphouse'))
+    assert.ok(yardFits(field, p), p.id)
 })

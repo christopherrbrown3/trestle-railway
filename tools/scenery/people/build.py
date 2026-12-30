@@ -6,7 +6,7 @@
 
 figures.py describes each garment, head and hand as a solid. This turns every one into a mesh
 with OpenVDB, reduces it with Blender's decimation, shades it with the solid's own normals,
-unwraps all six figures onto one sheet and paints that sheet from the same solids: cloth, faces
+unwraps all the figures onto one sheet and paints that sheet from the same solids: cloth, faces
 and wear, with the shade of every fold and overlap. `--draft` carves coarser, `--view` also
 renders the figures in a row. Everything is written under ignored output/scenery/people.
 """
@@ -200,7 +200,10 @@ def wrapped(data, frame, fine):
     x, y, z = frame.local(positions(data)).T
     round = np.arctan2(x, z)[tri]
     round -= 2*np.pi*np.round((round-round[:, :1])/(2*np.pi))
-    out = np.stack((round*.082, y[tri]), axis=2)*frame.scale*fine**.5
+    # Most of the back is under hair and headgear. Spend those texels on eyes and lips.
+    across = .34*round+1.12*np.clip(round, -.85, .85)
+    high = .45*y+.86*np.clip(y, -.078, .048)
+    out = np.stack((across*.082, high[tri]), axis=2)*frame.scale*fine**.5
     data.uv_layers["Sheet"].data.foreach_set("uv", out.astype(F).ravel())
 
 
@@ -307,7 +310,10 @@ def spread(triangles, uv, P, N):
         # Half a texel over the edge, so filtering never meets the gap between islands.
         slack = .8*np.sqrt(((b-a)**2).sum()+((c-a)**2).sum())/abs(area)
         on = (s > -slack) & (t > -slack) & (s+t < 1+slack)
-        s, t = np.clip(s[on], 0, 1)[:, None], np.clip(t[on], 0, 1)[:, None]
+        s, t = np.maximum(s[on], 0)[:, None], np.maximum(t[on], 0)[:, None]
+        # Even the padding of a thin triangle samples its cloth, never the next panel.
+        total = np.maximum(1, s+t)
+        s, t = s/total, t/total
         texels.append(y[on]*size+x[on])
         places.append(p[0]+(p[1]-p[0])*s+(p[2]-p[0])*t)
         ways.append(n[0]+(n[1]-n[0])*s+(n[2]-n[0])*t)

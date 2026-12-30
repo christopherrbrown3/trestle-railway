@@ -194,8 +194,10 @@ export function isTree(kind: Kind) {
 }
 
 /** Plan corners at ground level, in order around the footprint. */
-export function footprint(piece: Pick<Placement, 'kind' | 'x' | 'z' | 'yaw' | 'scale'>): Point[] {
-  const [w, d] = SCENERY[piece.kind].half
+export function footprint(
+  piece: Pick<Placement, 'kind' | 'x' | 'z' | 'yaw' | 'scale'>,
+  [w, d] = SCENERY[piece.kind].half,
+): Point[] {
   const c = cos(piece.yaw),
     s = sin(piece.yaw)
   return [
@@ -324,7 +326,9 @@ export function siteProblem(layout: Layout, field: Field, piece: Placement, auto
     piece.kind === 'platform' || piece.kind === 'depot'
       ? profile.platform
       : max(profile.clear, info.clear)
-  const [w, d] = info.half
+  // A house needs room for its walls. Its yard is left out where it does not fit.
+  const [half, d] = info.half
+  const w = piece.kind === 'camphouse' ? villageFootprints.camphouse.walls / 2 : half
   // Only a new, track-facing depot docks its platform automatically. Preserve
   // saved positions and the player's explicit rotations and subsequent edits.
   if (piece.kind === 'depot' && autoFace && !layout.pieces.some((p) => p.id === piece.id)) {
@@ -362,7 +366,7 @@ export function siteProblem(layout: Layout, field: Field, piece: Placement, auto
       opening = 2.9 * piece.scale
     }
   }
-  const corners = footprint(piece)
+  const corners = footprint(piece, [w, d])
   const hw = layout.width / 2,
     hd = layout.depth / 2
   if (corners.some((p) => abs(p.x) > hw - 0.5 || abs(p.z) > hd - 0.5)) return 'Keep it on the board.'
