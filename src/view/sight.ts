@@ -360,14 +360,19 @@ export class Sight {
    * only once the wall is here would carry the lens through it, and over the top.
    */
   private walled(chase: Chase, arm: Arm) {
-    let over = 0
+    let over = 0,
+      climb = 0
     for (const [i, next] of chase.ahead.entries()) {
       const there = { ...chase, ...next, speed: 0 }
       const { u, v, length, tilt } = this.boom(there, arm.swing, arm.reach)
-      const excess = this.required(there, u, v, length) - max(CLIMB, tilt)
-      over = max(over, excess * (i ? 0.7 : 1))
+      const required = this.required(there, u, v, length)
+      const sure = i ? 0.7 : 1
+      over = max(over, (required - max(CLIMB, tilt)) * sure)
+      climb = max(climb, (required - max(STEEP, tilt)) * sure)
     }
-    return over
+    // Out of the firs the open side is there to be had. An arm that waits to leave them until
+    // a building or a bank is under it has to climb first.
+    return over * 8 + (this.cover.wooded ? climb * 6 : 0)
   }
 
   /** How poor a place for the lens is. Nothing is lost at the player's own arm in the open. */
@@ -401,7 +406,7 @@ export class Sight {
     // Before the lens is placed, for they share a vector.
     cost += this.walledOff(chase, arm) * 6
     if (cost >= beat) return cost
-    cost += this.walled(chase, arm) * 8
+    cost += this.walled(chase, arm)
     if (cost >= beat) return cost
     cost += this.pinched(chase, arm) * 8
     if (cost >= beat) return cost

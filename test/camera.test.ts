@@ -964,9 +964,13 @@ function winterLap(view: 'follow' | 'macro', aspect: number, throttle: number) {
   }
   const frames: { track: string; s: number; way: number; tilt: number; off: number; lost: number }[] =
     []
-  for (let i = 0, far = 0; far < 740; i++) {
+  const from = train.cursor.s
+  let away = false
+  // All the way round, until it stands where it started.
+  for (let i = 0; !(away && train.cursor.track === 'wintertal' && train.cursor.s >= from); i++) {
+    assert.ok(i < 12000, 'the train does not come round')
     if (i) stepTrains(graph, [train], 1 / 30)
-    far += Math.abs(train.speed) / 30
+    away ||= train.cursor.track === 'black-fell'
     const pose = trainPoses(graph, train)[0]
     rig.update(i ? 1 / 30 : 0, field, graph, { train, pose, eye: v() })
     if (rig.inCab) continue
@@ -1012,7 +1016,9 @@ for (const [view, aspect] of [
   for (const throttle of [5 / 16, 0.75])
     test(`round Wintertal in ${view} at ${aspect.toFixed(2)} and throttle ${throttle.toFixed(2)} the lens keeps its distance in the woods and swings once for the viaduct`, () => {
       const frames = winterLap(view, aspect, throttle)
-      assert.ok(frames.length > 1500, `only ${frames.length} frames`)
+      const seen = new Set(frames.map(({ track }) => track))
+      for (const track of ['underpass', 'rim', 'upper-meadow', 'ridgeway', 'station-bend'])
+        assert.ok(seen.has(track), `the lap leaves out ${track}`)
       const share = (test: (frame: (typeof frames)[number]) => boolean) =>
         frames.filter(test).length / frames.length
       const arm = view === 'macro' ? 21 : 38
@@ -1021,6 +1027,11 @@ for (const [view, aspect] of [
       assert.ok(steep < 0.05, `${(steep * 100).toFixed(1)} % of the lap is from over the roof`)
       const close = share(({ off }) => off < arm / 2)
       assert.ok(close < 0.01, `${(close * 100).toFixed(1)} % of the lap is from too near`)
+      // Out of the forest and into the station the lens stays low beside the train.
+      const arrival = frames.filter(({ track, s }) => track === 'wintertal' && s < 40)
+      assert.ok(arrival.length > 60, `only ${arrival.length} frames of the station`)
+      const top = (Math.max(...arrival.map(({ tilt }) => tilt)) * 180) / PI
+      assert.ok(top < 35, `the lens comes into the station ${top.toFixed(0)}° above the train`)
       // Every fifth frame looks past the firs.
       const lost = frames.reduce((sum, frame) => sum + frame.lost, 0) / (frames.length / 5)
       assert.ok(lost < 0.015, `the firs hide ${(lost * 100).toFixed(1)} % of the engine`)
