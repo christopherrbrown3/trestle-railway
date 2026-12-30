@@ -17,6 +17,7 @@ import {
   type PerspectiveCamera,
   Scene,
   ShaderMaterial,
+  Sprite,
   Vector2,
   Vector3,
   type WebGLRenderer,
@@ -54,11 +55,14 @@ export type Lamp = {
   air: number
   /** A headlamp throws a beam along `along`. */
   beam: boolean
+  /** The light comes from below a firebox. */
+  fire?: boolean
 }
 
 /** Tungsten through old glass, in linear light, and the whiter headlamps. */
 const TUNGSTEN = new Color(1, 0.53, 0.2)
 const HEADLAMP = new Color(1, 0.7, 0.38)
+const EMBER = new Color(1, 0.31, 0.055)
 /** The first of the four rooms in the atlas is dark (docs/village.md). */
 const DARK_ROOM = 0.25
 
@@ -137,20 +141,23 @@ const THROW = 46
 /** A car of a train, as far as its lamps go. `driven` marks the train with the real spotlight. */
 export type LitCar = { kind: Vehicle; body: Object3D; driven: boolean }
 
-const lenses = new WeakMap<Object3D, [Object3D | undefined, Object3D | undefined]>()
-/** The headlamp lens at each end of a car, by the marker its model carries, where it has one. */
-function noses(body: Object3D) {
-  let ends = lenses.get(body)
-  if (!ends) {
+const fittings = new WeakMap<Object3D, { ends: (Object3D | undefined)[]; fire?: Object3D }>()
+/** The headlamp lenses and ashpan halo travel with their markers on the model. */
+function sources(body: Object3D, kind: Vehicle) {
+  let found = fittings.get(body)
+  if (!found) {
     const lens = (end: string) =>
       body.getObjectByName(`${end}LampT`) ?? body.getObjectByName(`${end}LampL`)
-    ends = [lens('Front'), lens('Rear')]
-    lenses.set(body, ends)
+    found = {
+      ends: [lens('Front'), lens('Rear')],
+      fire: kind === 'northern' ? body.getObjectByName('AshpanGlow') : undefined,
+    }
+    fittings.set(body, found)
   }
-  return ends
+  return found
 }
 
-/** The lamps a car takes with it: the windows down both sides and a beam from a lit nose. */
+/** The lamps a car takes with it: windows, the ashpan and a beam from a lit nose. */
 export function carried({ kind, body, driven }: LitCar) {
   const lamps: Lamp[] = []
   const m = body.matrixWorld
@@ -167,14 +174,26 @@ export function carried({ kind, body, driven }: LitCar) {
             .addScaledVector(up, row.up)
             .addScaledVector(side, s * row.out),
           along: ahead.clone().multiplyScalar(row.half),
-          face: side.clone().multiplyScalar(s),
+          // Light also spills down past the sill to the outer edge of a bridge.
+          face: side.clone().multiplyScalar(s).addScaledVector(up, -0.43).normalize(),
           pitch: row.pitch,
           power: 1.9,
-          reach: 13,
+          reach: 11,
           air: 0.2,
         }),
       )
-  for (const [i, lens] of noses(body).entries()) {
+  const { ends, fire } = sources(body, kind)
+  if (fire instanceof Sprite && fire.visible)
+    lamps.push(
+      lamp({
+        at: v().setFromMatrixPosition(fire.matrixWorld),
+        face: up.negate(),
+        fire: true,
+        power: 14 * fire.material.opacity,
+        reach: 10,
+      }),
+    )
+  for (const [i, lens] of ends.entries()) {
     // The halo on the lens shows while the white lamps at that end are lit.
     if (!lens?.children[0]?.visible) continue
     const along = ahead.clone().multiplyScalar(((i ? -1 : 1) * THROW) / 2)
@@ -329,10 +348,11 @@ export class Lamplight {
     this.rows = grown
   }
 
-  private write(i: number, { at, along, face, pitch, reach, power, air, beam }: Lamp) {
-    const { r, g, b } = beam ? HEADLAMP : TUNGSTEN
+  private write(i: number, { at, along, face, pitch, reach, power, air, beam, fire }: Lamp) {
+    const { r, g, b } = beam ? HEADLAMP : fire ? EMBER : TUNGSTEN
     this.rows.centre.setXYZW(i, at.x, at.y, at.z, reach)
-    this.rows.along.setXYZW(i, along.x, along.y, along.z, beam ? -1 : pitch)
+    // Negative pitches identify the two sources on an engine.
+    this.rows.along.setXYZW(i, along.x, along.y, along.z, beam ? -1 : fire ? -2 : pitch)
     this.rows.face.setXYZW(i, face.x, face.y, face.z, air)
     this.rows.tone.setXYZW(i, r, g, b, power)
   }
@@ -431,7 +451,8 @@ function pools() {
       float reach=vCentre.w;
       float span=length(vAlong.xyz);
       vec3 row=span>.001?vAlong.xyz/span:vec3(1.,0.,0.);
-      bool beam=vAlong.w<0.;
+      bool fire=vAlong.w< -1.5;
+      bool beam=vAlong.w<0.&&!fire;
       // A headlamp shines from the near end of its beam; a row of windows from the nearest one.
       vec3 rel=p-vCentre.xyz;
       vec3 to=beam?rel+vAlong.xyz:rel-row*clamp(dot(rel,row),-span,span);
@@ -459,9 +480,15 @@ function pools() {
         vec3 n=normalize(cross(dot(r,r)<dot(l,l)?r:l,dot(t,t)<dot(b,b)?t:b));
         // Far off the depth is too coarse for that, and everything catches the same share.
         float turned=mix(max(0.,.16-.84*dot(n,dir)),.55,smoothstep(220.,480.,far));
-        // Each window throws its own patch, and the patches run together further out.
-        if(vAlong.w>0.)
+        // Warm light reflected from the walkway picks out the vertical webs and
+        // bracing below rail level, even where they face away from the train.
+        float upright=1.-abs(n.y);
+        if(fire) turned+=upright*.85*smoothstep(.45,1.4,-to.y);
+        if(vAlong.w>0.) {
+          turned+=upright*3.8*smoothstep(2.25,3.,-to.y);
+          // Each window throws its own patch, and the patches run together further out.
           turned*=mix(1.,.3+1.4*smoothstep(.2,.65,.5+.5*cos(dot(rel,row)/vAlong.w*6.2832)),exp(-.4*d));
+        }
         light=vTone.rgb*(vTone.w*thrown*turned/(d*d+soft));
       }
       // Damp night air glows along the sight line, up to whatever stands in the way.
