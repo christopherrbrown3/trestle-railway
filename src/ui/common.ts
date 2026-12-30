@@ -43,6 +43,20 @@ export function saveBlob(data: Blob, name: string) {
   a.remove()
   window.setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
+/**
+ * For the focus a dialog takes as it opens, so a long one still shows its title and Close first.
+ * Focus moved later by the keys scrolls as usual.
+ */
+export const AT_TOP: FocusOptions = { preventScroll: true }
+/**
+ * Whether a control shows clear of an opening dialog's foot, its scroll padding. Only such a
+ * control takes the opening focus: WebKit scrolls to any other, despite being asked not to,
+ * and the title and Close leave the screen. Focus otherwise stays on Close.
+ */
+export function seen(dialog: HTMLElement, control: Element) {
+  const clear = parseFloat(getComputedStyle(dialog).scrollPaddingBottom) || 0
+  return control.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom - clear
+}
 type Span = { top: number; bottom: number }
 /**
  * The tallest a popover may grow from its trigger. It stays clear of the upper strip (opening

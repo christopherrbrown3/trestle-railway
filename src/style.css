@@ -539,7 +539,7 @@ input[type="range"] {
   max-width: 100%;
   color: var(--paper);
   padding: 18px var(--pad-x) var(--pad-bottom);
-  scroll-padding-bottom: calc(var(--foot, 0px) + 40px);
+  scroll-padding-bottom: calc(var(--foot, 0px) + 56px);
 }
 /* While a dialog has more below, its foot fades out under a chevron. */
 #modal > .more {
@@ -1371,6 +1371,10 @@ footer.build button {
   }
   #modal.live .cap {
     padding-bottom: 2px;
+  }
+  /* The four quality names share the narrow panel without spilling sideways. */
+  #modal.live .choices button {
+    padding: 0 4px;
   }
 }
 /* Where a touch phone has the width, all driving keys reach 44 px. */

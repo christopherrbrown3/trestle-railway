@@ -6,11 +6,12 @@ test.setTimeout(240_000)
 // At the fixture's quarter density a hairline rule rounds up to 4 px and every list grows.
 test.use({ deviceScaleFactor: 1 })
 
-/** The playtest's desktop window, its portrait window, and a short landscape phone. */
+/** The playtest's desktop window, its portrait window, and two short landscape phones. */
 const sizes = [
   { width: 1324, height: 810 },
   { width: 540, height: 960 },
   { width: 844, height: 390 },
+  { width: 667, height: 375 },
 ]
 
 const dialog = (page: Page) => page.locator('#modal[open]')
@@ -27,21 +28,22 @@ const measure = (page: Page) =>
       scrolls: d.scrollHeight - d.clientHeight - d.scrollTop > 4,
       cued: getComputedStyle(cue).visibility === 'visible',
       actionsInView: !foot || (foot.top >= box.top && foot.bottom <= box.bottom + 0.5),
+      sideways: d.scrollWidth > d.clientWidth + 1,
+      scrolled: d.scrollTop,
     }
   })
 
 /**
- * At every size the open dialog lies inside the window with its actions in view, and either
- * shows everything or says there is more until it is scrolled to the end.
+ * Opened afresh at every size, the dialog lies inside the window at its top, with its actions in
+ * view, and either shows everything or says there is more until it is scrolled to the end.
  */
-async function fits(page: Page, name: string, whole: boolean[] = []) {
+async function fits(page: Page, name: string, open: () => Promise<void>, whole: boolean[] = []) {
   for (const [i, size] of sizes.entries()) {
     const at = `${name} at ${size.width}x${size.height}`
     await page.setViewportSize(size)
-    await dialog(page).evaluate((d) => {
-      d.scrollTop = 0
-    })
-    // The cue follows a resize on the next frame.
+    await open()
+    await expect(dialog(page)).toBeVisible()
+    // The cue follows its content on the next frame.
     await expect
       .poll(async () => {
         const m = await measure(page)
@@ -49,13 +51,22 @@ async function fits(page: Page, name: string, whole: boolean[] = []) {
       }, at)
       .toBe(true)
     const top = await measure(page)
-    expect(top, at).toMatchObject({ inWindow: true, actionsInView: true })
-    if (whole[i]) expect(top.scrolls, `${at} shows everything`).toBe(false)
-    if (!top.scrolls) continue
-    await dialog(page).evaluate((d) => {
-      d.scrollTop = d.scrollHeight
+    expect(top, at).toMatchObject({
+      scrolled: 0,
+      inWindow: true,
+      actionsInView: true,
+      sideways: false,
     })
-    await expect.poll(async () => (await measure(page)).cued, `${at} scrolled to the end`).toBe(false)
+    if (whole[i]) expect(top.scrolls, `${at} shows everything`).toBe(false)
+    if (top.scrolls) {
+      await dialog(page).evaluate((d) => {
+        d.scrollTop = d.scrollHeight
+      })
+      await expect
+        .poll(async () => (await measure(page)).cued, `${at} scrolled to the end`)
+        .toBe(false)
+    }
+    await close(page)
   }
   await page.setViewportSize({ width: 960, height: 680 })
 }
@@ -63,7 +74,6 @@ async function fits(page: Page, name: string, whole: boolean[] = []) {
 async function fromMenu(page: Page, item: string) {
   await page.getByRole('button', { name: 'Menu' }).click()
   await page.locator(`#popover [data-action=${item}]`).click()
-  await expect(dialog(page)).toBeVisible()
 }
 
 const close = async (page: Page) => {
@@ -75,40 +85,55 @@ test('every dialog fits the window or shows there is more (#167, #169)', {
   tag: '@smoke',
 }, async ({ page, errors }) => {
   await expect(page.locator('#loading')).toBeHidden()
+  // A saved layout gives Layouts a card of its own to focus, below the built-in routes.
+  await fromMenu(page, 'save')
+  await dialog(page).locator('button[type=submit]').click()
+  await expect(dialog(page)).toBeHidden()
   // Only layout is under test, so the railway behind the dialogs stops after this frame.
   await page.evaluate(() => {
     window.requestAnimationFrame = () => 0
   })
+  const layouts = async () => {
+    await page.getByRole('button', { name: 'Layouts' }).click()
+    await expect(page.locator('#modal .layout-card.current')).toHaveCount(1)
+  }
 
   // The controls guide shows its footnote and version line without scrolling on both reports.
   await fromMenu(page, 'help')
   await expect(dialog(page).locator('dl.keys > div', { hasText: 'Space' })).toContainText(
     'Pause or resume',
   )
-  await fits(page, 'Controls', [true, true])
   await close(page)
+  await fits(page, 'Controls', () => fromMenu(page, 'help'), [true, true])
 
-  for (const item of ['about', 'settings', 'save']) {
-    await fromMenu(page, item)
-    await fits(page, item)
-    await close(page)
-  }
-
-  await page.getByRole('button', { name: 'Layouts' }).click()
-  await expect(page.locator('#modal .gallery').first()).toBeVisible()
-  await fits(page, 'Layouts')
-  await close(page)
+  for (const item of ['about', 'settings', 'save']) await fits(page, item, () => fromMenu(page, item))
+  await fits(page, 'Layouts', layouts)
+  await fits(page, 'Remove', async () => {
+    await layouts()
+    await dialog(page)
+      .getByRole('button', { name: /^Remove / })
+      .click()
+    await expect(dialog(page).locator('[data-collection=remove]')).toBeVisible()
+  })
 
   await page.getByRole('button', { name: 'Build', exact: true }).click()
-  await fromMenu(page, 'help')
-  await fits(page, 'Building', [true, true])
-  await close(page)
+  await fits(page, 'Building', () => fromMenu(page, 'help'), [true, true])
 
   await page.getByRole('button', { name: /^Trains/ }).click()
-  await page.getByRole('button', { name: 'Choose the next train' }).click()
-  await expect(dialog(page)).toBeVisible()
-  await fits(page, 'New train')
-  await close(page)
+  await fits(page, 'New train', () =>
+    page.getByRole('button', { name: 'Choose the next train' }).click(),
+  )
+  await page.getByRole('button', { name: /^Select Alpen/ }).click()
+  await fits(page, 'Edit train', () => page.getByRole('button', { name: 'Edit train' }).click())
+  // An edit left unsaved makes opening another route ask first.
+  await page.getByRole('button', { name: 'Turn around' }).click()
+  await fits(page, 'Unsaved changes', async () => {
+    await layouts()
+    await dialog(page)
+      .getByRole('button', { name: /Wintertal/ })
+      .click()
+    await expect(dialog(page).locator('[data-collection=guard]')).toBeVisible()
+  })
 
   expect(errors).toEqual([])
 })
