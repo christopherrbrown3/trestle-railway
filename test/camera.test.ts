@@ -625,14 +625,14 @@ function hemlock(at: number, aspect = 1.78) {
     level: Infinity,
     run(seconds: number, each?: () => boolean | undefined) {
       const { camera } = rig
-      const { sight } = rig as unknown as { sight: Sight }
       let inCab = rig.inCab
       for (let i = 0; i < seconds * 30; i++) {
         if (each?.()) return
         stepTrains(graph, [train], 1 / 30)
         const poses = trainPoses(graph, train)
         rig.update(1 / 30, field, graph, { train, pose: poses[0], eye: v() })
-        const { transition } = rig as unknown as { transition: number }
+        // There is none until the lens first leaves the cab.
+        const { transition, sight } = rig as unknown as { transition: number; sight: Sight }
         const lens = camera.position
         if (transition > left) state.flights++
         left = transition
@@ -746,6 +746,14 @@ test('a hand on the throttle in the Hemlock tunnel does not send the lens to and
   // Over, back once at the most, and over again.
   assert.ok(ride.flights <= 3, `${ride.flights} flights over the ridge`)
   assert.ok(ride.longest < 8, `an empty picture for ${ride.longest.toFixed(1)} s`)
+})
+
+test('Follow taken up on a train under way in the Hemlock tunnel never opens on an empty mouth', () => {
+  for (let at = 0; at <= 140; at += 10) {
+    const ride = hemlock(at)
+    ride.run(1)
+    assert.ok(ride.longest < 0.1, `at ${at} m: an empty picture for ${ride.longest.toFixed(1)} s`)
+  }
 })
 
 test('a lineside post in or before a tunnel is kept until the engine has passed it', () => {
