@@ -293,11 +293,12 @@ export class Cameras {
       this.free && !this.riding ? 2400 : 170,
     )
   }
+  private ways?: Ways
   private see(field: Field, graph: RailGraph) {
     if (this.sight?.field !== field) {
       const appalachian = field.layout.land === 'appalachian'
-      const ledges =
-        this.ledges ?? (appalachian ? new Bedrock(field, new Ways(field, graph)) : undefined)
+      this.ways = new Ways(field, graph)
+      const ledges = this.ledges ?? (appalachian ? new Bedrock(field, this.ways) : undefined)
       const spans = new Spans(field, graph)
       this.sight = new Sight(field, this.woods, ledges, spans, new Wires(field, graph))
       this.post = undefined
@@ -336,6 +337,7 @@ export class Cameras {
       const forecast = (train.speed < 0 ? -1 : 1) * clamp(18 + abs(train.speed) * 2.45, 22, 52)
       // Broomsedge on a brow hides an engine as well as the brow does.
       const verge = field.layout.land === 'appalachian' ? 0.9 : 0
+      const spot = v()
       let best = v(),
         least = Infinity,
         bored = false
@@ -358,10 +360,13 @@ export class Cameras {
         }
         const far = abs(forecast * reach)
         const marks = this.marks(target, graph, [
-          [far * 0.35, 1],
+          // The cut opens on the engine where it is now.
+          [0, 3],
+          [far * 0.35, 2],
           [far * 0.7, 2],
           [far, 3],
           [far + 14, 2],
+          [far + 22, 2],
           [far + 30, 1],
         ])
         // The wheels and rods too, where the engine comes by.
@@ -381,9 +386,20 @@ export class Cameras {
             for (const [m, raise] of RAISE.entries()) {
               const place = asV(position).addScaledVector(side, flip * out)
               const ground = field.at(place.x, place.z)
-              place.y = max(place.y + 1.38, ground + 2.1) + raise
+              place.y = max(place.y + 1.38, ground + 2.1 + verge) + raise
               if (ground < position.y - 5) place.y = position.y - 2.3 + raise
+              // A train on another line would run through the lens, or stand before this one.
+              const near = this.ways?.gap(place.x, place.y, place.z) ?? 1000
+              let across = 0
+              for (let d = 4.5; d < out - 1 && !across; d += 1.5) {
+                const t = d / out
+                spot.copy(position).lerp(place, t)
+                spot.y = position.y + 2.2 + (place.y - position.y - 2.2) * t
+                if ((this.ways?.gap(spot.x, spot.y, spot.z) ?? 1000) < 1.7) across = 1
+              }
               const score =
+                (near < 4.2 ? 20 : 0) +
+                across * 1.5 +
                 sight.hidden(marks, place, verge) * 12 +
                 (sight.crowds(place) ? 5 : 0) +
                 turn * 0.3 +

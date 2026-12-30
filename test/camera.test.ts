@@ -552,10 +552,11 @@ for (const view of ['follow', 'trackside'] as const)
     }
   })
 
-test('a lineside post for the coal train looks over the grass on a bank, wherever it cuts', () => {
+test('a lineside post for the coal train looks over the grass on a bank and stands clear of every line', () => {
   const layout = laurelgap()
   const graph = new RailGraph(layout.network)
   const field = new Field(layout, graph)
+  const ways = new Ways(field, graph)
   const { rock } = quarried(layout, field, graph)
   const train = structuredClone(layout.trains[1])
   train.throttle = 0.5
@@ -578,6 +579,7 @@ test('a lineside post for the coal train looks over the grass on a bank, whereve
     const engine = asV(pose.position).addScaledVector(Y, 1.8)
     const spot = engine.clone()
     const lens = rig.camera.position
+    assert.ok(ways.gap(lens.x, lens.y, lens.z) > 4, `a train would run through ${lens.toArray()}`)
     const length = engine.distanceTo(lens)
     for (let d = 3.5; d < length - 0.5; d += 0.5) {
       spot.lerpVectors(engine, lens, d / length)
@@ -587,7 +589,7 @@ test('a lineside post for the coal train looks over the grass on a bank, whereve
     }
   }
   assert.ok(seen > 1000, `only ${seen} looks`)
-  assert.ok(lost / seen < 0.02, `grass and soil hide ${lost} of ${seen}`)
+  assert.ok(lost / seen < 0.01, `grass and soil hide ${lost} of ${seen}`)
 })
 
 test('Follow keeps the diesel in sight from its roof down to the rail', () => {
