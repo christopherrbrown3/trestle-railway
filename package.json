@@ -24,7 +24,7 @@
     "@fontsource-variable/manrope": "5.3.2",
     "@fontsource-variable/oswald": "5.3.1",
     "lucide": "1.91.0",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -33,7 +33,7 @@
     "@gltf-transform/functions": "4.5.1",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "ktx2-encoder": "0.6.0",
     "meshoptimizer": "1.1.1",
     "sharp": "0.35.6",
